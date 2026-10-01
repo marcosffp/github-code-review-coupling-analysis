@@ -44,3 +44,10 @@ ban-relative-imports = "all"
 
 [tool.ruff.lint.isort]
 known-first-party = ["revarq", "tests"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["src", "tests"]
+mypy_path = ["src"]
+explicit_package_bases = true
