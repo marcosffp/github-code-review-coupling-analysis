@@ -5,6 +5,7 @@ import pytest
 from revarq.domain.errors import ContractViolation
 from revarq.domain.models.invariants import (
     require_finite,
+    require_non_blank,
     require_non_negative,
     require_unit_interval,
 )
@@ -53,3 +54,14 @@ def test_require_finite_rejects_non_finite(value: float) -> None:
 def test_require_unit_interval_rejects_non_finite(value: float) -> None:
     with pytest.raises(ContractViolation, match="ratio"):
         require_unit_interval(value, "ratio")
+
+
+@pytest.mark.parametrize("value", ["a", " a ", "main"])
+def test_require_non_blank_accepts_text(value: str) -> None:
+    require_non_blank(value, "name")
+
+
+@pytest.mark.parametrize("value", ["", " ", "\t\n"])
+def test_require_non_blank_rejects_blank(value: str) -> None:
+    with pytest.raises(ContractViolation, match="name"):
+        require_non_blank(value, "name")

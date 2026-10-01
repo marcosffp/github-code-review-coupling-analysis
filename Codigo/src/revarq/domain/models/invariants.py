@@ -4,12 +4,17 @@ import math
 
 from revarq.domain.errors import ContractViolation
 
-__all__ = ["require_finite", "require_non_negative", "require_unit_interval"]
+__all__ = ["require_finite", "require_non_blank", "require_non_negative", "require_unit_interval"]
 
 
 def require_finite(value: float, field_name: str) -> None:
     if not math.isfinite(value):
         raise ContractViolation(f"{field_name} must be finite, got {value}")
+
+
+def require_non_blank(value: str, field_name: str) -> None:
+    if value.strip() == "":
+        raise ContractViolation(f"{field_name} must be non-blank")
 
 
 def require_non_negative(value: float, field_name: str) -> None:
