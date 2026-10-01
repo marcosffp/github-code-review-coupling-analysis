@@ -1,0 +1,9 @@
+# Copie para revarq.toml (ignorado pelo git) e ajuste "member".
+
+[run]
+member = "P1"            # P1 a P6
+data_dir = "../dados"    # relativo a este arquivo
+seed = 42                # semente de todos os sorteios
+
+[storage]
+adapter = "csv"          # backends disponíveis: csv
