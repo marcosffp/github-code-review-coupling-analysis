@@ -1,0 +1,26 @@
+"""Configuração tipada do pipeline."""
+
+from dataclasses import dataclass
+from pathlib import Path
+
+from revarq.domain.models.member import Member
+
+__all__ = ["AppConfig", "RunConfig", "StorageConfig"]
+
+
+@dataclass(frozen=True, slots=True)
+class RunConfig:
+    member: Member
+    data_dir: Path
+    seed: int
+
+
+@dataclass(frozen=True, slots=True)
+class StorageConfig:
+    adapter: str
+
+
+@dataclass(frozen=True, slots=True)
+class AppConfig:
+    run: RunConfig
+    storage: StorageConfig
