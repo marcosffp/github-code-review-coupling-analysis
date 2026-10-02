@@ -1,0 +1,16 @@
+{
+  "schemaVersion": "1.0",
+  "name": "repo-file",
+  "variables": [
+    "/work/repo/src/main/java/com/acme/App.java",
+    "/work/repo/src/main/java/com/acme/Service.java",
+    "/work/repo/src/main/java/com/acme/Repo.java",
+    "/opt/other/Outside.java"
+  ],
+  "cells": [
+    {"src": 0, "dest": 1, "values": {"Import": 1.0, "Call": 2.0, "Use": 3.0}},
+    {"src": 1, "dest": 2, "values": {"Extend": 1.0}},
+    {"src": 1, "dest": 2, "values": {"Call": 4.0}},
+    {"src": 2, "dest": 3, "values": {"Import": 1.0}}
+  ]
+}
