@@ -369,3 +369,46 @@ Resumo: D2 por linguagem.
 
 - `factories/module_layout_factory.py`: `ModuleLayoutFactory()` com `for_language(language) -> ModuleLayoutDetector`, que devolve `MavenGradleLayout`, `TsWorkspaceLayout` ou `PythonPackageLayout`.
 - Testes: classe certa; o registro cobre todo `Language`.
+
+---
+
+## Ajustes feitos nas revisões
+
+O código publicado é a referência. Os pontos abaixo diferem do texto das tarefas e foram aprovados na revisão de cada trilha.
+
+- **178 `require_relative_path`:** caminhos com espaço nas pontas são aceitos, porque o git permite esses nomes. Só são rejeitados caminho em branco, `\`, segmento vazio, `.`, `..` e `/` no início.
+- **182 pacotes Python:** `src` não é pacote raiz quando existe `src/<X>/__init__.py`. Nomes de pacote precisam ser identificadores Python que não sejam palavra reservada. Pastas excluídas são comparadas sem diferenciar maiúsculas, via `is_excluded_directory`.
+- **187 `FakeCommandRunner`:** registra `(args, cwd, timeout, env)` e tem `assert_exhausted()`.
+- **190 `SubprocessRunner`:** usa `Popen` com `start_new_session=True` e `stdin=DEVNULL`. No timeout, encerra o grupo de processos inteiro.
+- **191–192 git:**
+  - toda chamada roda com `GIT_TERMINAL_PROMPT=0` e `GCM_INTERACTIVE=never`;
+  - `cat-file` roda com `--no-lazy-fetch`;
+  - o clone vai para `<repo>.partial` e só é renomeado para o lugar final depois de terminar;
+  - `work_dir` é resolvido;
+  - a classe assume um único processo escrevendo em cada pasta de repositório.
+- **193 Maven/Gradle:** com `settings.gradle(.kts)` na raiz, qualquer `*.gradle`/`*.gradle.kts` conta como arquivo de build, o que cobre o `buildFileName` customizado do Spring e do Hibernate. `buildSrc` nunca é módulo.
+- **194 workspaces TypeScript:**
+  - a resolução da entrada prefere o fonte TS e lê `exports`; `.d.ts` e saída de build nunca vencem um fonte;
+  - Lerna sem `packages` assume `packages/*`;
+  - `node_modules` e pastas ocultas são ignoradas;
+  - `{a,b}` é expandido;
+  - o pnpm aceita lista inline.
+  
+  A lógica foi dividida em `pnpm_workspace.py`, `workspace_globs.py` e `ts_package_entry.py`.
+- **193–196 detectores:** dado de repositório inválido vira `PermanentError` via `layout_building.build_layout`.
+- **198 Depends:**
+  - a saída é `deps.json`;
+  - as variáveis são comparadas com `root.resolve()`, e nenhuma variável dentro da raiz dá `PermanentError`;
+  - a versão vem do manifest, depois do nome do arquivo e depois da pasta `depends-X.Y.Z`. Recomenda-se renomear o JAR para `depends-0.9.7.jar`.
+- **199 dependency-cruiser:**
+  - roda com `npx --yes -p typescript@<v> -p dependency-cruiser@<v> -- dependency-cruiser …`, porque o dependency-cruiser não traz o TypeScript; a versão padrão é 5.9.3;
+  - um repositório com `.ts` rastreado em que nenhum foi analisado dá erro;
+  - todo tipo `npm*` é excluído;
+  - exige Node `^22 || ^24 || >=26`.
+- **200–201 grimp:**
+  - o worker roda com `python -P`, em pasta temporária fora do checkout, e expõe só os pacotes pedidos, via symlinks;
+  - nome de pacote que colide com módulo já carregado dá erro;
+  - erro de sintaxe vira mensagem clara;
+  - um pacote vence um módulo de mesmo nome;
+  - o JSON traz `grimp_version` e `skipped`.
+- **202 `Extraction.unresolved`:** conta pares distintos `(origem, especificador)` não resolvidos. No grimp, é o `skipped` do worker. Subcaminhos ESM (`.js`/`.mjs`/`.cjs`) e `index.tsx`/`index.mts` são resolvidos.
