@@ -40,13 +40,12 @@ def _depends(context: _Context) -> DependencyExtractor:
 
 def _dependency_cruiser(context: _Context) -> DependencyExtractor:
     config = context.config
-    # A versão do TypeScript fica no padrão do extrator: a seção [extractors] ainda não tem
-    # uma chave para ela. O Container do Plano 5 deve adicioná-la e passá-la aqui.
     return DependencyCruiserExtractor(
         context.runner,
         config.npx_executable,
         config.dependency_cruiser_version,
         config.command_timeout_seconds,
+        typescript_version=config.typescript_version,
     )
 
 

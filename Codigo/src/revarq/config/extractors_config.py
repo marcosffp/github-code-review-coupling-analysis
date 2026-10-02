@@ -19,6 +19,7 @@ class ExtractorsConfig:
     depends_heap: str
     java_executable: str
     dependency_cruiser_version: str
+    typescript_version: str
     npx_executable: str
     git_executable: str
     command_timeout_seconds: float
@@ -31,6 +32,12 @@ class ExtractorsConfig:
         _require_matching(
             "extractors.dependency_cruiser_version",
             self.dependency_cruiser_version,
+            _VERSION_PATTERN,
+            "a MAJOR.MINOR.PATCH version",
+        )
+        _require_matching(
+            "extractors.typescript_version",
+            self.typescript_version,
             _VERSION_PATTERN,
             "a MAJOR.MINOR.PATCH version",
         )
