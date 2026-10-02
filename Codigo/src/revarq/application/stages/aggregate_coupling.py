@@ -3,6 +3,7 @@
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 
+from revarq.application.checked_selection import select_checked_starters
 from revarq.application.extracted_edges import ExtractedEdges
 from revarq.application.release_lookup import ReleaseLookup
 from revarq.application.roster import RepositoryRoster
@@ -48,8 +49,9 @@ class _Plan:
 class AggregateCoupling:
     """Uma unidade por release (``repo@Rn``): Ca, Ce e I de cada módulo do layout.
 
-    Só os titulares (``starters``) são processados. Os reservas só entram na amostra
-    depois de promovidos, e a etapa 5 também só extrai os titulares.
+    Só os titulares já checados pela etapa 3 (``checked_starters``) são processados. Os
+    reservas só entram na amostra depois de promovidos, e a etapa 5 também só extrai os
+    titulares checados. Titular selecionado sem checagem é pulado e registrado.
 
     Um commit extraído sem nenhuma aresta dá Ca = Ce = 0 e I vazio em todos os módulos.
     Um commit que a etapa 5 não extraiu falha a unidade, que é refeita na próxima execução.
@@ -87,9 +89,8 @@ class AggregateCoupling:
 
     def _plan(self, options: StageOptions) -> _Plan:
         plan = _Plan()
-        for record in self._inputs.roster.starters():
-            if options.selects(record.repo_id):
-                self._add_repository(plan, record.repo_id)
+        for record in select_checked_starters(self._inputs.roster, options, self._logger):
+            self._add_repository(plan, record.repo_id)
         return plan
 
     def _add_repository(self, plan: _Plan, repo: RepoId) -> None:

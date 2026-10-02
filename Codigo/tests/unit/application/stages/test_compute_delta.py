@@ -18,6 +18,7 @@ from revarq.domain.models.pull_request_record import PullRequestRecord
 from revarq.domain.models.repo_id import RepoId
 from revarq.domain.models.sha import Sha
 from revarq.ports.repository_checkout import RepositoryCheckout
+from tests.fakes.contract_builders import pull_request_record
 from tests.fakes.fake_clock import FakeClock
 from tests.fakes.fake_run_logger import FakeRunLogger
 from tests.fakes.in_memory_records import InMemoryRecords
@@ -47,6 +48,7 @@ class _Harness:
     def __init__(self, scenario: Scenario, touched: tuple[str, ...] = ("utils",)) -> None:
         self.scenario = scenario
         self.prs = pull_request_records(scenario, (1, 2), touched)
+        self.unchecked: tuple[str, ...] = ()
         self.edges: InMemoryRecords[EdgeRecord] = InMemoryRecords(self._edge_records())
         self.deltas: InMemoryRecords[DeltaRecord] = InMemoryRecords()
         self.checkout: RepositoryCheckout = scenario.checkout
@@ -71,7 +73,9 @@ class _Harness:
 
     def stage(self) -> ComputeDelta:
         scenario = self.scenario
-        inputs = DeltaInputs(roster_of(scenario), InMemoryRecords(self.prs), self.edges)
+        inputs = DeltaInputs(
+            roster_of(scenario, self.unchecked), InMemoryRecords(self.prs), self.edges
+        )
         source = SnapshotSource(self.checkout, lambda _language: scenario.detector)
         return ComputeDelta(inputs, self.deltas, source, progress=self.progress, logger=self.logger)
 
@@ -240,3 +244,18 @@ def test_only_selects_repositories() -> None:
 
     assert summary.completed == ()
     assert harness.deltas.read_all() == []
+
+
+def test_an_unchecked_starter_is_skipped_and_logged_while_checked_ones_run() -> None:
+    harness = _Harness(Scenario())
+    harness.unchecked = ("z/unchecked",)
+    harness.prs.append(pull_request_record(9, "z/unchecked", in_delta_sample=True))
+
+    summary = harness.stage().run(StageOptions())
+
+    assert summary.completed == tuple(_unit(pr) for pr in harness.prs[:2])
+    assert not summary.failed
+    assert [d.pr_id for d in harness.deltas.read_all()] == [pr.pr_id for pr in harness.prs[:2]]
+    assert harness.logger.infos == [
+        "z__unchecked: skipped, not checked yet (run revarq-check-repo)"
+    ]

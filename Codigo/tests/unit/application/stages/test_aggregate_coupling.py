@@ -28,6 +28,7 @@ class _Harness:
     def __init__(self, scenario: Scenario) -> None:
         self.scenario = scenario
         self.releases: ReleaseLookup = release_lookup(scenario)
+        self.unchecked: tuple[str, ...] = ()
         self.edges: InMemoryRecords[EdgeRecord] = InMemoryRecords(self._edge_records())
         self.coupling: InMemoryRecords[CouplingRecord] = InMemoryRecords()
         self.logger = FakeRunLogger()
@@ -49,7 +50,7 @@ class _Harness:
 
     def stage(self) -> AggregateCoupling:
         scenario = self.scenario
-        inputs = CouplingInputs(roster_of(scenario), self.releases, self.edges)
+        inputs = CouplingInputs(roster_of(scenario, self.unchecked), self.releases, self.edges)
         source = SnapshotSource(scenario.checkout, lambda _language: scenario.detector)
         return AggregateCoupling(
             inputs, self.coupling, source, progress=self.progress, logger=self.logger
@@ -187,3 +188,16 @@ def test_only_selects_repositories() -> None:
 
     assert summary.completed == ()
     assert harness.coupling.read_all() == []
+
+
+def test_an_unchecked_starter_is_skipped_and_logged_while_checked_ones_run() -> None:
+    harness = _Harness(Scenario())
+    harness.unchecked = ("z/unchecked",)
+
+    summary = harness.stage().run(StageOptions())
+
+    assert summary.completed == tuple(f"acme__widgets@R{n}" for n in range(6))
+    assert not summary.failed
+    assert harness.logger.infos == [
+        "z__unchecked: skipped, not checked yet (run revarq-check-repo)"
+    ]
