@@ -71,3 +71,13 @@ def test_rejects_ratio_above_one(field_name: str) -> None:
             status=RepositoryStatus.STARTER,
             **extra,
         )
+
+
+@pytest.mark.parametrize("position", [0, -1])
+def test_draw_position_must_be_at_least_one(position: int) -> None:
+    with pytest.raises(ContractViolation, match="draw_position"):
+        dataclasses.replace(_record(RepositoryStatus.RESERVE), draw_position=position)
+
+
+def test_draw_position_defaults_to_missing() -> None:
+    assert _record(RepositoryStatus.RESERVE).draw_position is None
