@@ -1,0 +1,30 @@
+{
+  "nameWithOwner": "Acme/Widgets",
+  "stargazerCount": 4321,
+  "isFork": false,
+  "isArchived": false,
+  "isMirror": true,
+  "description": "A widget toolkit",
+  "primaryLanguage": {"name": "Java"},
+  "defaultBranchRef": {
+    "name": "main",
+    "target": {
+      "__typename": "Commit",
+      "committedDate": "2026-02-03T04:05:06Z"
+    }
+  },
+  "pullRequests": {"totalCount": 812},
+  "repositoryTopics": {
+    "nodes": [
+      {"topic": {"name": "widgets"}},
+      {"topic": {"name": "java"}}
+    ]
+  },
+  "manifest_0": null,
+  "manifest_1": null,
+  "manifest_2": null,
+  "manifest_3": {"__typename": "Blob", "oid": "0123456789abcdef0123456789abcdef01234567"},
+  "manifest_4": null,
+  "manifest_5": null,
+  "manifest_6": null
+}
