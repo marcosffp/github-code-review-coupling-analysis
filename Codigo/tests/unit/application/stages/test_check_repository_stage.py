@@ -38,8 +38,13 @@ def _root(name: str) -> Path:
     return Path(f"/fake/{_repo(name)}/{_SHA}")
 
 
-def _row(name: str, status: RepositoryStatus, member: Member = Member.P1) -> RepositoryRecord:
-    return RepositoryRecord(_repo(name), member, Language.PYTHON, status)
+def _row(
+    name: str, status: RepositoryStatus, member: Member = Member.P1, position: int | None = None
+) -> RepositoryRecord:
+    """Reservas sem posição explícita ficam na primeira posição de reserva (21)."""
+    if position is None and status is _RESERVE:
+        position = 21
+    return RepositoryRecord(_repo(name), member, Language.PYTHON, status, draw_position=position)
 
 
 def _releases(names: Iterable[str]) -> list[ReleaseRecord]:
@@ -131,7 +136,11 @@ def test_every_unchecked_starter_of_the_member_is_checked() -> None:
 
 
 def test_failure_promotes_and_checks_the_reserve() -> None:
-    rows = [_row("a", _STARTER), _row("r1", _RESERVE), _row("r2", _RESERVE)]
+    rows = [
+        _row("a", _STARTER),
+        _row("r1", _RESERVE, position=21),
+        _row("r2", _RESERVE, position=22),
+    ]
     harness = _Harness(rows, extractor_failures={"a": "depends crashed"})
 
     summary = harness.stage.run(StageOptions())
