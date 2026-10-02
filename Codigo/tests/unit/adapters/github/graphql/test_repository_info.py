@@ -1,4 +1,5 @@
 import json
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -9,7 +10,7 @@ from revarq.adapters.github.mapping.json_reader import JsonReader
 from revarq.adapters.github.mapping.repository_metadata_mapping import (
     repository_metadata_from_json,
 )
-from revarq.domain.errors import PermanentError
+from revarq.domain.errors import ContractViolation, PermanentError, RepositoryUnavailable
 from revarq.domain.models.language import Language
 from revarq.domain.models.repo_id import RepoId
 from tests.fakes.fake_http_client import FakeHttpClient, json_response
@@ -117,7 +118,7 @@ def test_metadata_is_mapped_from_the_fixture() -> None:
 def test_null_repository_is_a_permanent_error() -> None:
     source, _ = _source({"data": {"repository": None}})
 
-    with pytest.raises(PermanentError, match="repository not found: acme/widgets"):
+    with pytest.raises(RepositoryUnavailable, match="repository not found: acme/widgets"):
         source.metadata(_REPO)
 
 
@@ -152,3 +153,36 @@ def test_the_selection_check_detects_a_missing_field() -> None:
     assert isinstance(pruned, dict)
     with pytest.raises(PermanentError):
         repository_metadata_from_json(_REPO, JsonReader(pruned), _MANIFESTS)
+
+
+def test_merged_count_sends_the_search_with_a_full_utc_timestamp() -> None:
+    source, fake = _source({"data": {"search": {"issueCount": 37}}})
+    since = datetime(2026, 3, 1, 23, 30, tzinfo=timezone(timedelta(hours=-3)))
+
+    count = source.merged_pull_request_count(_REPO, since)
+
+    body = _body(fake)
+    assert count == 37
+    assert body["query"] == (
+        "query($query: String!) { search(query: $query, type: ISSUE) { issueCount } }"
+    )
+    assert body["variables"] == {
+        "query": "repo:acme/widgets is:pr is:merged merged:>=2026-03-02T02:30:00Z"
+    }
+    assert fake.requests[0].scope == "acme__widgets"
+
+
+def test_merged_count_rejects_a_naive_datetime() -> None:
+    source, fake = _source()
+
+    with pytest.raises(ContractViolation):
+        source.merged_pull_request_count(_REPO, datetime(2026, 3, 1))  # noqa: DTZ001
+
+    assert fake.requests == []
+
+
+def test_merged_count_without_a_number_is_a_permanent_error() -> None:
+    source, _ = _source({"data": {"search": {"issueCount": "many"}}})
+
+    with pytest.raises(PermanentError):
+        source.merged_pull_request_count(_REPO, datetime(2026, 3, 1, tzinfo=UTC))

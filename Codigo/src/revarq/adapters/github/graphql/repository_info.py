@@ -1,6 +1,7 @@
 """Metadados e contagens de um repositório pela API GraphQL do GitHub."""
 
 from collections.abc import Mapping
+from datetime import datetime
 from typing import Final
 
 from revarq.adapters.github.graphql.graphql_client import GraphQLClient
@@ -9,10 +10,11 @@ from revarq.adapters.github.mapping.repository_metadata_mapping import (
     manifest_query_files,
     repository_metadata_from_json,
 )
-from revarq.domain.errors import PermanentError
+from revarq.domain.errors import RepositoryUnavailable
 from revarq.domain.models.language import Language
 from revarq.domain.models.repo_id import RepoId
 from revarq.domain.models.repository_metadata import RepositoryMetadata
+from revarq.domain.models.timestamps import require_aware, to_utc_iso
 
 __all__ = ["GraphQLRepositoryInfoSource"]
 
@@ -27,6 +29,15 @@ _FIXED_FIELDS: Final = (
     "pullRequests(states: MERGED) { totalCount }",
     "repositoryTopics(first: 20) { nodes { topic { name } } }",
 )
+
+
+_MERGED_COUNT_QUERY: Final = (
+    "query($query: String!) { search(query: $query, type: ISSUE) { issueCount } }"
+)
+
+
+def _merged_search(repo: RepoId, since: datetime) -> str:
+    return f"repo:{repo.full_name} is:pr is:merged merged:>={to_utc_iso(since)}"
 
 
 def _manifest_alias(index: int) -> str:
@@ -50,7 +61,7 @@ def _metadata_query(manifest_count: int) -> str:
 def _repository_node(data: Mapping[str, object], repo: RepoId) -> JsonReader:
     node = JsonReader(data).optional_child("repository")
     if node is None:
-        raise PermanentError(f"repository not found: {repo.full_name}")
+        raise RepositoryUnavailable(f"repository not found: {repo.full_name}")
     return node
 
 
@@ -67,3 +78,9 @@ class GraphQLRepositoryInfoSource:
         data = self._client.execute(_metadata_query(len(files)), variables, repo.value)
         node = _repository_node(data, repo)
         return repository_metadata_from_json(repo, node, self._manifest_files)
+
+    def merged_pull_request_count(self, repo: RepoId, since: datetime) -> int:
+        require_aware(since, "since")
+        variables = {"query": _merged_search(repo, since)}
+        data = self._client.execute(_MERGED_COUNT_QUERY, variables, repo.value)
+        return JsonReader(data).child("search").integer("issueCount")
