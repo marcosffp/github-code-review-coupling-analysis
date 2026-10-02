@@ -3,8 +3,10 @@
 from pathlib import Path
 
 from revarq.config.app_config import AppConfig, RunConfig, StorageConfig
+from revarq.config.extractors_config import ExtractorsConfig
 from revarq.config.github_config import GitHubConfig, GitHubStrategies, GitHubStrategy
 from revarq.config.toml_section import TomlSection
+from revarq.domain.errors import ConfigurationError
 from revarq.domain.models.language import Language
 from revarq.domain.models.member import Member
 
@@ -17,6 +19,7 @@ def load_config(path: Path) -> AppConfig:
         run=_parse_run(root.section("run"), path.parent),
         storage=_parse_storage(root.section("storage")),
         github=_parse_github(root.section("github")),
+        extractors=_parse_extractors(root.section("extractors"), path.parent),
     )
 
 
@@ -58,3 +61,23 @@ def _parse_github_strategies(section: TomlSection) -> GitHubStrategies:
 
 def _parse_manifest_files(section: TomlSection) -> dict[Language, tuple[str, ...]]:
     return {language: section.string_list(language.value) for language in Language}
+
+
+def _parse_extractors(section: TomlSection, base_dir: Path) -> ExtractorsConfig:
+    return ExtractorsConfig(
+        depends_jar=_parse_depends_jar(section, base_dir),
+        depends_heap=section.string("depends_heap"),
+        java_executable=section.string("java_executable"),
+        dependency_cruiser_version=section.string("dependency_cruiser_version"),
+        npx_executable=section.string("npx_executable"),
+        git_executable=section.string("git_executable"),
+        command_timeout_seconds=section.number("command_timeout_seconds"),
+        clone_timeout_seconds=section.number("clone_timeout_seconds"),
+    )
+
+
+def _parse_depends_jar(section: TomlSection, base_dir: Path) -> Path:
+    raw = section.string("depends_jar")
+    if not raw.strip():
+        raise ConfigurationError("extractors.depends_jar must not be blank")
+    return (base_dir / raw).resolve()

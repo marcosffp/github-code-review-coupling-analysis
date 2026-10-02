@@ -6,6 +6,7 @@ from revarq.config.app_config import AppConfig, RunConfig, StorageConfig
 from revarq.config.loader import load_config
 from revarq.domain.errors import ConfigurationError
 from revarq.domain.models.member import Member
+from tests.fakes.extractors_config_builders import build_extractors_config, with_extractors_section
 from tests.fakes.github_config_builders import build_github_config, with_github_section
 
 _BASE = """
@@ -17,7 +18,7 @@ seed = 42
 [storage]
 adapter = "csv"
 """
-_VALID = with_github_section(_BASE)
+_VALID = with_extractors_section(with_github_section(_BASE))
 
 
 def _write(tmp_path: Path, content: str) -> Path:
@@ -35,6 +36,9 @@ def test_loads_all_sections(tmp_path: Path) -> None:
         run=RunConfig(member=Member.P3, data_dir=(tmp_path / "dados").resolve(), seed=42),
         storage=StorageConfig(adapter="csv"),
         github=build_github_config(),
+        extractors=build_extractors_config(
+            depends_jar=(tmp_path / "ferramentas" / "depends" / "depends.jar").resolve()
+        ),
     )
 
 
@@ -87,3 +91,46 @@ def test_timeout_accepts_fractional_seconds(tmp_path: Path) -> None:
     content = _VALID.replace("timeout_seconds = 30", "timeout_seconds = 2.5")
 
     assert load_config(_write(tmp_path, content)).github.timeout_seconds == 2.5
+
+
+def test_depends_jar_is_relative_to_config_file_without_requiring_it_to_exist(
+    tmp_path: Path,
+) -> None:
+    jar = load_config(_write(tmp_path, _VALID)).extractors.depends_jar
+
+    assert jar.is_absolute()
+    assert jar == (tmp_path / "ferramentas" / "depends" / "depends.jar").resolve()
+    assert not jar.exists()
+
+
+def test_missing_extractors_section_is_reported(tmp_path: Path) -> None:
+    with pytest.raises(ConfigurationError, match=r"missing configuration key: extractors"):
+        load_config(_write(tmp_path, with_github_section(_BASE)))
+
+
+def test_missing_extractors_key_names_the_key(tmp_path: Path) -> None:
+    content = _VALID.replace('git_executable = "git"', "")
+
+    with pytest.raises(ConfigurationError, match=r"extractors\.git_executable"):
+        load_config(_write(tmp_path, content))
+
+
+def test_invalid_extractors_value_is_reported(tmp_path: Path) -> None:
+    content = _VALID.replace('depends_heap = "4g"', 'depends_heap = "lots"')
+
+    with pytest.raises(ConfigurationError, match=r"extractors\.depends_heap"):
+        load_config(_write(tmp_path, content))
+
+
+def test_extractors_timeout_accepts_fractional_seconds(tmp_path: Path) -> None:
+    content = _VALID.replace("clone_timeout_seconds = 1800", "clone_timeout_seconds = 2.5")
+
+    assert load_config(_write(tmp_path, content)).extractors.clone_timeout_seconds == 2.5
+
+
+@pytest.mark.parametrize("value", ["", "   "])
+def test_blank_depends_jar_is_reported(tmp_path: Path, value: str) -> None:
+    content = _VALID.replace('"../ferramentas/depends/depends.jar"', f'"{value}"')
+
+    with pytest.raises(ConfigurationError, match=r"extractors\.depends_jar"):
+        load_config(_write(tmp_path, content))

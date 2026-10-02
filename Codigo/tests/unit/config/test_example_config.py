@@ -2,6 +2,7 @@ from pathlib import Path
 
 from revarq.config.loader import load_config
 from revarq.domain.models.member import Member
+from tests.fakes.extractors_config_builders import build_extractors_config
 from tests.fakes.github_config_builders import build_github_config
 
 _EXAMPLE = Path(__file__).resolve().parents[3] / "revarq.example.toml"
@@ -17,3 +18,11 @@ def test_example_config_is_valid() -> None:
 
 def test_example_github_section_uses_the_documented_defaults() -> None:
     assert load_config(_EXAMPLE).github == build_github_config()
+
+
+def test_example_extractors_section_uses_the_documented_defaults() -> None:
+    expected = build_extractors_config(
+        depends_jar=(_EXAMPLE.parent.parent / "ferramentas" / "depends" / "depends.jar").resolve()
+    )
+
+    assert load_config(_EXAMPLE).extractors == expected

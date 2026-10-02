@@ -28,3 +28,13 @@ pull_requests = "graphql"
 java = ["pom.xml", "build.gradle", "build.gradle.kts"]
 typescript = ["package.json"]
 python = ["pyproject.toml", "setup.py", "setup.cfg"]
+
+[extractors]
+depends_jar = "../ferramentas/depends/depends.jar"  # JAR do release v0.9.7 do Depends
+depends_heap = "4g"                                 # memória da JVM (-Xmx)
+java_executable = "java"
+dependency_cruiser_version = "18.5.0"               # roda via npx, só exige Node
+npx_executable = "npx"
+git_executable = "git"
+command_timeout_seconds = 1800
+clone_timeout_seconds = 1800

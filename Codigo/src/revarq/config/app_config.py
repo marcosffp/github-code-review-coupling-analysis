@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from pathlib import Path
 
+from revarq.config.extractors_config import ExtractorsConfig
 from revarq.config.github_config import GitHubConfig
 from revarq.domain.models.member import Member
 
@@ -26,3 +27,4 @@ class AppConfig:
     run: RunConfig
     storage: StorageConfig
     github: GitHubConfig
+    extractors: ExtractorsConfig
