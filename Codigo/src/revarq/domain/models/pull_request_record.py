@@ -1,0 +1,81 @@
+"""Linha de ``pr_dados_Pn.csv``."""
+
+from dataclasses import dataclass
+from datetime import datetime
+
+from revarq.domain.errors import ContractViolation
+from revarq.domain.models.invariants import require_non_negative
+from revarq.domain.models.member import Member
+from revarq.domain.models.pull_request_type import PullRequestType
+from revarq.domain.models.repo_id import RepoId
+from revarq.domain.models.sha import Sha
+from revarq.domain.models.timestamps import require_aware
+from revarq.domain.models.window_index import WindowIndex
+
+__all__ = ["PullRequestRecord"]
+
+
+@dataclass(frozen=True, slots=True)
+class PullRequestRecord:
+    repo_id: RepoId
+    pr_id: int
+    member: Member
+    window: WindowIndex
+    created_at: datetime
+    merged_at: datetime
+    merge_commit_sha: Sha
+    parent_sha: Sha
+    reviewer_count: int
+    comment_count: int
+    iteration_count: int
+    merge_time_hours: float
+    changed_files: int
+    discussed_files: int
+    changed_lines: int
+    pr_type: PullRequestType
+    touched_modules: tuple[str, ...]
+    touched_module_count: int
+    total_modules: int
+    in_delta_sample: bool
+
+    def __post_init__(self) -> None:
+        require_aware(self.created_at, "created_at")
+        require_aware(self.merged_at, "merged_at")
+        self._require_non_negative_fields()
+        self._require_merge_after_creation()
+        self._require_discussed_within_changed()
+        self._require_consistent_module_count()
+        self._require_touched_within_total()
+
+    def _require_non_negative_fields(self) -> None:
+        numeric_fields = {
+            "pr_id": self.pr_id,
+            "reviewer_count": self.reviewer_count,
+            "comment_count": self.comment_count,
+            "iteration_count": self.iteration_count,
+            "merge_time_hours": self.merge_time_hours,
+            "changed_files": self.changed_files,
+            "discussed_files": self.discussed_files,
+            "changed_lines": self.changed_lines,
+            "total_modules": self.total_modules,
+        }
+        for name, value in numeric_fields.items():
+            require_non_negative(value, name)
+
+    def _require_merge_after_creation(self) -> None:
+        if self.merged_at < self.created_at:
+            raise ContractViolation(f"PR {self.pr_id}: merged_at is before created_at")
+
+    def _require_discussed_within_changed(self) -> None:
+        if self.discussed_files > self.changed_files:
+            raise ContractViolation(f"PR {self.pr_id}: discussed_files exceeds changed_files")
+
+    def _require_consistent_module_count(self) -> None:
+        if self.touched_module_count != len(self.touched_modules):
+            raise ContractViolation(
+                f"PR {self.pr_id}: touched_module_count differs from touched_modules"
+            )
+
+    def _require_touched_within_total(self) -> None:
+        if self.touched_module_count > self.total_modules:
+            raise ContractViolation(f"PR {self.pr_id}: touched_module_count exceeds total_modules")

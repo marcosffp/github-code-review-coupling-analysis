@@ -1,0 +1,133 @@
+"""Decorator que autentica, controla o orçamento por token e recurso e espera o reset."""
+
+from datetime import timedelta
+from typing import Final
+from urllib.parse import urlsplit
+
+from revarq.adapters.github.http.http_client import HttpClient
+from revarq.adapters.github.http.http_types import HttpRequest, HttpResponse
+from revarq.adapters.github.http.rate_limit_headers import (
+    RateLimitStatus,
+    is_rate_limited,
+    is_secondary_rate_limit,
+    rate_limit_status,
+    retry_after_seconds,
+)
+from revarq.adapters.github.http.token_pool import TokenPool
+from revarq.domain.errors import ContractViolation, TransientError
+from revarq.ports.clock import Clock, Sleeper
+
+__all__ = ["RateLimitedClient"]
+
+_RESET_MARGIN: Final = timedelta(seconds=1)
+_MIN_WAIT_SECONDS: Final = 1.0
+_MAX_WAIT: Final = 3660.0  # 1 h + 1 min: a janela de reset mais longa do GitHub
+_STALE_RESET_WAIT: Final = 60.0
+_SECONDARY_BASE_WAIT: Final = 60.0
+_SECONDARY_MAX_WAIT: Final = 900.0
+_SEARCH_PREFIX: Final = "/search/"
+_GRAPHQL_PATH: Final = "/graphql"
+
+
+def _resource_for(request: HttpRequest) -> str:
+    """Balde de rate limit do GitHub a que o pedido pertence."""
+    path = urlsplit(request.url).path
+    if path.startswith(_SEARCH_PREFIX):
+        return "search"
+    if path == _GRAPHQL_PATH:
+        return "graphql"
+    return "core"
+
+
+def _secondary_wait(consecutive: int) -> float:
+    return min(_SECONDARY_MAX_WAIT, _SECONDARY_BASE_WAIT * 2.0 ** (consecutive - 1))
+
+
+class _WaitBudget:
+    """Conta as esperas de um pedido e estoura quando passam do limite."""
+
+    def __init__(self, max_waits: int) -> None:
+        self._max_waits = max_waits
+        self._spent = 0
+
+    def spend(self) -> None:
+        self._spent += 1
+        if self._spent > self._max_waits:
+            raise TransientError(f"rate limit wait budget exhausted after {self._max_waits} waits")
+
+
+class RateLimitedClient:
+    def __init__(  # noqa: PLR0913, PLR0917 - assinatura definida pelo plano
+        self,
+        inner: HttpClient,
+        pool: TokenPool,
+        clock: Clock,
+        sleeper: Sleeper,
+        floor: int,
+        max_waits: int,
+    ) -> None:
+        if floor < 0 or max_waits < 0:
+            raise ContractViolation("floor and max_waits must be >= 0")
+        self._inner = inner
+        self._pool = pool
+        self._clock = clock
+        self._sleeper = sleeper
+        self._floor = floor
+        self._max_waits = max_waits
+
+    def send(self, request: HttpRequest) -> HttpResponse:
+        waits = _WaitBudget(self._max_waits)
+        resource = _resource_for(request)
+        consecutive_secondary = 0
+        while True:
+            token = self._acquire_token(resource, waits)
+            response = self._inner.send(request.with_header("authorization", f"Bearer {token}"))
+            status = self._record_budget(token, resource, response)
+            if not is_rate_limited(response):
+                return response
+            secondary = is_secondary_rate_limit(response)
+            consecutive_secondary = consecutive_secondary + 1 if secondary else 0
+            delay = self._backoff(response, status, consecutive_secondary)
+            if delay is not None:
+                self._wait(delay, waits)
+
+    def _acquire_token(self, resource: str, waits: _WaitBudget) -> str:
+        while True:
+            token = self._pool.usable(self._floor, self._clock.now(), resource)
+            if token is not None:
+                return token
+            self._wait(self._seconds_until_reset(resource), waits)
+
+    def _seconds_until_reset(self, resource: str) -> float:
+        reset = self._pool.earliest_reset(resource)
+        if reset is None:
+            return _MIN_WAIT_SECONDS
+        remaining = (reset + _RESET_MARGIN - self._clock.now()).total_seconds()
+        return max(_MIN_WAIT_SECONDS, remaining)
+
+    def _record_budget(
+        self, token: str, resource: str, response: HttpResponse
+    ) -> RateLimitStatus | None:
+        status = rate_limit_status(response)
+        if status is not None:
+            self._pool.record(token, resource, status.remaining, status.reset_at, status.limit)
+        return status
+
+    def _backoff(
+        self, response: HttpResponse, status: RateLimitStatus | None, consecutive_secondary: int
+    ) -> float | None:
+        """Espera exigida por uma resposta limitada, ou None se bastar trocar de token."""
+        retry_after = retry_after_seconds(response)
+        if retry_after is not None:
+            return retry_after
+        if consecutive_secondary > 0:
+            return _secondary_wait(consecutive_secondary)
+        if status is not None and status.reset_at <= self._clock.now():
+            return _STALE_RESET_WAIT
+        return None
+
+    def _wait(self, seconds: float, waits: _WaitBudget) -> None:
+        if seconds > _MAX_WAIT:
+            raise TransientError(f"implausible rate limit wait of {seconds:.0f}s")
+        waits.spend()
+        self._sleeper.sleep(seconds)
