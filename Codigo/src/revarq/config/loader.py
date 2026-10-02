@@ -1,25 +1,47 @@
 """Carrega ``revarq.toml`` para ``AppConfig``."""
 
+from dataclasses import Field, fields
 from pathlib import Path
+from typing import Any
 
 from revarq.config.app_config import AppConfig, RunConfig, StorageConfig
+from revarq.config.bots_config import BotsConfig
 from revarq.config.extractors_config import ExtractorsConfig
 from revarq.config.github_config import GitHubConfig, GitHubStrategies, GitHubStrategy
+from revarq.config.pr_type_table_loader import load_pr_type_table
+from revarq.config.selection_config import SelectionConfig
 from revarq.config.toml_section import TomlSection
-from revarq.domain.errors import ConfigurationError
+from revarq.domain.criteria.acceptance_thresholds import AcceptanceThresholds
+from revarq.domain.errors import ConfigurationError, ContractViolation
 from revarq.domain.models.language import Language
 from revarq.domain.models.member import Member
+from revarq.domain.rules.pull_request_type_table import (
+    DEFAULT_PR_TYPE_TABLE,
+    PullRequestTypeTable,
+)
 
 __all__ = ["load_config"]
+
+_FLOAT_FIELDS = frozenset({"min_reviewed_ratio", "max_bot_ratio", "min_merged_at_ratio"})
 
 
 def load_config(path: Path) -> AppConfig:
     root = TomlSection.load(path)
+    config = _parse_root(root, path)
+    _require_consistent(config.selection, config.criteria)
+    return config
+
+
+def _parse_root(root: TomlSection, path: Path) -> AppConfig:
     return AppConfig(
         run=_parse_run(root.section("run"), path.parent),
         storage=_parse_storage(root.section("storage")),
         github=_parse_github(root.section("github")),
         extractors=_parse_extractors(root.section("extractors"), path.parent),
+        selection=_parse_selection(root.section("selection")),
+        criteria=_parse_criteria(root.section("criteria")),
+        bots=_parse_bots(root.section("bots")),
+        pr_type_table=_parse_pr_type_table(root.section("run"), path.parent),
     )
 
 
@@ -69,11 +91,81 @@ def _parse_extractors(section: TomlSection, base_dir: Path) -> ExtractorsConfig:
         depends_heap=section.string("depends_heap"),
         java_executable=section.string("java_executable"),
         dependency_cruiser_version=section.string("dependency_cruiser_version"),
+        typescript_version=section.string("typescript_version"),
         npx_executable=section.string("npx_executable"),
         git_executable=section.string("git_executable"),
         command_timeout_seconds=section.number("command_timeout_seconds"),
         clone_timeout_seconds=section.number("clone_timeout_seconds"),
     )
+
+
+def _parse_selection(section: TomlSection) -> SelectionConfig:
+    return SelectionConfig(
+        search_limit=section.integer("search_limit"),
+        starters_per_language=section.integer("starters_per_language"),
+        reserves_per_language=section.integer("reserves_per_language"),
+        releases_per_repo=section.integer("releases_per_repo"),
+        prs_per_repo=section.integer("prs_per_repo"),
+        delta_sample_size=section.integer("delta_sample_size"),
+    )
+
+
+def _parse_criteria(section: TomlSection) -> AcceptanceThresholds:
+    values: dict[str, Any] = {
+        field.name: _criteria_value(section, field) for field in fields(AcceptanceThresholds)
+    }
+    for name, value in values.items():
+        _check_threshold(name, value)
+    try:
+        return AcceptanceThresholds(**values)
+    except ContractViolation as error:
+        raise ConfigurationError(f"criteria: {error}") from error
+
+
+def _criteria_value(section: TomlSection, field: Field[object]) -> int | float:
+    if field.name in _FLOAT_FIELDS:
+        return section.number(field.name)
+    return section.integer(field.name)
+
+
+def _require_consistent(selection: SelectionConfig, criteria: AcceptanceThresholds) -> None:
+    """Confere as regras que cruzam ``[selection]`` e ``[criteria]``."""
+    if criteria.window_count != selection.releases_per_repo - 1:
+        raise ConfigurationError(
+            "criteria.window_count must equal selection.releases_per_repo - 1: "
+            f"{criteria.window_count} != {selection.releases_per_repo} - 1"
+        )
+    if criteria.min_stable_releases < selection.releases_per_repo:
+        raise ConfigurationError(
+            "criteria.min_stable_releases must be at least selection.releases_per_repo: "
+            f"{criteria.min_stable_releases} < {selection.releases_per_repo}"
+        )
+    if selection.prs_per_repo > criteria.min_eligible_prs:
+        raise ConfigurationError(
+            "selection.prs_per_repo must not exceed criteria.min_eligible_prs: "
+            f"{selection.prs_per_repo} > {criteria.min_eligible_prs}"
+        )
+
+
+def _check_threshold(name: str, value: Any) -> None:
+    """Valida o campo sozinho para que o erro aponte ``criteria.<campo>``."""
+    try:
+        AcceptanceThresholds(**{name: value})
+    except ContractViolation as error:
+        raise ConfigurationError(f"criteria.{name}: {error}") from error
+
+
+def _parse_bots(section: TomlSection) -> BotsConfig:
+    return BotsConfig(extra_logins=section.string_list("extra_logins"))
+
+
+def _parse_pr_type_table(run: TomlSection, base_dir: Path) -> PullRequestTypeTable:
+    if not run.has("pr_type_table"):
+        return DEFAULT_PR_TYPE_TABLE
+    raw = run.string("pr_type_table")
+    if not raw.strip():
+        raise ConfigurationError("run.pr_type_table must not be blank")
+    return load_pr_type_table((base_dir / raw).resolve())
 
 
 def _parse_depends_jar(section: TomlSection, base_dir: Path) -> Path:
