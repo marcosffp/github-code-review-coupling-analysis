@@ -1,10 +1,15 @@
 """Classificador de arquivos de produção Python."""
 
-__all__ = ["PythonProductionFiles"]
+__all__ = ["PythonProductionFiles", "is_excluded_directory"]
 
 _EXTENSION = ".py"
 _EXCLUDED_DIRECTORIES = frozenset({"tests", "test", "testing", "docs", "examples", "benchmarks"})
 _EXCLUDED_FILENAMES = frozenset({"conftest.py", "setup.py", "noxfile.py", "tests.py", "test.py"})
+
+
+def is_excluded_directory(name: str) -> bool:
+    """Diz se a pasta é de testes, docs etc., sem diferenciar maiúsculas de minúsculas."""
+    return name.lower() in _EXCLUDED_DIRECTORIES
 
 
 class PythonProductionFiles:
