@@ -4,6 +4,7 @@ __all__ = [
     "ConfigurationError",
     "ContractViolation",
     "PermanentError",
+    "RepositoryUnavailable",
     "RevarqError",
     "TransientError",
 ]
@@ -19,6 +20,10 @@ class TransientError(RevarqError):
 
 class PermanentError(RevarqError):
     """Falha de uma unidade de trabalho que não muda se repetida."""
+
+
+class RepositoryUnavailable(PermanentError):
+    """O repositório não existe mais ou não é visível (resposta nula do GitHub)."""
 
 
 class ContractViolation(RevarqError):
