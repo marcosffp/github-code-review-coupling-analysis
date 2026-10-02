@@ -10,7 +10,7 @@ from revarq.adapters.github.graphql.release_source import GraphQLReleaseSource, 
 from revarq.adapters.github.http.http_types import HttpResponse
 from revarq.adapters.github.mapping.json_reader import JsonReader
 from revarq.adapters.github.mapping.tag_mapping import tags_from_refs
-from revarq.domain.errors import PermanentError
+from revarq.domain.errors import PermanentError, RepositoryUnavailable
 from revarq.domain.models.repo_id import RepoId
 from revarq.domain.models.sha import Sha
 from revarq.domain.models.tag import Tag
@@ -114,7 +114,7 @@ def test_discarded_tag_is_logged_with_the_repository() -> None:
 def test_null_repository_is_not_found_with_the_full_name() -> None:
     source, _, _ = _source(json_response({"data": {"repository": None}}))
 
-    with pytest.raises(PermanentError, match="repository not found: acme/widgets"):
+    with pytest.raises(RepositoryUnavailable, match="repository not found: acme/widgets"):
         source.tags(_REPO)
 
 
