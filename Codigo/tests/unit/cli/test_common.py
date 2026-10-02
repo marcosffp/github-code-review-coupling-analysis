@@ -54,7 +54,7 @@ def test_summary_counts_and_lists_failed_units_with_reasons() -> None:
     assert text.splitlines() == [
         "demo-stage: 2 completed, 1 skipped, 2 failed",
         "  failed d: boom again",
-        "  failed e: no reason recorded",
+        "  failed e",
     ]
 
 
