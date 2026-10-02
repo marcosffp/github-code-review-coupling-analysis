@@ -1,0 +1,74 @@
+"""Pool de tokens com o orçamento de rate limit de cada token e recurso."""
+
+from collections.abc import Sequence
+from datetime import datetime
+from typing import Final, NamedTuple
+
+from revarq.domain.errors import ConfigurationError, ContractViolation
+
+__all__ = ["TokenPool"]
+
+_FLOOR_DIVISOR: Final = 10
+
+
+class _Budget(NamedTuple):
+    remaining: int
+    reset_at: datetime
+    limit: int | None
+
+
+def _validate_tokens(tokens: Sequence[str]) -> None:
+    if not tokens:
+        raise ConfigurationError("the token pool must have at least one token")
+    if any(not token.strip() for token in tokens):
+        raise ConfigurationError("the token pool contains a blank token")
+    if len(set(tokens)) != len(tokens):
+        raise ConfigurationError("the token pool contains duplicated tokens")
+
+
+def _effective_floor(floor: int, limit: int | None) -> int:
+    """O piso nunca passa de um décimo do limite do balde (a busca tem só 30 por minuto)."""
+    return floor if limit is None else min(floor, limit // _FLOOR_DIVISOR)
+
+
+class TokenPool:
+    def __init__(self, tokens: Sequence[str]) -> None:
+        _validate_tokens(tokens)
+        self._tokens: tuple[str, ...] = tuple(tokens)
+        self._budgets: dict[tuple[str, str], _Budget] = {}
+
+    def __len__(self) -> int:
+        return len(self._tokens)
+
+    def __repr__(self) -> str:
+        return f"TokenPool(size={len(self._tokens)})"
+
+    def usable(self, floor: int, now: datetime, resource: str) -> str | None:
+        if floor < 0:
+            raise ContractViolation(f"floor must be >= 0, got {floor}")
+        for token in self._tokens:
+            if self._is_usable(token, resource, floor, now):
+                return token
+        return None
+
+    def record(
+        self,
+        token: str,
+        resource: str,
+        remaining: int,
+        reset_at: datetime,
+        limit: int | None = None,
+    ) -> None:
+        if token not in self._tokens:
+            raise ContractViolation("cannot record a budget for a token outside the pool")
+        self._budgets[(token, resource)] = _Budget(remaining, reset_at, limit)
+
+    def earliest_reset(self, resource: str) -> datetime | None:
+        resets = [b.reset_at for (_, name), b in self._budgets.items() if name == resource]
+        return min(resets) if resets else None
+
+    def _is_usable(self, token: str, resource: str, floor: int, now: datetime) -> bool:
+        budget = self._budgets.get((token, resource))
+        if budget is None:
+            return True
+        return budget.remaining > _effective_floor(floor, budget.limit) or budget.reset_at <= now
