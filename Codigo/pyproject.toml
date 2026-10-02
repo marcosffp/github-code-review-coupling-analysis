@@ -73,5 +73,5 @@ mypy_path = ["src"]
 explicit_package_bases = true
 
 [[tool.mypy.overrides]]
-module = ["scipy.*", "statsmodels.*"]
+module = ["pandas.*", "scipy.*", "statsmodels.*"]
 ignore_missing_imports = true
