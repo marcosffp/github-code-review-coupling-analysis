@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass, field
 
+from revarq.application.checked_selection import select_checked_starters
 from revarq.application.extracted_edges import ExtractedEdges
 from revarq.application.pull_request_delta import (
     missing_modules,
@@ -53,8 +54,9 @@ class _Plan:
 class ComputeDelta:
     """Uma unidade por PR da amostra (``repo#pr_id``): ΔI entre o pai e o merge.
 
-    Só os titulares (``starters``) são processados. Os reservas só entram na amostra
-    depois de promovidos, e a etapa 5 também só extrai os titulares.
+    Só os titulares já checados pela etapa 3 (``checked_starters``) são processados. Os
+    reservas só entram na amostra depois de promovidos, e a etapa 5 também só extrai os
+    titulares checados. Titular selecionado sem checagem é pulado e registrado.
 
     Um commit extraído sem arestas é calculado normalmente (o ΔI costuma ficar
     indefinido e vira ``falha`` registrada). Um commit que a etapa 5 não extraiu grava a
@@ -92,10 +94,11 @@ class ComputeDelta:
         return ExtractedEdges(self._progress, selected)
 
     def _plan(self, options: StageOptions) -> _Plan:
-        starters = {record.repo_id for record in self._inputs.roster.starters()}
+        checked = select_checked_starters(self._inputs.roster, options, self._logger)
+        starters = {record.repo_id for record in checked}
         plan = _Plan()
         for pr in sorted(self._inputs.pull_requests.read_all(), key=_order):
-            if pr.in_delta_sample and pr.repo_id in starters and options.selects(pr.repo_id):
+            if pr.in_delta_sample and pr.repo_id in starters:
                 _add(plan, pr)
         return plan
 

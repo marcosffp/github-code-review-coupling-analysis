@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 
+from revarq.application.checked_selection import select_checked_starters
 from revarq.application.code_snapshot import take_snapshot
 from revarq.application.eligibility_chain import eligibility_chain
 from revarq.application.pull_request_record_builder import build_pull_request_record
@@ -38,7 +39,8 @@ __all__ = ["CollectPullRequests"]
 class CollectPullRequests:
     """Sorteia os PRs elegíveis de cada titular e grava ``pr_dados_Pn.csv``.
 
-    A unidade de trabalho é o repositório titular. Dado ruim de um repositório
+    A unidade de trabalho é o repositório titular já checado pela etapa 3 (``module_count``
+    preenchido); titular selecionado sem checagem é pulado e registrado. Dado ruim de um repositório
     (``ContractViolation``) falha só a unidade dele, e nada é gravado dele.
     """
 
@@ -81,8 +83,7 @@ class CollectPullRequests:
         """Processa os titulares escolhidos por ``options``, um repositório por unidade."""
         starters = {
             starter.repo_id.value: starter
-            for starter in self._roster.starters()
-            if options.selects(starter.repo_id)
+            for starter in select_checked_starters(self._roster, options, self._logger)
         }
         runner = UnitOfWorkRunner(
             self.STAGE, self._progress, options.skip_policy(self._progress), self._logger
