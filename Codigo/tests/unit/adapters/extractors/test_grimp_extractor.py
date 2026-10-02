@@ -52,6 +52,14 @@ def test_parses_the_worker_output_and_uses_its_grimp_version() -> None:
     assert extraction.edges == (FileEdge("pkg/a.py", "pkg/c.py"), FileEdge("pkg/b.py", "pkg/a.py"))
 
 
+def test_skipped_files_are_reported_as_unresolved() -> None:
+    runner = FakeCommandRunner([_result([], skipped=3)])
+
+    extraction = GrimpExtractor(runner, timeout_seconds=1.0).extract(_ROOT, ("pkg/__init__.py",))
+
+    assert extraction.unresolved == 3
+
+
 def test_without_root_packages_the_runner_is_not_called() -> None:
     runner = FakeCommandRunner([])
 
@@ -72,6 +80,10 @@ def test_without_root_packages_the_runner_is_not_called() -> None:
         '{"edges": [[1, 2]], "grimp_version": "1"}',
         '{"edges": []}',
         '{"edges": [], "grimp_version": ""}',
+        '{"edges": [], "grimp_version": "1"}',
+        '{"edges": [], "grimp_version": "1", "skipped": -1}',
+        '{"edges": [], "grimp_version": "1", "skipped": true}',
+        '{"edges": [], "grimp_version": "1", "skipped": "2"}',
     ],
 )
 def test_invalid_output_is_a_permanent_error(stdout: str) -> None:

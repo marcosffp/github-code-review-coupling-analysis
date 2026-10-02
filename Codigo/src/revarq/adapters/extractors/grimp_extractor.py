@@ -39,8 +39,8 @@ class GrimpExtractor:
             result = self._runner.run(
                 self._command(root, packages), Path(isolated), self._timeout_seconds
             )
-        version, edges = _parse(result.stdout)
-        return Extraction(f"grimp {version}", edges)
+        version, edges, skipped = _parse(result.stdout)
+        return Extraction(f"grimp {version}", edges, skipped)
 
     def _command(self, root: Path, packages: tuple[PythonPackage, ...]) -> list[str]:
         return [
@@ -53,14 +53,14 @@ class GrimpExtractor:
         ]
 
 
-def _parse(stdout: str) -> tuple[str, tuple[FileEdge, ...]]:
+def _parse(stdout: str) -> tuple[str, tuple[FileEdge, ...], int]:
     try:
         document = json.loads(stdout)
     except ValueError as error:
         raise PermanentError(f"invalid grimp worker output: {error}") from error
     if not isinstance(document, dict):
         raise PermanentError("invalid grimp worker output: top level is not an object")
-    return _version(document), _edges(document.get("edges"))
+    return _version(document), _edges(document.get("edges")), _skipped(document)
 
 
 def _version(document: dict[str, Any]) -> str:
@@ -68,6 +68,13 @@ def _version(document: dict[str, Any]) -> str:
     if not isinstance(version, str) or not version:
         raise PermanentError("invalid grimp worker output: missing 'grimp_version'")
     return version
+
+
+def _skipped(document: dict[str, Any]) -> int:
+    skipped = document.get("skipped")
+    if not isinstance(skipped, int) or isinstance(skipped, bool) or skipped < 0:
+        raise PermanentError("invalid grimp worker output: bad 'skipped'")
+    return skipped
 
 
 def _edges(raw: object) -> tuple[FileEdge, ...]:

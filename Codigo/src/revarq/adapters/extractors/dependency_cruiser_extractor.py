@@ -7,9 +7,12 @@ que o dependency-cruiser usa) e o extrator falha se nenhum arquivo TypeScript fo
 """
 
 import json
+from collections.abc import Callable, Collection
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from revarq.adapters.extractors.workspace_imports import WorkspaceImports
+from revarq.adapters.modules.ts_workspace_packages import WorkspacePackage, workspace_packages
 from revarq.domain.errors import PermanentError
 from revarq.domain.models.extraction import Extraction
 from revarq.domain.models.file_edge import FileEdge
@@ -24,27 +27,33 @@ _DECLARATION_SUFFIXES = (".d.ts", ".d.mts", ".d.cts")
 
 
 class DependencyCruiserExtractor:
-    def __init__(
+    def __init__(  # noqa: PLR0913, PLR0917 - assinatura definida pelo plano
         self,
         runner: CommandRunner,
         npx: str,
         version: str,
         timeout_seconds: float,
         typescript_version: str = DEFAULT_TYPESCRIPT_VERSION,
+        packages: Callable[
+            [Path, Collection[str]], tuple[WorkspacePackage, ...]
+        ] = workspace_packages,
     ) -> None:
         self._runner = runner
         self._npx = npx
         self._version = version
         self._timeout_seconds = timeout_seconds
         self._typescript_version = typescript_version
+        self._packages = packages
 
     def extract(self, root: Path, files: tuple[str, ...]) -> Extraction:
+        # Antes da ferramenta: um manifesto inválido não gasta a chamada ao npx.
+        imports = WorkspaceImports(self._packages(root, files), files)
         result = self._runner.run(self._command(files), root, self._timeout_seconds)
         modules = _modules(result.stdout)
-        edges = _edges(modules)
+        edges, unresolved = _edges(modules, imports)
         _require_typescript_analysed(files, modules)
         tool = f"dependency-cruiser {self._version} (typescript {self._typescript_version})"
-        return Extraction(tool, edges)
+        return Extraction(tool, edges, unresolved)
 
     def _command(self, files: tuple[str, ...]) -> list[str]:
         ts_config = ["--ts-config", _TSCONFIG] if _TSCONFIG in files else []
@@ -81,15 +90,36 @@ def _modules(stdout: str) -> list[Any]:
     return modules
 
 
-def _edges(modules: list[Any]) -> tuple[FileEdge, ...]:
+def _edges(modules: list[Any], imports: WorkspaceImports) -> tuple[tuple[FileEdge, ...], int]:
+    """Arestas ordenadas, sem repetição nem laço, e os imports de workspace sem arquivo.
+
+    Esses imports são contados por par distinto (arquivo de origem, especificador).
+    """
     edges: set[FileEdge] = set()
+    unresolved: set[tuple[str, str]] = set()
     for module in modules:
         source = _module_source(module)
         for dependency in _dependencies(module):
-            target = _local_target(dependency)
-            if source is not None and target is not None:
+            target, specifier = _dependency_target(dependency, imports)
+            if target is None or source is None:
+                if specifier is not None:
+                    unresolved.add((module["source"], specifier))
+            elif target != source:
                 edges.add(FileEdge(source, target))
-    return tuple(sorted(edges))
+    return tuple(sorted(edges)), len(unresolved)
+
+
+def _dependency_target(
+    dependency: dict[str, Any], imports: WorkspaceImports
+) -> tuple[str | None, str | None]:
+    """Destino da dependência e, se era import de workspace, o especificador."""
+    if not dependency.get("couldNotResolve"):
+        return _local_target(dependency), None
+    module = dependency.get("module")
+    workspace = imports.resolve(module) if isinstance(module, str) else None
+    if workspace is None:
+        return None, None
+    return workspace.path, module
 
 
 def _module_source(module: object) -> str | None:
