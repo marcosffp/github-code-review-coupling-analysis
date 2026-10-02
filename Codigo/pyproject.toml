@@ -19,6 +19,8 @@ dev = [
 
 [project.scripts]
 revarq-select-repos = "revarq.cli.select_repos:main"
+revarq-collect-releases = "revarq.cli.collect_releases:main"
+revarq-check-repo = "revarq.cli.check_repo:main"
 
 [build-system]
 requires = ["hatchling"]
