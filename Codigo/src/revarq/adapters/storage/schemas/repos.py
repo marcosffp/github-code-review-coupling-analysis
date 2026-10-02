@@ -28,6 +28,7 @@ REPOS_SCHEMA: Final = Schema(
         Column("n_modulos", "module_count", INTEGER, optional=True),
         Column("status", "status", EnumCodec(RepositoryStatus)),
         Column("criterio_reprovado", "failed_criteria", TEXT_LIST),
+        Column("posicao_sorteio", "draw_position", INTEGER, optional=True),
     ),
     key=("repo_id",),
 )
