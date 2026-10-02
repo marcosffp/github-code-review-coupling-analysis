@@ -9,22 +9,22 @@ seed = 42                # semente de todos os sorteios
 adapter = "csv"          # backends disponíveis: csv
 
 [github]
-tokens_env = "GITHUB_TOKENS"
+tokens_env = "GITHUB_TOKENS"          # um ou mais tokens, separados por vírgula
 api_url = "https://api.github.com"
 graphql_url = "https://api.github.com/graphql"
-rate_limit_floor = 100
+rate_limit_floor = 100                # abaixo disso, troca de token ou espera o reset
 max_retries = 5
 max_rate_limit_waits = 10
 timeout_seconds = 30
 pull_request_page_size = 25
 
-[github.strategies]
+[github.strategies]                   # "graphql" ou "rest"
 repository_search = "rest"
 repository_info = "graphql"
 releases = "graphql"
 pull_requests = "graphql"
 
-[github.manifest_files]
+[github.manifest_files]               # C2: arquivos na raiz da branch padrão
 java = ["pom.xml", "build.gradle", "build.gradle.kts"]
 typescript = ["package.json"]
 python = ["pyproject.toml", "setup.py", "setup.cfg"]
