@@ -2,8 +2,10 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 
 from revarq.application.code_snapshot import CodeSnapshot, take_snapshot
+from revarq.application.snapshot_cache import SnapshotCache
 from revarq.domain.models.language import Language
 from revarq.domain.models.repo_id import RepoId
 from revarq.domain.models.sha import Sha
@@ -25,3 +27,7 @@ class SnapshotSource:
         classifier = production_files_for(language)
         detector = self.detectors(language)
         return take_snapshot(self.checkout, detector, classifier, repo, sha)
+
+    def cache_for(self, language: Language) -> SnapshotCache:
+        """Cache novo para uma unidade, que reaproveita o snapshot de cada SHA."""
+        return SnapshotCache(partial(self.take, language))

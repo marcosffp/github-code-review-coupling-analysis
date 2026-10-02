@@ -43,7 +43,9 @@ def draw_repositories(
     ``sampler.derive(f"repos:{linguagem}")``; o resultado não depende da ordem de entrada. As
     primeiras ``starters`` posições são titulares e as ``reserves`` últimas são reservas. A
     posição ímpar (contando de 1) vai para o primeiro integrante da linguagem e a par, para o
-    segundo. Faltando aprovados numa linguagem, levanta ``ContractViolation`` com a contagem.
+    segundo. Cada registro leva em ``draw_position`` a posição (de 1 a ``starters + reserves``) no
+    sorteio da sua linguagem. Faltando aprovados numa linguagem, levanta ``ContractViolation``
+    com a contagem.
     """
     drawn: list[RepositoryRecord] = []
     for language in Language:
@@ -65,7 +67,7 @@ def _draw_language(
             f"{language.value}: {len(approved)} approved candidates, {needed} needed for the draw"
         )
     chosen = sampler.derive(f"repos:{language.value}").sample(approved, needed)
-    return [_to_record(candidate, position, starters) for position, candidate in enumerate(chosen)]
+    return [_to_record(candidate, index, starters) for index, candidate in enumerate(chosen)]
 
 
 def _approved(candidates: Sequence[CandidateRecord], language: Language) -> list[CandidateRecord]:
@@ -86,6 +88,7 @@ def _to_record(candidate: CandidateRecord, index: int, starters: int) -> Reposit
         reviewed_pr_ratio=candidate.reviewed_pr_ratio,
         bot_pr_ratio=candidate.bot_pr_ratio,
         module_count=None,
+        draw_position=index + 1,
     )
 
 
