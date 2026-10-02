@@ -94,3 +94,8 @@ def test_load_reports_undecodable_file(tmp_path: Path) -> None:
 
     with pytest.raises(ConfigurationError):
         TomlSection.load(file)
+
+
+def test_key_names_lists_the_entries_in_file_order() -> None:
+    assert _section().key_names() == ("run", "bots")
+    assert _section().section("run").key_names() == ("member", "seed", "ratio", "flag")
