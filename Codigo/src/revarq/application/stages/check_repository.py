@@ -124,9 +124,8 @@ class CheckRepository:
     seleciona as unidades de partida; uma reserva promovida por elas é checada na mesma
     execução, mesmo fora de ``only``.
 
-    A próxima reserva é a primeira do integrante na ordem do arquivo, que hoje é a ordem de
-    ``repo_id``. A intenção do plano é a ordem do sorteio; a Fase C acrescenta a coluna de
-    posição do sorteio e a promoção passa a usá-la.
+    A próxima reserva é a de menor ``draw_position`` do integrante, a ordem do sorteio; reserva
+    sem posição é ``ContractViolation``, sem recorrer à ordem do arquivo.
     """
 
     def __init__(  # noqa: PLR0913 - uma porta ou regra por dependência da etapa
