@@ -96,6 +96,22 @@ def test_manifest_of_another_language_does_not_count() -> None:
     assert metadata.has_build_manifest is False
 
 
+def test_manifest_that_is_a_blob_counts() -> None:
+    node = {**_fixture(), "manifest_3": {"__typename": "Blob"}}
+
+    metadata = repository_metadata_from_json(_REPO, JsonReader(node), _MANIFESTS)
+
+    assert metadata.has_build_manifest is True
+
+
+def test_manifest_that_is_a_directory_does_not_count() -> None:
+    node = {**_fixture(), "manifest_3": {"__typename": "Tree"}}
+
+    metadata = repository_metadata_from_json(_REPO, JsonReader(node), _MANIFESTS)
+
+    assert metadata.has_build_manifest is False
+
+
 def test_language_name_comparison_ignores_case() -> None:
     node = {
         **_fixture(),
