@@ -10,7 +10,7 @@ from revarq.adapters.github.mapping.repository_metadata_mapping import (
     manifest_query_files,
     repository_metadata_from_json,
 )
-from revarq.domain.errors import PermanentError
+from revarq.domain.errors import RepositoryUnavailable
 from revarq.domain.models.language import Language
 from revarq.domain.models.repo_id import RepoId
 from revarq.domain.models.repository_metadata import RepositoryMetadata
@@ -61,7 +61,7 @@ def _metadata_query(manifest_count: int) -> str:
 def _repository_node(data: Mapping[str, object], repo: RepoId) -> JsonReader:
     node = JsonReader(data).optional_child("repository")
     if node is None:
-        raise PermanentError(f"repository not found: {repo.full_name}")
+        raise RepositoryUnavailable(f"repository not found: {repo.full_name}")
     return node
 
 
