@@ -38,3 +38,11 @@ npx_executable = "npx"
 git_executable = "git"
 command_timeout_seconds = 1800
 clone_timeout_seconds = 1800
+
+[selection]
+search_limit = 1000         # repositórios mais estrelados avaliados por linguagem (máx. 1000)
+starters_per_language = 20  # titulares por linguagem (par: dois integrantes)
+reserves_per_language = 4   # reservas por linguagem
+releases_per_repo = 6       # releases estáveis sorteadas por repositório (define as janelas)
+prs_per_repo = 20           # PRs sorteados por repositório
+delta_sample_size = 3       # PRs da amostra de ΔI por repositório

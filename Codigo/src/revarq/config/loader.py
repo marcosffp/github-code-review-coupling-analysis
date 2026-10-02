@@ -5,6 +5,7 @@ from pathlib import Path
 from revarq.config.app_config import AppConfig, RunConfig, StorageConfig
 from revarq.config.extractors_config import ExtractorsConfig
 from revarq.config.github_config import GitHubConfig, GitHubStrategies, GitHubStrategy
+from revarq.config.selection_config import SelectionConfig
 from revarq.config.toml_section import TomlSection
 from revarq.domain.errors import ConfigurationError
 from revarq.domain.models.language import Language
@@ -20,6 +21,7 @@ def load_config(path: Path) -> AppConfig:
         storage=_parse_storage(root.section("storage")),
         github=_parse_github(root.section("github")),
         extractors=_parse_extractors(root.section("extractors"), path.parent),
+        selection=_parse_selection(root.section("selection")),
     )
 
 
@@ -73,6 +75,17 @@ def _parse_extractors(section: TomlSection, base_dir: Path) -> ExtractorsConfig:
         git_executable=section.string("git_executable"),
         command_timeout_seconds=section.number("command_timeout_seconds"),
         clone_timeout_seconds=section.number("clone_timeout_seconds"),
+    )
+
+
+def _parse_selection(section: TomlSection) -> SelectionConfig:
+    return SelectionConfig(
+        search_limit=section.integer("search_limit"),
+        starters_per_language=section.integer("starters_per_language"),
+        reserves_per_language=section.integer("reserves_per_language"),
+        releases_per_repo=section.integer("releases_per_repo"),
+        prs_per_repo=section.integer("prs_per_repo"),
+        delta_sample_size=section.integer("delta_sample_size"),
     )
 
 

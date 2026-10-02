@@ -8,6 +8,7 @@ from revarq.domain.errors import ConfigurationError
 from revarq.domain.models.member import Member
 from tests.fakes.extractors_config_builders import build_extractors_config, with_extractors_section
 from tests.fakes.github_config_builders import build_github_config, with_github_section
+from tests.fakes.selection_config_builders import build_selection_config, with_selection_section
 
 _BASE = """
 [run]
@@ -18,7 +19,7 @@ seed = 42
 [storage]
 adapter = "csv"
 """
-_VALID = with_extractors_section(with_github_section(_BASE))
+_VALID = with_selection_section(with_extractors_section(with_github_section(_BASE)))
 
 
 def _write(tmp_path: Path, content: str) -> Path:
@@ -39,6 +40,7 @@ def test_loads_all_sections(tmp_path: Path) -> None:
         extractors=build_extractors_config(
             depends_jar=(tmp_path / "ferramentas" / "depends" / "depends.jar").resolve()
         ),
+        selection=build_selection_config(),
     )
 
 
@@ -119,6 +121,27 @@ def test_invalid_extractors_value_is_reported(tmp_path: Path) -> None:
     content = _VALID.replace('depends_heap = "4g"', 'depends_heap = "lots"')
 
     with pytest.raises(ConfigurationError, match=r"extractors\.depends_heap"):
+        load_config(_write(tmp_path, content))
+
+
+def test_missing_selection_section_is_reported(tmp_path: Path) -> None:
+    content = with_extractors_section(with_github_section(_BASE))
+
+    with pytest.raises(ConfigurationError, match=r"missing configuration key: selection"):
+        load_config(_write(tmp_path, content))
+
+
+def test_invalid_selection_value_names_the_key(tmp_path: Path) -> None:
+    content = _VALID.replace("search_limit = 1000", "search_limit = 5000")
+
+    with pytest.raises(ConfigurationError, match=r"selection\.search_limit"):
+        load_config(_write(tmp_path, content))
+
+
+def test_selection_value_of_the_wrong_type_names_the_key(tmp_path: Path) -> None:
+    content = _VALID.replace("prs_per_repo = 20", 'prs_per_repo = "20"')
+
+    with pytest.raises(ConfigurationError, match=r"selection\.prs_per_repo"):
         load_config(_write(tmp_path, content))
 
 

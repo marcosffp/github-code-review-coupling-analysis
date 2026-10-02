@@ -4,6 +4,7 @@ from revarq.config.loader import load_config
 from revarq.domain.models.member import Member
 from tests.fakes.extractors_config_builders import build_extractors_config
 from tests.fakes.github_config_builders import build_github_config
+from tests.fakes.selection_config_builders import build_selection_config
 
 _EXAMPLE = Path(__file__).resolve().parents[3] / "revarq.example.toml"
 
@@ -26,3 +27,7 @@ def test_example_extractors_section_uses_the_documented_defaults() -> None:
     )
 
     assert load_config(_EXAMPLE).extractors == expected
+
+
+def test_example_selection_section_uses_the_documented_defaults() -> None:
+    assert load_config(_EXAMPLE).selection == build_selection_config()
