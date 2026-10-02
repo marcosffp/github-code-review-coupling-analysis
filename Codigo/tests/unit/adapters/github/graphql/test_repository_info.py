@@ -10,7 +10,7 @@ from revarq.adapters.github.mapping.json_reader import JsonReader
 from revarq.adapters.github.mapping.repository_metadata_mapping import (
     repository_metadata_from_json,
 )
-from revarq.domain.errors import ContractViolation, PermanentError
+from revarq.domain.errors import ContractViolation, PermanentError, RepositoryUnavailable
 from revarq.domain.models.language import Language
 from revarq.domain.models.repo_id import RepoId
 from tests.fakes.fake_http_client import FakeHttpClient, json_response
@@ -118,7 +118,7 @@ def test_metadata_is_mapped_from_the_fixture() -> None:
 def test_null_repository_is_a_permanent_error() -> None:
     source, _ = _source({"data": {"repository": None}})
 
-    with pytest.raises(PermanentError, match="repository not found: acme/widgets"):
+    with pytest.raises(RepositoryUnavailable, match="repository not found: acme/widgets"):
         source.metadata(_REPO)
 
 
