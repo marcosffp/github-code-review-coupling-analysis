@@ -13,6 +13,7 @@ depends_jar = "../ferramentas/depends/depends.jar"
 depends_heap = "4g"
 java_executable = "java"
 dependency_cruiser_version = "18.5.0"
+typescript_version = "5.9.3"
 npx_executable = "npx"
 git_executable = "git"
 command_timeout_seconds = 1800
@@ -30,6 +31,7 @@ def build_extractors_config(**overrides: object) -> ExtractorsConfig:
         depends_heap="4g",
         java_executable="java",
         dependency_cruiser_version="18.5.0",
+        typescript_version="5.9.3",
         npx_executable="npx",
         git_executable="git",
         command_timeout_seconds=1800.0,
