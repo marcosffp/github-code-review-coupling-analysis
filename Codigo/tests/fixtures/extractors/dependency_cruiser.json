@@ -1,0 +1,73 @@
+{
+  "modules": [
+    {
+      "source": "src/index.ts",
+      "dependencies": [
+        {
+          "resolved": "src/util.ts",
+          "coreModule": false,
+          "couldNotResolve": false,
+          "dependencyTypes": ["local"],
+          "module": "./util"
+        },
+        {
+          "resolved": "node_modules/lodash/lodash.js",
+          "coreModule": false,
+          "couldNotResolve": false,
+          "dependencyTypes": ["npm"],
+          "module": "lodash"
+        },
+        {
+          "resolved": "fs",
+          "coreModule": true,
+          "couldNotResolve": false,
+          "dependencyTypes": ["core"],
+          "module": "fs"
+        },
+        {
+          "resolved": "./missing",
+          "coreModule": false,
+          "couldNotResolve": true,
+          "dependencyTypes": ["unknown"],
+          "module": "./missing"
+        },
+        {
+          "resolved": "src/types.ts",
+          "coreModule": false,
+          "couldNotResolve": false,
+          "dependencyTypes": ["local", "type-only"],
+          "module": "./types"
+        },
+        {
+          "resolved": "../shared/outside.ts",
+          "coreModule": false,
+          "couldNotResolve": false,
+          "dependencyTypes": ["local"],
+          "module": "../../shared/outside"
+        }
+      ]
+    },
+    {
+      "source": "src/util.ts",
+      "dependencies": [
+        {
+          "resolved": "src/types.ts",
+          "coreModule": false,
+          "couldNotResolve": false,
+          "dependencyTypes": ["local"],
+          "module": "./types"
+        },
+        {
+          "resolved": "src/types.ts",
+          "coreModule": false,
+          "couldNotResolve": false,
+          "dependencyTypes": ["local", "type-only"],
+          "module": "./types"
+        }
+      ]
+    },
+    {"source": "src/types.ts", "dependencies": []},
+    {"source": "node_modules/lodash/lodash.js", "dependencies": []}
+  ],
+  "summary": {"violations": [], "error": 0, "warn": 0, "info": 0, "ignore": 0, "totalCruised": 4}
+}
