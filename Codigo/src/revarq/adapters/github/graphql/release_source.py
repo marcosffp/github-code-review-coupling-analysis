@@ -8,7 +8,7 @@ from revarq.adapters.github.graphql.graphql_executor import GraphQLExecutor
 from revarq.adapters.github.graphql.graphql_pagination import paginate_connection
 from revarq.adapters.github.mapping.json_reader import JsonReader
 from revarq.adapters.github.mapping.tag_mapping import tags_from_refs
-from revarq.domain.errors import PermanentError
+from revarq.domain.errors import RepositoryUnavailable
 from revarq.domain.models.repo_id import RepoId
 from revarq.domain.models.tag import Tag
 from revarq.ports.run_logger import RunLogger
@@ -49,7 +49,7 @@ class _NotFoundGuard:
     ) -> Mapping[str, object]:
         data = self._inner.execute(query, variables, scope)
         if "repository" in data and data["repository"] is None:
-            raise PermanentError(f"repository not found: {self._repo.full_name}")
+            raise RepositoryUnavailable(f"repository not found: {self._repo.full_name}")
         return data
 
 
