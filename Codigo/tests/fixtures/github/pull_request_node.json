@@ -1,0 +1,97 @@
+{
+  "id": "PR_kwDOAbCdEs5Xyz12",
+  "number": 42,
+  "title": "Extract payment gateway",
+  "author": {"__typename": "User", "login": "alice"},
+  "createdAt": "2025-03-01T09:00:00Z",
+  "mergedAt": "2025-03-03T15:30:00Z",
+  "baseRefName": "main",
+  "mergeCommit": {
+    "oid": "1111111111111111111111111111111111111111",
+    "parents": {
+      "nodes": [
+        {"oid": "2222222222222222222222222222222222222222"},
+        {"oid": "3333333333333333333333333333333333333333"}
+      ]
+    }
+  },
+  "labels": {
+    "pageInfo": {"hasNextPage": false, "endCursor": "Y3Vyc29yOjE="},
+    "nodes": [{"name": "refactor"}]
+  },
+  "reviews": {
+    "pageInfo": {"hasNextPage": false, "endCursor": "Y3Vyc29yOjI="},
+    "nodes": [
+      {
+        "author": {"__typename": "User", "login": "bob"},
+        "submittedAt": "2025-03-02T10:00:00Z",
+        "state": "APPROVED",
+        "body": "Looks good"
+      },
+      {
+        "author": {"__typename": "User", "login": "carol"},
+        "submittedAt": null,
+        "state": "PENDING",
+        "body": ""
+      }
+    ]
+  },
+  "reviewThreads": {
+    "pageInfo": {"hasNextPage": false, "endCursor": "Y3Vyc29yOjM="},
+    "nodes": [
+      {
+        "path": "src/main/java/pay/Gateway.java",
+        "isResolved": true,
+        "comments": {
+          "pageInfo": {"hasNextPage": false, "endCursor": "Y3Vyc29yOjQ="},
+          "nodes": [
+            {
+              "author": {"__typename": "User", "login": "bob"},
+              "createdAt": "2025-03-02T09:30:00Z",
+              "path": "src/main/java/pay/Gateway.java"
+            },
+            {
+              "author": {"__typename": "User", "login": "alice"},
+              "createdAt": "2025-03-02T09:45:00Z",
+              "path": "src/main/java/pay/Gateway.java"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "comments": {
+    "pageInfo": {"hasNextPage": false, "endCursor": "Y3Vyc29yOjU="},
+    "nodes": [
+      {
+        "author": {"__typename": "User", "login": "alice"},
+        "createdAt": "2025-03-01T12:00:00Z",
+        "body": "Ready for review"
+      }
+    ]
+  },
+  "commits": {
+    "pageInfo": {"hasNextPage": false, "endCursor": "Y3Vyc29yOjY="},
+    "nodes": [
+      {
+        "commit": {
+          "oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "committedDate": "2025-02-28T18:00:00Z"
+        }
+      },
+      {
+        "commit": {
+          "oid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "committedDate": "2025-03-01T08:00:00Z"
+        }
+      }
+    ]
+  },
+  "files": {
+    "pageInfo": {"hasNextPage": false, "endCursor": "Y3Vyc29yOjc="},
+    "nodes": [
+      {"path": "src/main/java/pay/Gateway.java", "additions": 120, "deletions": 15},
+      {"path": "README.md", "additions": 3, "deletions": 0}
+    ]
+  }
+}
