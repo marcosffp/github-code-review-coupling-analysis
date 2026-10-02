@@ -4,6 +4,7 @@
 member = "P1"            # P1 a P6
 data_dir = "../dados"    # relativo a este arquivo
 seed = 42                # semente de todos os sorteios
+# pr_type_table = "tipo_pr.toml"  # opcional: tabela de tipos de PR (ver tipo_pr.example.toml)
 
 [storage]
 adapter = "csv"          # backends disponíveis: csv
@@ -61,3 +62,6 @@ min_prs_per_window = 2       # C9: por janela
 min_merged_at_ratio = 0.8    # C10: fração de PRs com merged_at
 min_modules = 5              # C11
 window_count = 5             # número de janelas entre releases
+
+[bots]
+extra_logins = []        # logins tratados como bot além dos detectados (ex.: "meu-ci-user")

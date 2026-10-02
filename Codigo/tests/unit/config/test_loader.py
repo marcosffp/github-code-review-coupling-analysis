@@ -8,6 +8,9 @@ from revarq.config.loader import load_config
 from revarq.domain.criteria.acceptance_thresholds import AcceptanceThresholds
 from revarq.domain.errors import ConfigurationError, ContractViolation
 from revarq.domain.models.member import Member
+from revarq.domain.models.pull_request_type import PullRequestType
+from revarq.domain.rules.pull_request_type_table import DEFAULT_PR_TYPE_TABLE
+from tests.fakes.bots_config_builders import build_bots_config, with_bots_section
 from tests.fakes.criteria_config_builders import (
     build_acceptance_thresholds,
     with_criteria_section,
@@ -25,8 +28,10 @@ seed = 42
 [storage]
 adapter = "csv"
 """
-_VALID = with_criteria_section(
-    with_selection_section(with_extractors_section(with_github_section(_BASE)))
+_VALID = with_bots_section(
+    with_criteria_section(
+        with_selection_section(with_extractors_section(with_github_section(_BASE)))
+    )
 )
 
 
@@ -50,7 +55,67 @@ def test_loads_all_sections(tmp_path: Path) -> None:
         ),
         selection=build_selection_config(),
         criteria=build_acceptance_thresholds(),
+        bots=build_bots_config(),
+        pr_type_table=DEFAULT_PR_TYPE_TABLE,
     )
+
+
+def test_bots_extra_logins_are_loaded(tmp_path: Path) -> None:
+    content = _VALID.replace("extra_logins = []", 'extra_logins = ["acme-bot", "ci"]')
+
+    assert load_config(_write(tmp_path, content)).bots == build_bots_config("acme-bot", "ci")
+
+
+def test_missing_bots_section_is_reported(tmp_path: Path) -> None:
+    content = _VALID.replace("[bots]", "[other]")
+
+    with pytest.raises(ConfigurationError, match=r"missing configuration key: bots"):
+        load_config(_write(tmp_path, content))
+
+
+def test_invalid_bots_login_names_the_key(tmp_path: Path) -> None:
+    content = _VALID.replace("extra_logins = []", 'extra_logins = [" "]')
+
+    with pytest.raises(ConfigurationError, match=r"bots\.extra_logins"):
+        load_config(_write(tmp_path, content))
+
+
+def test_pr_type_table_is_relative_to_config_file(tmp_path: Path) -> None:
+    content = _VALID.replace("seed = 42", 'seed = 42\npr_type_table = "tipos/tipo_pr.toml"')
+    path = _write(tmp_path, content)
+    (path.parent / "tipos").mkdir()
+    (path.parent / "tipos" / "tipo_pr.toml").write_text(
+        '[prefixes]\n\n[labels]\nfix = ["bug"]\n', "utf-8"
+    )
+
+    table = load_config(path).pr_type_table
+
+    assert table.labels == {PullRequestType.FIX: ("bug",)}
+    assert table.title_prefixes == {}
+
+
+def test_missing_pr_type_table_file_is_reported(tmp_path: Path) -> None:
+    content = _VALID.replace("seed = 42", 'seed = 42\npr_type_table = "tipo_pr.toml"')
+
+    with pytest.raises(ConfigurationError, match=r"tipo_pr\.toml"):
+        load_config(_write(tmp_path, content))
+
+
+def test_invalid_pr_type_table_names_the_file_and_the_key(tmp_path: Path) -> None:
+    content = _VALID.replace("seed = 42", 'seed = 42\npr_type_table = "tipo_pr.toml"')
+    path = _write(tmp_path, content)
+    (path.parent / "tipo_pr.toml").write_text('[prefixes]\n\n[labels]\nbug = ["bug"]\n', "utf-8")
+
+    with pytest.raises(ConfigurationError, match=r"tipo_pr\.toml.*labels\.bug"):
+        load_config(path)
+
+
+@pytest.mark.parametrize("value", ["", "  "])
+def test_blank_pr_type_table_is_reported(tmp_path: Path, value: str) -> None:
+    content = _VALID.replace("seed = 42", f'seed = 42\npr_type_table = "{value}"')
+
+    with pytest.raises(ConfigurationError, match=r"run\.pr_type_table"):
+        load_config(_write(tmp_path, content))
 
 
 def test_data_dir_is_relative_to_config_file(tmp_path: Path) -> None:

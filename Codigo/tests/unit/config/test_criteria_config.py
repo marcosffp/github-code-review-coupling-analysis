@@ -6,6 +6,7 @@ import pytest
 from revarq.config.loader import load_config
 from revarq.domain.criteria.acceptance_thresholds import AcceptanceThresholds
 from revarq.domain.errors import ConfigurationError
+from tests.fakes.bots_config_builders import with_bots_section
 from tests.fakes.criteria_config_builders import CRITERIA_TOML, build_acceptance_thresholds
 from tests.fakes.extractors_config_builders import with_extractors_section
 from tests.fakes.github_config_builders import with_github_section
@@ -20,7 +21,9 @@ seed = 42
 [storage]
 adapter = "csv"
 """
-_WITHOUT_CRITERIA = with_selection_section(with_extractors_section(with_github_section(_BASE)))
+_WITHOUT_CRITERIA = with_bots_section(
+    with_selection_section(with_extractors_section(with_github_section(_BASE)))
+)
 _VALID = _WITHOUT_CRITERIA + CRITERIA_TOML
 
 

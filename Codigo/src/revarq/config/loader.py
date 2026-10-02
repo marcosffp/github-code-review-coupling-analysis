@@ -5,14 +5,20 @@ from pathlib import Path
 from typing import Any
 
 from revarq.config.app_config import AppConfig, RunConfig, StorageConfig
+from revarq.config.bots_config import BotsConfig
 from revarq.config.extractors_config import ExtractorsConfig
 from revarq.config.github_config import GitHubConfig, GitHubStrategies, GitHubStrategy
+from revarq.config.pr_type_table_loader import load_pr_type_table
 from revarq.config.selection_config import SelectionConfig
 from revarq.config.toml_section import TomlSection
 from revarq.domain.criteria.acceptance_thresholds import AcceptanceThresholds
 from revarq.domain.errors import ConfigurationError, ContractViolation
 from revarq.domain.models.language import Language
 from revarq.domain.models.member import Member
+from revarq.domain.rules.pull_request_type_table import (
+    DEFAULT_PR_TYPE_TABLE,
+    PullRequestTypeTable,
+)
 
 __all__ = ["load_config"]
 
@@ -34,6 +40,8 @@ def _parse_root(root: TomlSection, path: Path) -> AppConfig:
         extractors=_parse_extractors(root.section("extractors"), path.parent),
         selection=_parse_selection(root.section("selection")),
         criteria=_parse_criteria(root.section("criteria")),
+        bots=_parse_bots(root.section("bots")),
+        pr_type_table=_parse_pr_type_table(root.section("run"), path.parent),
     )
 
 
@@ -144,6 +152,19 @@ def _check_threshold(name: str, value: Any) -> None:
         AcceptanceThresholds(**{name: value})
     except ContractViolation as error:
         raise ConfigurationError(f"criteria.{name}: {error}") from error
+
+
+def _parse_bots(section: TomlSection) -> BotsConfig:
+    return BotsConfig(extra_logins=section.string_list("extra_logins"))
+
+
+def _parse_pr_type_table(run: TomlSection, base_dir: Path) -> PullRequestTypeTable:
+    if not run.has("pr_type_table"):
+        return DEFAULT_PR_TYPE_TABLE
+    raw = run.string("pr_type_table")
+    if not raw.strip():
+        raise ConfigurationError("run.pr_type_table must not be blank")
+    return load_pr_type_table((base_dir / raw).resolve())
 
 
 def _parse_depends_jar(section: TomlSection, base_dir: Path) -> Path:
