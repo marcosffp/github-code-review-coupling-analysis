@@ -144,6 +144,7 @@ Cada integrante roda o pipeline completo nos seus 10 repos: **200 PRs, 60 snapsh
 | `n_modulos` | int | Pela definição de módulo (D2) |
 | `status` | `titular`, `reserva`, `rejeitado`, `falha_extrator` | |
 | `criterio_reprovado` | texto | Primeiro critério reprovado. Ex.: `C7`. Vazio se aceito |
+| `posicao_sorteio` | int | Posição no sorteio da linguagem (1 a 24); define a ordem das reservas |
 
 ### 3.3 `releases_Pn.csv`. Chave: `repo_id` + `release_idx`
 
