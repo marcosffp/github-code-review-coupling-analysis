@@ -99,17 +99,17 @@ def parse_options(argv: Sequence[str] | None, description: str) -> CliArgs:
 
 
 def format_summary(stage: str, summary: RunSummary, reasons: Mapping[str, str]) -> str:
-    """Texto curto: a contagem e, para cada unidade que falhou, o nome e o motivo."""
+    """Texto curto: a contagem e, para cada unidade que falhou, o nome e o motivo, se houver."""
     counts = (
         f"{stage}: {len(summary.completed)} completed, "
         f"{len(summary.skipped)} skipped, {len(summary.failed)} failed"
     )
-    failed = [f"  failed {unit}: {_one_line(reasons.get(unit))}" for unit in summary.failed]
+    failed = [_failed_line(unit, reasons.get(unit)) for unit in summary.failed]
     return "\n".join([counts, *failed])
 
 
-def _one_line(reason: str | None) -> str:
-    return " ".join(reason.split()) if reason else "no reason recorded"
+def _failed_line(unit: str, reason: str | None) -> str:
+    return f"  failed {unit}: {' '.join(reason.split())}" if reason else f"  failed {unit}"
 
 
 def run_stage(
