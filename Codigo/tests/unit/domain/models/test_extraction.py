@@ -11,6 +11,15 @@ def test_rejects_blank_tool(tool: str) -> None:
         Extraction(tool, ())
 
 
+def test_unresolved_defaults_to_zero() -> None:
+    assert Extraction("depends 0.9.7", ()).unresolved == 0
+
+
+def test_rejects_negative_unresolved() -> None:
+    with pytest.raises(ContractViolation, match="unresolved"):
+        Extraction("depends 0.9.7", (), unresolved=-1)
+
+
 def test_edges_list_is_frozen_into_tuple() -> None:
     edges = [FileEdge("a.py", "b.py")]
 
