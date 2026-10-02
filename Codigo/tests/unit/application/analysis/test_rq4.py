@@ -3,8 +3,8 @@ from collections.abc import Sequence
 import pytest
 
 from revarq.adapters.analysis.analysis_statistics import AnalysisStatistics
-from revarq.application.analysis.analysis_input import AnalysisInput
 from revarq.application.analysis.rq4 import analyze_rq4
+from revarq.domain.models.analysis_input import AnalysisInput
 from revarq.domain.models.language import Language
 from revarq.domain.models.release_metrics_record import ReleaseMetricsRecord
 from revarq.ports.chart_renderer import ScatterSpec
