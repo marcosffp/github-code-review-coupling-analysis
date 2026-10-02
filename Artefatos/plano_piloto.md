@@ -41,17 +41,21 @@ Todos são eliminatórios.
 | C3 | Grande | Passo 1 | ≥ 1.000 estrelas e ≥ 500 PRs mergeados no total |
 | C4 | Ativo | Passo 1 | Commit nos últimos 6 meses e ≥ 100 PRs mergeados nos últimos 24 meses |
 | C5 | Várias versões | Passo 4, RQ2, RQ4 | ≥ 6 releases estáveis (sem rc, alpha, beta, snapshot) |
-| C6 | Várias pessoas revisando | Passo 1 | ≥ 5 revisores humanos distintos nos PRs mergeados |
-| C7 | Revisão real | Passo 2 | ≥ 50% dos PRs mergeados nas 5 janelas têm revisão ou comentário humano |
-| C8 | Bots não dominam | Passo 2 | PRs de bots < 50% dos mergeados |
-| C9 | PRs suficientes | RQ1, RQ3, RQ4 | ≥ 20 PRs elegíveis (1.4) nas 5 janelas, com ≥ 2 por janela |
-| C10 | `merged_at` preenchido | Janelas e ΔI | ≥ 80% dos PRs mergeados têm `merged_at` |
+| C6 | Várias pessoas revisando | Passo 1 | ≥ 5 revisores humanos distintos nos PRs mergeados nas 5 janelas |
+| C7 | Revisão real | Passo 2 | ≥ 50% dos PRs mergeados nas 5 janelas têm revisão ou comentário humano (≥ 1 review, comentário de revisão ou comentário de conversa de um humano que não é o autor) |
+| C8 | Bots não dominam | Passo 2 | PRs de bots < 50% dos mergeados nas 5 janelas |
+| C9 | PRs suficientes | RQ1, RQ3, RQ4 | ≥ 20 PRs elegíveis (1.4) nas 5 janelas, com ≥ 2 por janela. Conta os PRs elegíveis dentro da população das 5 janelas |
+| C10 | `merged_at` preenchido | Janelas e ΔI | ≥ 80% dos PRs mergeados nas 5 janelas têm `merged_at` |
 | C11 | Módulos | RQ2 | ≥ 5 módulos de produção pela definição de módulo (seção 4, D2) |
 | C12 | Extrator funciona | Passo 4 | A ferramenta da linguagem (D8) extrai as dependências da release mais recente, sem compilar o projeto e sem erro |
 
+C6, C7, C8, C9 e C10 são medidos sobre a mesma população: os PRs integrados nas 5 janelas. Com a busca de PRs mergeados do GitHub, todo PR dentro das janelas tem `merged_at`, então a razão de C10 é 1,0 por construção. Nenhuma outra fonte é usada para ela.
+
 Os limiares numéricos de C3, C4, C6, C7 e C8 são parâmetros do grupo. O GQM diz apenas "grandes, ativos, com bastante histórico e várias pessoas revisando".
 
-**Processo:** o P6 aplica C1 a C10 e sorteia 24 repositórios por linguagem (20 titulares e 4 reservas, semente 42). Cada integrante testa C11 e C12 nos seus repos. Quem falha é substituído pela próxima reserva. Ao fim do dia 1, a lista fica congelada em `repos_final.csv`.
+**Processo:** o P6 busca, por linguagem, os 1.000 repositórios mais estrelados (`fork:false archived:false`) e aplica C1 a C10 a todos. Os aprovados de cada linguagem são ordenados por `repo_id` e sorteados em 24 posições (semente 42, derivada de `repos:<linguagem>`). As 20 primeiras são titulares e as 4 últimas, reservas. Cada integrante testa C11 e C12 nos seus repos. Quem falha é substituído pela próxima reserva. Ao fim do dia 1, a lista fica congelada em `repos_final.csv`, gerado pela consolidação (etapa 9) a partir dos `repos_Pn.csv`, depois de C11, C12 e das promoções de reserva. O arquivo contém só os titulares aceitos.
+
+Cada repositório registra só o **primeiro critério reprovado**: a avaliação para no primeiro que falha (curto-circuito).
 
 ### 1.4 Regras de seleção de PRs
 
@@ -97,7 +101,7 @@ Cada integrante roda o pipeline completo nos seus 10 repos: **200 PRs, 60 snapsh
 
 | Integrante | Entrega para o grupo |
 |---|---|
-| **P1** | Script de coleta de PRs (API do GitHub) com os filtros de 1.4. Consolida os arquivos `_Pn` em `*_consolidado.csv` |
+| **P1** | Script de coleta de PRs (API do GitHub) com os filtros de 1.4. Consolida os arquivos `_Pn` em `*_consolidado.csv` e gera `repos_final.csv` |
 | **P2** | Extrator de arestas Java (Depends) e script de ΔI por PR |
 | **P3** | Extrator de arestas TypeScript (dependency-cruiser) e **script de agregação de Ca e Ce** |
 | **P4** | Script de métricas (DR, TI, AR, SAR, I, ASI, ΔI) e `validar_dados.py` |
@@ -139,7 +143,7 @@ Cada integrante roda o pipeline completo nos seus 10 repos: **200 PRs, 60 snapsh
 | `pct_prs_bot` | float 0 a 1 | |
 | `n_modulos` | int | Pela definição de módulo (D2) |
 | `status` | `titular`, `reserva`, `rejeitado`, `falha_extrator` | |
-| `criterio_reprovado` | texto | Ex.: `C7;C9`. Vazio se aceito |
+| `criterio_reprovado` | texto | Primeiro critério reprovado. Ex.: `C7`. Vazio se aceito |
 
 ### 3.3 `releases_Pn.csv`. Chave: `repo_id` + `release_idx`
 
@@ -245,9 +249,13 @@ O arquivo é reprovado se tiver:
 - aresta em `arestas_Pn.csv` com origem ou destino fora do repo, ou com `commit_sha` que não está em `releases_Pn.csv` nem em `delta_pr_Pn.csv`;
 - `extrator` diferente entre `arestas_Pn.csv` e `acoplamento_Pn.csv` para o mesmo repo;
 - repo `titular` sem as 6 releases em `releases_Pn.csv` e `acoplamento_Pn.csv`;
-- repo com menos de 20 PRs, exceto se justificado em `logs/`;
+- repo com menos de 20 PRs, exceto se justificado em `logs/justificativas_Pn.txt` (formato abaixo);
 - `amostra_delta = 1` sem linha em `delta_pr_Pn.csv`, ou diferente de 3 por repo;
 - ausente representado como `0`, `NA` ou `-`.
+
+**Justificativa de repo com menos de 20 PRs.** O arquivo `logs/justificativas_Pn.txt` tem uma linha por repo, no formato `<repo_id>: <motivo>`. A etapa de validação aceita o repo se ele estiver listado.
+
+Chave duplicada é checada na leitura para a validação e de novo na consolidação. Na consolidação, uma chave repetida entre integrantes aborta a etapa e o arquivo volta ao dono.
 
 ---
 
@@ -256,7 +264,7 @@ O arquivo é reprovado se tiver:
 | # | Decisão | Regra definida |
 |---|---|---|
 | **D1** | Pesos e normalização do SAR | Min-max sobre os 1.200 PRs, pesos iguais (0,25 para DR, TI, AR e `n_revisores`) |
-| **D2** | Definição de módulo | Java: subprojeto Maven/Gradle. TypeScript: pacote de workspace. Python: pacote de 1º nível. Repo com um único módulo não passa em C11 |
+| **D2** | Definição de módulo | Java: subprojeto com arquivo de build (`pom.xml`, `build.gradle(.kts)` ou, havendo `settings.gradle(.kts)` na raiz, qualquer `*.gradle(.kts)`) e código em `src/main/java`, em qualquer nível; agregadores sem código e `buildSrc` ficam de fora. TypeScript: pacote de workspace (Lerna e globs de workspace). Python: com pacote único, o pacote e seus subpacotes diretos; senão, pacote de 1º nível. Módulo sem código de produção não conta. Repo com um único módulo não passa em C11 |
 | **D3** | O que é comentário | Comentários de revisão inline + reviews com texto + comentários da conversa do PR, sem bots |
 | **D4** | O que é iteração pós-review | Commits do PR com data posterior ao primeiro review enviado |
 | **D5** | Regra de `tipo_pr` | Prefixo do título ou label. Sem correspondência: `other`. O P6 escreve a tabela única de mapeamento, e o título tem precedência sobre o label |
