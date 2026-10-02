@@ -115,7 +115,8 @@ class SelectRepositories:
 
     O sorteio só roda quando toda unidade da busca atual (todas as linguagens) está ``ok`` no
     checkpoint, e não apenas as desta execução: sortear sem um candidato mudaria o resultado.
-    Com ``--only`` o conjunto avaliado é parcial, então o sorteio é sempre pulado.
+    Com ``--only`` o conjunto avaliado é parcial, então o sorteio é sempre pulado. O resumo
+    devolvido junta o da avaliação e o do sorteio (a unidade ``sorteio``).
     """
 
     def __init__(
@@ -136,13 +137,21 @@ class SelectRepositories:
         if unfinished:
             self._logger.info(f"draw postponed: {unfinished} candidates failed")
             return summary
-        self._draw.run(options, frozenset(repo for _, repo in units.values()))
-        return summary
+        drawn = self._draw.run(options, frozenset(repo for _, repo in units.values()))
+        return _merged(summary, drawn)
 
     def _unfinished(self, units: Mapping[str, _Unit]) -> int:
         stage = EvaluateCandidates.STAGE
         statuses = (self._progress.status_of(stage, unit) for unit in units)
         return sum(status is not ProgressStatus.OK for status in statuses)
+
+
+def _merged(first: RunSummary, second: RunSummary) -> RunSummary:
+    return RunSummary(
+        (*first.completed, *second.completed),
+        (*first.skipped, *second.skipped),
+        (*first.failed, *second.failed),
+    )
 
 
 def _unit_name(language: Language, repo: RepoId) -> str:
