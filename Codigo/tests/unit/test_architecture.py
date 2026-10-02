@@ -7,6 +7,8 @@ _SOURCE_ROOT = Path(__file__).resolve().parents[2] / "src" / "revarq"
 
 _LAYERS = ("domain", "ports", "application", "adapters", "factories", "config", "cli")
 
+_NUMERIC_LIBRARIES = ("numpy", "pandas", "scipy", "statsmodels", "matplotlib")
+
 _FORBIDDEN_IMPORTS: dict[str, tuple[str, ...]] = {
     "domain": (
         "revarq.ports",
@@ -15,6 +17,7 @@ _FORBIDDEN_IMPORTS: dict[str, tuple[str, ...]] = {
         "revarq.factories",
         "revarq.config",
         "revarq.cli",
+        *_NUMERIC_LIBRARIES,
     ),
     "ports": (
         "revarq.application",
@@ -22,8 +25,15 @@ _FORBIDDEN_IMPORTS: dict[str, tuple[str, ...]] = {
         "revarq.factories",
         "revarq.config",
         "revarq.cli",
+        *_NUMERIC_LIBRARIES,
     ),
-    "application": ("revarq.adapters", "revarq.factories", "revarq.config", "revarq.cli"),
+    "application": (
+        "revarq.adapters",
+        "revarq.factories",
+        "revarq.config",
+        "revarq.cli",
+        *_NUMERIC_LIBRARIES,
+    ),
     "adapters": ("revarq.application", "revarq.factories", "revarq.cli"),
 }
 
