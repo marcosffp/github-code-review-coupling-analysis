@@ -14,6 +14,22 @@ __all__ = ["SubprocessRunner"]
 
 _STDERR_TAIL_LINES = 20
 
+# Variáveis que prendem o git a um repositório específico. Herdadas do processo
+# que chamou o pipeline (por exemplo um hook ou ``git rebase --exec``), fariam os
+# comandos git do pipeline agirem sobre outro repositório.
+_GIT_LOCATION_VARIABLES = frozenset(
+    {
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_COMMON_DIR",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_NAMESPACE",
+        "GIT_PREFIX",
+    }
+)
+
 
 @dataclass(frozen=True, slots=True)
 class _Completed:
@@ -84,10 +100,12 @@ def _kill_group(process: "subprocess.Popen[str]") -> None:
         process.kill()
 
 
-def _merged_env(env: Mapping[str, str] | None) -> dict[str, str] | None:
-    if env is None:
-        return None
-    return {**os.environ, **env}
+def _merged_env(env: Mapping[str, str] | None) -> dict[str, str]:
+    """Ambiente herdado sem as variáveis de localização do git, com ``env`` por cima."""
+    inherited = {
+        name: value for name, value in os.environ.items() if name not in _GIT_LOCATION_VARIABLES
+    }
+    return {**inherited, **(env or {})}
 
 
 def _stderr_tail(stderr: str) -> str:
