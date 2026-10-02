@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 from revarq.adapters.storage.schemas.repos import REPOS_SCHEMA
 from revarq.domain.models.language import Language
 from revarq.domain.models.member import Member
@@ -18,6 +20,7 @@ def test_header_matches_data_contract() -> None:
         "n_modulos",
         "status",
         "criterio_reprovado",
+        "posicao_sorteio",
     )
     assert REPOS_SCHEMA.key == ("repo_id",)
     assert (REPOS_SCHEMA.name, REPOS_SCHEMA.folder) == ("repos", "dados")
@@ -57,3 +60,18 @@ def test_ratios_are_encoded_with_four_decimals() -> None:
 
     assert row["pct_prs_com_revisao"] == "0.7500"
     assert REPOS_SCHEMA.decode(row) == record
+
+
+def test_draw_position_round_trips_with_and_without_a_value() -> None:
+    base = RepositoryRecord(
+        repo_id=RepoId("psf", "requests"),
+        member=Member.P5,
+        language=Language.PYTHON,
+        status=RepositoryStatus.RESERVE,
+    )
+    drawn = replace(base, draw_position=22)
+
+    assert REPOS_SCHEMA.encode(drawn)["posicao_sorteio"] == "22"
+    assert REPOS_SCHEMA.decode(REPOS_SCHEMA.encode(drawn)) == drawn
+    assert REPOS_SCHEMA.encode(base)["posicao_sorteio"] == ""
+    assert REPOS_SCHEMA.decode(REPOS_SCHEMA.encode(base)) == base
