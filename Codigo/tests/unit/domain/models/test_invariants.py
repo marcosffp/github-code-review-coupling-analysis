@@ -7,6 +7,7 @@ from revarq.domain.models.invariants import (
     require_finite,
     require_non_blank,
     require_non_negative,
+    require_relative_path,
     require_unit_interval,
 )
 
@@ -65,3 +66,19 @@ def test_require_non_blank_accepts_text(value: str) -> None:
 def test_require_non_blank_rejects_blank(value: str) -> None:
     with pytest.raises(ContractViolation, match="name"):
         require_non_blank(value, "name")
+
+
+@pytest.mark.parametrize(
+    "value", ["a", "a/b.py", "src/pkg/__init__.py", "a b/c", " a", "a ", "a/b\n"]
+)
+def test_require_relative_path_accepts_canonical_paths(value: str) -> None:
+    require_relative_path(value, "path")
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["", "/a", "a/", "a//b", "./a", "a/./b", "../a", "a/..", "a\\b", " ", "\t"],
+)
+def test_require_relative_path_rejects_non_canonical_paths(value: str) -> None:
+    with pytest.raises(ContractViolation, match="path"):
+        require_relative_path(value, "path")
