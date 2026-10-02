@@ -37,9 +37,18 @@ def build_http_client(  # noqa: PLR0913, PLR0917 - assinatura definida pelo plan
     clock: Clock,
     sleeper: Sleeper,
     transport: httpx.BaseTransport | None = None,
+    client: httpx.Client | None = None,
 ) -> HttpClient:
-    """CachingClient(RawResponseArchive(RateLimitedClient(RetryingClient(HttpTransport))))."""
-    http = httpx.Client(timeout=config.timeout_seconds, transport=transport)
+    """CachingClient(RawResponseArchive(RateLimitedClient(RetryingClient(HttpTransport)))).
+
+    Com ``client``, quem chama é o dono do ``httpx.Client`` e o fecha; ``transport`` só vale
+    quando o cliente é criado aqui, e nesse caso nada o fecha.
+    """
+    http = (
+        client
+        if client is not None
+        else httpx.Client(timeout=config.timeout_seconds, transport=transport)
+    )
     retrying = RetryingClient(HttpTransport(http), sleeper, config.max_retries)
     limited = RateLimitedClient(
         retrying,
