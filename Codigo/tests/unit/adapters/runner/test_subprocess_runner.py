@@ -86,3 +86,32 @@ def test_timeout_kills_descendant_processes(tmp_path: Path) -> None:
 def test_empty_args_raise_contract_violation(tmp_path: Path) -> None:
     with pytest.raises(ContractViolation):
         SubprocessRunner().run([], tmp_path, _TIMEOUT)
+
+
+@pytest.mark.parametrize("inherited", [None, {"EXTRA": "1"}])
+def test_git_repository_location_is_never_inherited(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, inherited: dict[str, str] | None
+) -> None:
+    for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"):
+        monkeypatch.setenv(name, str(tmp_path / "outer"))
+    script = (
+        "import os; print(','.join(os.environ.get(n, '-') for n in "
+        "('GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR')))"
+    )
+
+    result = SubprocessRunner().run([sys.executable, "-c", script], tmp_path, 10, inherited)
+
+    assert result.stdout.strip() == "-,-,-,-"
+
+
+def test_git_repository_location_can_be_set_explicitly(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("GIT_DIR", "/outer")
+    script = "import os; print(os.environ['GIT_DIR'])"
+
+    result = SubprocessRunner().run(
+        [sys.executable, "-c", script], tmp_path, 10, {"GIT_DIR": "/explicit"}
+    )
+
+    assert result.stdout.strip() == "/explicit"
