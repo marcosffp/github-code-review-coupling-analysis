@@ -46,3 +46,17 @@ def test_an_aborted_stage_exits_one(
 
     assert code == 1
     assert "aborted: run it first" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(("main", "method"), _COMMANDS)
+def test_only_and_force_are_reported_as_having_no_effect(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    main: _Main,
+    method: str,
+) -> None:
+    install_fake_container(monkeypatch, FakeStage(result=None))
+
+    assert main(["--only", "acme__widgets", "--force"]) == 0
+
+    assert "note: --only/--force have no effect on this stage" in capsys.readouterr().err
