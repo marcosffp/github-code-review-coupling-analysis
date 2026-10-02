@@ -1,12 +1,23 @@
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from revarq.config.app_config import AppConfig, RunConfig, StorageConfig
 from revarq.config.loader import load_config
-from revarq.domain.errors import ConfigurationError
+from revarq.domain.criteria.acceptance_thresholds import AcceptanceThresholds
+from revarq.domain.errors import ConfigurationError, ContractViolation
 from revarq.domain.models.member import Member
+from revarq.domain.models.pull_request_type import PullRequestType
+from revarq.domain.rules.pull_request_type_table import DEFAULT_PR_TYPE_TABLE
+from tests.fakes.bots_config_builders import build_bots_config, with_bots_section
+from tests.fakes.criteria_config_builders import (
+    build_acceptance_thresholds,
+    with_criteria_section,
+)
+from tests.fakes.extractors_config_builders import build_extractors_config, with_extractors_section
 from tests.fakes.github_config_builders import build_github_config, with_github_section
+from tests.fakes.selection_config_builders import build_selection_config, with_selection_section
 
 _BASE = """
 [run]
@@ -17,7 +28,11 @@ seed = 42
 [storage]
 adapter = "csv"
 """
-_VALID = with_github_section(_BASE)
+_VALID = with_bots_section(
+    with_criteria_section(
+        with_selection_section(with_extractors_section(with_github_section(_BASE)))
+    )
+)
 
 
 def _write(tmp_path: Path, content: str) -> Path:
@@ -35,7 +50,72 @@ def test_loads_all_sections(tmp_path: Path) -> None:
         run=RunConfig(member=Member.P3, data_dir=(tmp_path / "dados").resolve(), seed=42),
         storage=StorageConfig(adapter="csv"),
         github=build_github_config(),
+        extractors=build_extractors_config(
+            depends_jar=(tmp_path / "ferramentas" / "depends" / "depends.jar").resolve()
+        ),
+        selection=build_selection_config(),
+        criteria=build_acceptance_thresholds(),
+        bots=build_bots_config(),
+        pr_type_table=DEFAULT_PR_TYPE_TABLE,
     )
+
+
+def test_bots_extra_logins_are_loaded(tmp_path: Path) -> None:
+    content = _VALID.replace("extra_logins = []", 'extra_logins = ["acme-bot", "ci"]')
+
+    assert load_config(_write(tmp_path, content)).bots == build_bots_config("acme-bot", "ci")
+
+
+def test_missing_bots_section_is_reported(tmp_path: Path) -> None:
+    content = _VALID.replace("[bots]", "[other]")
+
+    with pytest.raises(ConfigurationError, match=r"missing configuration key: bots"):
+        load_config(_write(tmp_path, content))
+
+
+def test_invalid_bots_login_names_the_key(tmp_path: Path) -> None:
+    content = _VALID.replace("extra_logins = []", 'extra_logins = [" "]')
+
+    with pytest.raises(ConfigurationError, match=r"bots\.extra_logins"):
+        load_config(_write(tmp_path, content))
+
+
+def test_pr_type_table_is_relative_to_config_file(tmp_path: Path) -> None:
+    content = _VALID.replace("seed = 42", 'seed = 42\npr_type_table = "tipos/tipo_pr.toml"')
+    path = _write(tmp_path, content)
+    (path.parent / "tipos").mkdir()
+    (path.parent / "tipos" / "tipo_pr.toml").write_text(
+        '[prefixes]\n\n[labels]\nfix = ["bug"]\n', "utf-8"
+    )
+
+    table = load_config(path).pr_type_table
+
+    assert table.labels == {PullRequestType.FIX: ("bug",)}
+    assert table.title_prefixes == {}
+
+
+def test_missing_pr_type_table_file_is_reported(tmp_path: Path) -> None:
+    content = _VALID.replace("seed = 42", 'seed = 42\npr_type_table = "tipo_pr.toml"')
+
+    with pytest.raises(ConfigurationError, match=r"tipo_pr\.toml"):
+        load_config(_write(tmp_path, content))
+
+
+def test_invalid_pr_type_table_names_the_file_and_the_key(tmp_path: Path) -> None:
+    content = _VALID.replace("seed = 42", 'seed = 42\npr_type_table = "tipo_pr.toml"')
+    path = _write(tmp_path, content)
+    (path.parent / "tipo_pr.toml").write_text('[prefixes]\n\n[labels]\nbug = ["bug"]\n', "utf-8")
+
+    with pytest.raises(ConfigurationError, match=r"tipo_pr\.toml.*labels\.bug"):
+        load_config(path)
+
+
+@pytest.mark.parametrize("value", ["", "  "])
+def test_blank_pr_type_table_is_reported(tmp_path: Path, value: str) -> None:
+    content = _VALID.replace("seed = 42", f'seed = 42\npr_type_table = "{value}"')
+
+    with pytest.raises(ConfigurationError, match=r"run\.pr_type_table"):
+        load_config(_write(tmp_path, content))
 
 
 def test_data_dir_is_relative_to_config_file(tmp_path: Path) -> None:
@@ -87,3 +167,135 @@ def test_timeout_accepts_fractional_seconds(tmp_path: Path) -> None:
     content = _VALID.replace("timeout_seconds = 30", "timeout_seconds = 2.5")
 
     assert load_config(_write(tmp_path, content)).github.timeout_seconds == 2.5
+
+
+def test_depends_jar_is_relative_to_config_file_without_requiring_it_to_exist(
+    tmp_path: Path,
+) -> None:
+    jar = load_config(_write(tmp_path, _VALID)).extractors.depends_jar
+
+    assert jar.is_absolute()
+    assert jar == (tmp_path / "ferramentas" / "depends" / "depends.jar").resolve()
+    assert not jar.exists()
+
+
+def test_missing_extractors_section_is_reported(tmp_path: Path) -> None:
+    with pytest.raises(ConfigurationError, match=r"missing configuration key: extractors"):
+        load_config(_write(tmp_path, with_github_section(_BASE)))
+
+
+def test_missing_extractors_key_names_the_key(tmp_path: Path) -> None:
+    content = _VALID.replace('git_executable = "git"', "")
+
+    with pytest.raises(ConfigurationError, match=r"extractors\.git_executable"):
+        load_config(_write(tmp_path, content))
+
+
+def test_invalid_extractors_value_is_reported(tmp_path: Path) -> None:
+    content = _VALID.replace('depends_heap = "4g"', 'depends_heap = "lots"')
+
+    with pytest.raises(ConfigurationError, match=r"extractors\.depends_heap"):
+        load_config(_write(tmp_path, content))
+
+
+def test_missing_selection_section_is_reported(tmp_path: Path) -> None:
+    content = with_criteria_section(with_extractors_section(with_github_section(_BASE)))
+
+    with pytest.raises(ConfigurationError, match=r"missing configuration key: selection"):
+        load_config(_write(tmp_path, content))
+
+
+def test_invalid_selection_value_names_the_key(tmp_path: Path) -> None:
+    content = _VALID.replace("search_limit = 1000", "search_limit = 5000")
+
+    with pytest.raises(ConfigurationError, match=r"selection\.search_limit"):
+        load_config(_write(tmp_path, content))
+
+
+def test_selection_value_of_the_wrong_type_names_the_key(tmp_path: Path) -> None:
+    content = _VALID.replace("prs_per_repo = 20", 'prs_per_repo = "20"')
+
+    with pytest.raises(ConfigurationError, match=r"selection\.prs_per_repo"):
+        load_config(_write(tmp_path, content))
+
+
+def test_extractors_timeout_accepts_fractional_seconds(tmp_path: Path) -> None:
+    content = _VALID.replace("clone_timeout_seconds = 1800", "clone_timeout_seconds = 2.5")
+
+    assert load_config(_write(tmp_path, content)).extractors.clone_timeout_seconds == 2.5
+
+
+@pytest.mark.parametrize("value", ["", "   "])
+def test_blank_depends_jar_is_reported(tmp_path: Path, value: str) -> None:
+    content = _VALID.replace('"../ferramentas/depends/depends.jar"', f'"{value}"')
+
+    with pytest.raises(ConfigurationError, match=r"extractors\.depends_jar"):
+        load_config(_write(tmp_path, content))
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "first", "second"),
+    [
+        (
+            "releases_per_repo = 6",
+            "releases_per_repo = 7",
+            "criteria.window_count",
+            "selection.releases_per_repo",
+        ),
+        (
+            "min_stable_releases = 6",
+            "min_stable_releases = 5",
+            "criteria.min_stable_releases",
+            "selection.releases_per_repo",
+        ),
+        (
+            "prs_per_repo = 20",
+            "prs_per_repo = 21",
+            "selection.prs_per_repo",
+            "criteria.min_eligible_prs",
+        ),
+    ],
+)
+def test_cross_section_inconsistency_names_both_keys(
+    tmp_path: Path, old: str, new: str, first: str, second: str
+) -> None:
+    with pytest.raises(ConfigurationError) as raised:
+        load_config(_write(tmp_path, _VALID.replace(old, new)))
+
+    assert first in str(raised.value)
+    assert second in str(raised.value)
+
+
+def test_final_threshold_violation_is_reported_as_criteria(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Flaky(AcceptanceThresholds):
+        def __init__(self, **values: Any) -> None:
+            if len(values) > 1:
+                raise ContractViolation("boom")
+            super().__init__(**values)
+
+    monkeypatch.setattr("revarq.config.loader.AcceptanceThresholds", Flaky)
+
+    with pytest.raises(ConfigurationError, match=r"^criteria: boom"):
+        load_config(_write(tmp_path, _VALID))
+
+
+def test_typescript_version_is_loaded(tmp_path: Path) -> None:
+    content = _VALID.replace('typescript_version = "5.9.3"', 'typescript_version = "5.8.3"')
+
+    assert load_config(_write(tmp_path, content)).extractors.typescript_version == "5.8.3"
+
+
+def test_missing_typescript_version_names_the_key(tmp_path: Path) -> None:
+    content = _VALID.replace('typescript_version = "5.9.3"', "")
+
+    with pytest.raises(ConfigurationError, match=r"extractors\.typescript_version"):
+        load_config(_write(tmp_path, content))
+
+
+def test_invalid_typescript_version_names_the_key(tmp_path: Path) -> None:
+    content = _VALID.replace('typescript_version = "5.9.3"', 'typescript_version = "next"')
+
+    with pytest.raises(ConfigurationError, match=r"extractors\.typescript_version"):
+        load_config(_write(tmp_path, content))

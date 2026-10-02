@@ -1,0 +1,18 @@
+# Tabela padrão de tipos de PR (decisão D5). Copie para tipo_pr.toml e aponte
+# `run.pr_type_table` do revarq.toml para ele. Sem o caminho, o pipeline usa esta mesma tabela.
+# Tipos válidos: feat, fix, refactor, chore (o que não casa é "other").
+# As duas seções, [prefixes] e [labels], são obrigatórias (podem ficar vazias).
+# Um termo não pode aparecer em dois tipos da mesma seção nem repetir dentro de um tipo;
+# a comparação ignora maiúsculas.
+
+[prefixes]  # prefixo do título do PR (feat: ..., fix(api): ...)
+feat = ["feat", "feature"]
+fix = ["fix", "bugfix", "hotfix", "bug"]
+refactor = ["refactor", "refactoring", "perf"]
+chore = ["chore", "build", "ci", "deps", "style", "test", "docs"]
+
+[labels]  # rótulos do PR
+feat = ["feat", "feature", "enhancement"]
+fix = ["fix", "bugfix", "hotfix", "bug"]
+refactor = ["refactor", "refactoring", "perf"]
+chore = ["chore", "build", "ci", "deps", "style", "test", "docs", "dependencies"]
