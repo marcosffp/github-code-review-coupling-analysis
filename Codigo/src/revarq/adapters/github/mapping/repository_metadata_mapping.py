@@ -13,6 +13,7 @@ __all__ = ["manifest_query_files", "repository_metadata_from_json"]
 type ManifestFiles = Mapping[Language, tuple[str, ...]]
 
 _ALIAS_PREFIX = "manifest_"
+_BLOB = "Blob"
 
 
 def manifest_query_files(manifest_files: ManifestFiles) -> tuple[str, ...]:
@@ -63,10 +64,15 @@ def _has_build_manifest(
         return False
     query_files = manifest_query_files(manifest_files)
     found = [
-        node.optional_child(f"{_ALIAS_PREFIX}{query_files.index(name)}") is not None
+        _is_file(node.optional_child(f"{_ALIAS_PREFIX}{query_files.index(name)}"))
         for name in manifest_files.get(language, ())
     ]
     return any(found)
+
+
+def _is_file(entry: JsonReader | None) -> bool:
+    """Um diretório com o nome do manifesto (``Tree``) não conta; só um arquivo (``Blob``)."""
+    return entry is not None and entry.string("__typename") == _BLOB
 
 
 def _known_language(name: str | None) -> Language | None:
