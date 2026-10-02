@@ -1,0 +1,59 @@
+from dataclasses import replace
+
+from revarq.domain.validation.default_rules import default_validation_rules
+from revarq.domain.validation.delta_sample_consistency import DeltaSampleConsistency
+from revarq.domain.validation.edge_commits_are_known import EdgeCommitsAreKnown
+from revarq.domain.validation.edge_paths_are_relative import EdgePathsAreRelative
+from revarq.domain.validation.extractor_consistent_per_repo import ExtractorConsistentPerRepo
+from revarq.domain.validation.instability_matches_coupling import InstabilityMatchesCoupling
+from revarq.domain.validation.minimum_pull_requests import MinimumPullRequests
+from revarq.domain.validation.starter_has_all_releases import StarterHasAllReleases
+from revarq.domain.validation.validation_report import validate
+from revarq.domain.validation.window_matches_releases import WindowMatchesReleases
+from tests.fakes.contract_builders import edge, valid_dataset
+
+
+def test_there_are_eight_rules_in_task_order() -> None:
+    kinds = [type(rule) for rule in default_validation_rules()]
+
+    assert kinds == [
+        WindowMatchesReleases,
+        InstabilityMatchesCoupling,
+        EdgeCommitsAreKnown,
+        EdgePathsAreRelative,
+        ExtractorConsistentPerRepo,
+        StarterHasAllReleases,
+        MinimumPullRequests,
+        DeltaSampleConsistency,
+    ]
+
+
+def test_codes_are_unique() -> None:
+    codes = [rule.code for rule in default_validation_rules()]
+
+    assert len(codes) == len(set(codes)) == 8
+
+
+def test_each_call_returns_a_tuple() -> None:
+    assert isinstance(default_validation_rules(), tuple)
+
+
+def test_complete_valid_dataset_passes() -> None:
+    report = validate(valid_dataset(), default_validation_rules())
+
+    assert report.passed
+    assert report.render() == "OK"
+
+
+def test_invalid_dataset_reports_violations_from_several_rules() -> None:
+    bad_edges = (edge(source_file="/abs.py", extractor="other"),)
+    data = replace(valid_dataset(), edges=bad_edges, pull_requests=())
+
+    rules = {violation.rule for violation in validate(data, default_validation_rules()).violations}
+
+    assert {
+        "edge_paths_are_relative",
+        "extractor_consistent_per_repo",
+        "minimum_pull_requests",
+        "delta_sample_consistency",
+    } <= rules
