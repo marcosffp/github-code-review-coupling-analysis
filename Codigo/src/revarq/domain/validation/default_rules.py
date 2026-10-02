@@ -8,8 +8,8 @@ Itens da seção 3.9 que não viram regra aqui, e onde cada um é garantido:
 - ``merged_at < created_at`` e arquivos discutidos acima dos alterados:
   ``PullRequestRecord``;
 - ``i`` fora de [0, 1]: ``CouplingRecord``;
-- chave duplicada: o escritor CSV, na escrita; na leitura para validação, uma
-  checagem de chaves a ser adicionada no ``ValidateData`` do Plano 5.
+- chave duplicada, e coluna ou formato inválido: o ``CsvContractLoader`` as reporta como
+  as violações ``duplicate_key`` e ``format``, e o escritor CSV recusa chave repetida na escrita.
 """
 
 from revarq.domain.validation.delta_sample_consistency import DeltaSampleConsistency
