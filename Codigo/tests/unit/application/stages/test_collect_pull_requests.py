@@ -39,6 +39,7 @@ class _Harness:
         self,
         scenario: Scenario | None = None,
         status: RepositoryStatus = RepositoryStatus.STARTER,
+        module_count: int | None = 3,
         releases: list[ReleaseRecord] | None = None,
     ) -> None:
         self.scenario = scenario or Scenario()
@@ -51,7 +52,9 @@ class _Harness:
             self.progress_records, self.progress_records, FakeClock()
         )
         self.logger = FakeRunLogger()
-        roster = RepositoryRoster([RepositoryRecord(repo, Member.P2, Language.PYTHON, status)])
+        roster = RepositoryRoster(
+            [RepositoryRecord(repo, Member.P2, Language.PYTHON, status, module_count=module_count)]
+        )
         self.stage = CollectPullRequests(
             roster=roster,
             releases=ReleaseLookup(self.release_records),
@@ -276,3 +279,13 @@ def _shifted_release(scenario: Scenario) -> ReleaseRecord:
     selector = ReleaseSelector(StableTagPolicy(), 6)
     first = selector.select(scenario.repo_id, scenario.tags)[0]
     return replace(first, repo_id=RepoId("other", "repo"))
+
+
+def test_an_unchecked_starter_is_skipped_and_logged() -> None:
+    unchecked = _Harness(module_count=None)
+    checked = _Harness()
+
+    assert unchecked.run() == RunSummary((), (), ())
+    assert unchecked.records.read_all() == []
+    assert unchecked.logger.infos == [f"{_UNIT}: skipped, not checked yet (run revarq-check-repo)"]
+    assert checked.run().completed == (_UNIT,)

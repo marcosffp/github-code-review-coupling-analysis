@@ -79,6 +79,18 @@ def test_odd_positions_go_to_the_first_member_and_even_to_the_second() -> None:
         assert members == [first, second] * 12
 
 
+def test_draw_positions_run_from_one_to_twenty_four_per_language() -> None:
+    drawn = _draw(_candidates())
+
+    for language in Language:
+        positions = [r.draw_position for r in drawn if r.language is language]
+        assert positions == list(range(1, 25))
+    for index, member in enumerate(Member):
+        first = 1 if index % 2 == 0 else 2
+        mine = [r.draw_position for r in drawn if r.member is member]
+        assert mine == list(range(first, 25, 2))
+
+
 def test_every_member_gets_ten_starters_and_two_reserves() -> None:
     drawn = _draw(_candidates())
 
