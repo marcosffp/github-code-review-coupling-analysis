@@ -32,6 +32,9 @@ class TomlSection:
     def has(self, key: str) -> bool:
         return key in self._values
 
+    def key_names(self) -> tuple[str, ...]:
+        return tuple(self._values)
+
     def section(self, key: str) -> Self:
         value = self._require(key)
         if not isinstance(value, dict):

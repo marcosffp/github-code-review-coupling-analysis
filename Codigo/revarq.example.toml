@@ -4,6 +4,7 @@
 member = "P1"            # P1 a P6
 data_dir = "../dados"    # relativo a este arquivo
 seed = 42                # semente de todos os sorteios
+# pr_type_table = "tipo_pr.toml"  # opcional: tabela de tipos de PR (ver tipo_pr.example.toml)
 
 [storage]
 adapter = "csv"          # backends disponíveis: csv
@@ -28,3 +29,40 @@ pull_requests = "graphql"
 java = ["pom.xml", "build.gradle", "build.gradle.kts"]
 typescript = ["package.json"]
 python = ["pyproject.toml", "setup.py", "setup.cfg"]
+
+[extractors]
+depends_jar = "../ferramentas/depends/depends-0.9.7.jar"  # renomeie o JAR do release para incluir a versão
+depends_heap = "4g"                                 # memória da JVM (-Xmx)
+java_executable = "java"
+dependency_cruiser_version = "18.5.0"               # roda via npx, só exige Node
+typescript_version = "5.9.3"                        # typescript ao lado do dependency-cruiser (5.x)
+npx_executable = "npx"
+git_executable = "git"
+command_timeout_seconds = 1800
+clone_timeout_seconds = 1800
+
+[selection]
+search_limit = 1000         # repositórios mais estrelados avaliados por linguagem (máx. 1000)
+starters_per_language = 20  # titulares por linguagem (par: dois integrantes)
+reserves_per_language = 4   # reservas por linguagem
+releases_per_repo = 6       # releases estáveis sorteadas por repositório (define as janelas)
+prs_per_repo = 20           # PRs sorteados por repositório
+delta_sample_size = 3       # PRs da amostra de ΔI por repositório
+
+[criteria]                   # limiares de C1 a C12 (padrões do plano piloto)
+min_stars = 1000             # C3
+min_merged_prs_total = 500   # C3
+active_months = 6            # C4: meses de atividade recente
+min_merged_prs_24m = 100     # C4
+min_stable_releases = 6      # C5
+min_distinct_reviewers = 5   # C6
+min_reviewed_ratio = 0.5     # C7: fração de PRs com revisão ou comentário humano
+max_bot_ratio = 0.5          # C8: fração máxima de PRs de bots
+min_eligible_prs = 20        # C9
+min_prs_per_window = 2       # C9: por janela
+min_merged_at_ratio = 0.8    # C10: fração de PRs com merged_at
+min_modules = 5              # C11
+window_count = 5             # número de janelas entre releases
+
+[bots]
+extra_logins = []        # logins tratados como bot além dos detectados (ex.: "meu-ci-user")
