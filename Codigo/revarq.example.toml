@@ -7,3 +7,24 @@ seed = 42                # semente de todos os sorteios
 
 [storage]
 adapter = "csv"          # backends disponíveis: csv
+
+[github]
+tokens_env = "GITHUB_TOKENS"
+api_url = "https://api.github.com"
+graphql_url = "https://api.github.com/graphql"
+rate_limit_floor = 100
+max_retries = 5
+max_rate_limit_waits = 10
+timeout_seconds = 30
+pull_request_page_size = 25
+
+[github.strategies]
+repository_search = "rest"
+repository_info = "graphql"
+releases = "graphql"
+pull_requests = "graphql"
+
+[github.manifest_files]
+java = ["pom.xml", "build.gradle", "build.gradle.kts"]
+typescript = ["package.json"]
+python = ["pyproject.toml", "setup.py", "setup.cfg"]

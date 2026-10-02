@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from pathlib import Path
 
+from revarq.config.github_config import GitHubConfig
 from revarq.domain.models.member import Member
 
 __all__ = ["AppConfig", "RunConfig", "StorageConfig"]
@@ -24,3 +25,4 @@ class StorageConfig:
 class AppConfig:
     run: RunConfig
     storage: StorageConfig
+    github: GitHubConfig
