@@ -13,8 +13,11 @@ def _record(
     name: str,
     status: RepositoryStatus = RepositoryStatus.STARTER,
     language: Language = Language.PYTHON,
+    module_count: int | None = None,
 ) -> RepositoryRecord:
-    return RepositoryRecord(RepoId("octo", name), Member.P1, language, status)
+    return RepositoryRecord(
+        RepoId("octo", name), Member.P1, language, status, module_count=module_count
+    )
 
 
 def _roster() -> RepositoryRoster:
@@ -69,3 +72,19 @@ def test_empty_roster_has_no_repositories() -> None:
 
     assert roster.starters() == ()
     assert roster.accepted() == ()
+
+
+def test_checked_starters_are_the_starters_with_a_module_count_sorted() -> None:
+    roster = RepositoryRoster(
+        [
+            _record("charlie", module_count=4),
+            _record("bravo"),
+            _record("alpha", module_count=0),
+            _record("delta", RepositoryStatus.RESERVE, module_count=2),
+            _record("echo", RepositoryStatus.REJECTED, module_count=2),
+        ]
+    )
+
+    names = [record.repo_id.name for record in roster.checked_starters()]
+
+    assert names == ["alpha", "charlie"]
