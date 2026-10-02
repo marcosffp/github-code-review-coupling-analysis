@@ -5,6 +5,7 @@ description = "Pipeline de coleta e análise: atividade de revisão de código x
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "grimp>=3.5",
     "httpx>=0.27",
 ]
 
