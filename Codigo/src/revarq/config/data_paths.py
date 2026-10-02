@@ -1,0 +1,50 @@
+"""Caminhos das pastas de dados (seção 3.5), a partir de ``run.data_dir``."""
+
+from dataclasses import dataclass
+from pathlib import Path
+
+from revarq.domain.models.member import Member
+
+__all__ = ["DataPaths"]
+
+
+@dataclass(frozen=True, slots=True)
+class DataPaths:
+    root: Path
+
+    @property
+    def raw(self) -> Path:
+        return self.root / "brutos"
+
+    @property
+    def data(self) -> Path:
+        return self.root / "dados"
+
+    @property
+    def metrics(self) -> Path:
+        return self.root / "metricas"
+
+    @property
+    def analysis(self) -> Path:
+        return self.root / "analise"
+
+    @property
+    def charts(self) -> Path:
+        return self.root / "graficos"
+
+    @property
+    def logs(self) -> Path:
+        return self.root / "logs"
+
+    @property
+    def work(self) -> Path:
+        return self.root / "work"
+
+    def log_file(self, member: Member) -> Path:
+        return self.logs / f"execucao_{member.value}.log"
+
+    def validation_report(self, member: Member) -> Path:
+        return self.logs / f"validacao_{member.value}.txt"
+
+    def justifications(self, member: Member) -> Path:
+        return self.logs / f"justificativas_{member.value}.txt"
