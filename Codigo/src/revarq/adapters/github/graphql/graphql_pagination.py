@@ -2,7 +2,7 @@
 
 from collections.abc import Iterator, Mapping, Sequence
 
-from revarq.adapters.github.graphql.graphql_client import GraphQLClient
+from revarq.adapters.github.graphql.graphql_executor import GraphQLExecutor
 from revarq.domain.errors import ContractViolation, PermanentError
 
 __all__ = ["paginate_connection"]
@@ -43,7 +43,7 @@ def _next_cursor(connection: Mapping[str, object], where: str) -> str | None:
 
 
 def paginate_connection(
-    client: GraphQLClient,
+    client: GraphQLExecutor,
     query: str,
     variables: Mapping[str, object],
     scope: str,
@@ -55,7 +55,7 @@ def paginate_connection(
 
 
 def _pages(
-    client: GraphQLClient,
+    client: GraphQLExecutor,
     query: str,
     variables: Mapping[str, object],
     scope: str,
