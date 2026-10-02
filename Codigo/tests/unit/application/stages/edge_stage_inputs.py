@@ -12,7 +12,7 @@ from revarq.domain.models.release_record import ReleaseRecord
 from revarq.domain.models.sha import Sha
 from tests.fakes.contract_builders import pull_request_record, repository
 from tests.fakes.fake_local_code import FakeExtractor
-from tests.fakes.scenario import Scenario
+from tests.fakes.scenario import MODULES, Scenario
 
 __all__ = [
     "extractor_for",
@@ -26,8 +26,10 @@ __all__ = [
 _STABLE_TAG = re.compile(r"v1\.\d+\.0")
 
 
-def roster_of(scenario: Scenario) -> RepositoryRoster:
-    return RepositoryRoster([repository(scenario.repo_id.full_name)])
+def roster_of(scenario: Scenario, unchecked: tuple[str, ...] = ()) -> RepositoryRoster:
+    """Titular checado do cenário, mais os titulares ``unchecked`` ainda sem ``n_modulos``."""
+    checked = repository(scenario.repo_id.full_name, module_count=len(MODULES))
+    return RepositoryRoster([checked, *(repository(name) for name in unchecked)])
 
 
 def release_records(scenario: Scenario) -> list[ReleaseRecord]:
