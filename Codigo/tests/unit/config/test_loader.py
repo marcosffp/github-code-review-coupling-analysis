@@ -279,3 +279,23 @@ def test_final_threshold_violation_is_reported_as_criteria(
 
     with pytest.raises(ConfigurationError, match=r"^criteria: boom"):
         load_config(_write(tmp_path, _VALID))
+
+
+def test_typescript_version_is_loaded(tmp_path: Path) -> None:
+    content = _VALID.replace('typescript_version = "5.9.3"', 'typescript_version = "5.8.3"')
+
+    assert load_config(_write(tmp_path, content)).extractors.typescript_version == "5.8.3"
+
+
+def test_missing_typescript_version_names_the_key(tmp_path: Path) -> None:
+    content = _VALID.replace('typescript_version = "5.9.3"', "")
+
+    with pytest.raises(ConfigurationError, match=r"extractors\.typescript_version"):
+        load_config(_write(tmp_path, content))
+
+
+def test_invalid_typescript_version_names_the_key(tmp_path: Path) -> None:
+    content = _VALID.replace('typescript_version = "5.9.3"', 'typescript_version = "next"')
+
+    with pytest.raises(ConfigurationError, match=r"extractors\.typescript_version"):
+        load_config(_write(tmp_path, content))

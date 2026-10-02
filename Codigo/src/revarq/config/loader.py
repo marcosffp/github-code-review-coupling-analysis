@@ -91,6 +91,7 @@ def _parse_extractors(section: TomlSection, base_dir: Path) -> ExtractorsConfig:
         depends_heap=section.string("depends_heap"),
         java_executable=section.string("java_executable"),
         dependency_cruiser_version=section.string("dependency_cruiser_version"),
+        typescript_version=section.string("typescript_version"),
         npx_executable=section.string("npx_executable"),
         git_executable=section.string("git_executable"),
         command_timeout_seconds=section.number("command_timeout_seconds"),
