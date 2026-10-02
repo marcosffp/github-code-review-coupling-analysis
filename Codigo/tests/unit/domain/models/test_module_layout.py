@@ -87,3 +87,10 @@ def test_roots_are_immutable_copy() -> None:
     assert "x" not in layout.roots
     with pytest.raises(TypeError):
         layout.roots["y"] = "y"  # type: ignore[index]
+
+
+def test_path_with_surrounding_whitespace_is_a_valid_file_name() -> None:
+    layout = ModuleLayout({"core": "core", ".": "root"})
+
+    assert layout.module_of(" foo.py") == "root"
+    assert layout.module_of("core/ foo.py ") == "core"
