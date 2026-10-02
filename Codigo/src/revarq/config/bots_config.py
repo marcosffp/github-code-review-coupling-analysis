@@ -1,0 +1,34 @@
+"""Configuração tipada da seção ``[bots]``."""
+
+from dataclasses import dataclass
+
+from revarq.domain.errors import ConfigurationError
+
+__all__ = ["BotsConfig"]
+
+
+@dataclass(frozen=True, slots=True)
+class BotsConfig:
+    extra_logins: tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        seen: set[str] = set()
+        for position, login in enumerate(self.extra_logins):
+            _require_login(login)
+            _require_new(position, login, seen)
+
+
+def _require_login(login: str) -> None:
+    if not login or login != login.strip() or any(char.isspace() for char in login):
+        raise ConfigurationError(
+            f"bots.extra_logins entries must be non-blank logins without whitespace: {login!r}"
+        )
+
+
+def _require_new(position: int, login: str, seen: set[str]) -> None:
+    key = login.lower()
+    if key in seen:
+        raise ConfigurationError(
+            f"bots.extra_logins[{position}] is a duplicate (case-insensitive): {login!r}"
+        )
+    seen.add(key)
