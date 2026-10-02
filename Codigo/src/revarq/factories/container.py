@@ -1,0 +1,445 @@
+"""Raiz de composição: monta cada etapa do pipeline a partir da configuração."""
+
+import os
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from functools import cached_property
+from typing import Any, Final, Self
+
+import httpx
+
+from revarq.adapters.progress.record_progress_store import RecordProgressStore
+from revarq.adapters.run_logging.file_run_logger import FileRunLogger
+from revarq.adapters.runner.subprocess_runner import SubprocessRunner
+from revarq.adapters.storage.backend import StorageBackend
+from revarq.adapters.storage.consolidation_files import consolidation_file
+from revarq.adapters.storage.contract_loader import CsvContractLoader
+from revarq.adapters.storage.csv.csv_storage_backend import CsvStorageBackend
+from revarq.adapters.storage.schema import Schema
+from revarq.adapters.storage.schemas.candidates import CANDIDATES_SCHEMA
+from revarq.adapters.storage.schemas.coupling import COUPLING_SCHEMA
+from revarq.adapters.storage.schemas.deltas import DELTAS_SCHEMA
+from revarq.adapters.storage.schemas.edges import EDGES_SCHEMA
+from revarq.adapters.storage.schemas.progress import PROGRESS_SCHEMA
+from revarq.adapters.storage.schemas.pull_request_metrics import PULL_REQUEST_METRICS_SCHEMA
+from revarq.adapters.storage.schemas.pull_requests import PULL_REQUESTS_SCHEMA
+from revarq.adapters.storage.schemas.release_metrics import RELEASE_METRICS_SCHEMA
+from revarq.adapters.storage.schemas.releases import RELEASES_SCHEMA
+from revarq.adapters.storage.schemas.repos import REPOS_SCHEMA
+from revarq.adapters.system.system_clock import SystemClock
+from revarq.adapters.system.system_sleeper import SystemSleeper
+from revarq.adapters.vcs.git.git_cli_checkout import GitCliCheckout
+from revarq.application.eligibility_chain import eligibility_chain
+from revarq.application.release_lookup import ReleaseLookup
+from revarq.application.roster import RepositoryRoster
+from revarq.application.selection.draw import DrawRepositories
+from revarq.application.selection.github_evidence import GitHubEvidence
+from revarq.application.selection.selection_criteria import selection_criteria
+from revarq.application.snapshot_source import SnapshotSource
+from revarq.application.stages.aggregate_coupling import AggregateCoupling, CouplingInputs
+from revarq.application.stages.check_repository import CheckRepository
+from revarq.application.stages.collect_pull_requests import CollectPullRequests
+from revarq.application.stages.collect_releases import CollectReleases
+from revarq.application.stages.compute_delta import ComputeDelta, DeltaInputs
+from revarq.application.stages.compute_metrics import ComputeMetrics, MetricsInputs, MetricsOutputs
+from revarq.application.stages.consolidate import Consolidate
+from revarq.application.stages.extract_edges import EdgeInputs, ExtractEdges
+from revarq.application.stages.select_repositories import EvaluateCandidates, SelectRepositories
+from revarq.application.stages.validate_data import ValidateData
+from revarq.config.app_config import AppConfig
+from revarq.config.data_paths import DataPaths
+from revarq.domain.criteria.criterion import RepositoryCriterion
+from revarq.domain.criteria.repository_evidence import RepositoryEvidence
+from revarq.domain.errors import ConfigurationError
+from revarq.domain.models.language import Language
+from revarq.domain.models.member import Member
+from revarq.domain.models.progress_status import ProgressStatus
+from revarq.domain.models.repo_id import RepoId
+from revarq.domain.rules.bot_detector import BotDetector
+from revarq.domain.rules.production_files import production_files_for
+from revarq.domain.rules.pull_request_type_classifier import PullRequestTypeClassifier
+from revarq.domain.rules.release_selector import ReleaseSelector
+from revarq.domain.rules.stable_tag_policy import StableTagPolicy
+from revarq.domain.sampling.seeded_sampler import SeededSampler
+from revarq.domain.validation.default_rules import default_validation_rules
+from revarq.factories.extractor_factory import ExtractorFactory
+from revarq.factories.github_http_stack import build_http_client, read_tokens
+from revarq.factories.github_source_factory import GitHubSourceFactory
+from revarq.factories.member_files import MemberFiles
+from revarq.factories.module_layout_factory import ModuleLayoutFactory
+from revarq.factories.roster_layout_detector import RosterLayoutDetector
+from revarq.factories.storage_factory import StorageFactory
+from revarq.factories.validation_files import justifications_reader, report_writer
+from revarq.ports.clock import Clock, Sleeper
+from revarq.ports.consolidation_file import ConsolidationFile
+from revarq.ports.contract_source import ContractSource
+from revarq.ports.dependency_extractor import DependencyExtractor
+from revarq.ports.module_layout_detector import ModuleLayoutDetector
+from revarq.ports.progress_store import ProgressStore
+from revarq.ports.pull_request_source import PullRequestSource
+from revarq.ports.release_source import ReleaseSource
+from revarq.ports.repository_checkout import RepositoryCheckout
+from revarq.ports.repository_info import RepositoryInfoSource
+from revarq.ports.repository_search import RepositorySearch
+from revarq.ports.run_logger import RunLogger
+
+__all__ = ["CONSOLIDATED_SUFFIX", "FINAL_SUFFIX", "Container", "ContainerOverrides"]
+
+CONSOLIDATED_SUFFIX: Final = "consolidado"
+FINAL_SUFFIX: Final = "final"
+
+_CONSOLIDATED_SCHEMAS: Final[tuple[Schema[Any], ...]] = (
+    RELEASES_SCHEMA,
+    PULL_REQUESTS_SCHEMA,
+    EDGES_SCHEMA,
+    COUPLING_SCHEMA,
+    DELTAS_SCHEMA,
+)
+_NO_REASON: Final = "no reason recorded"
+
+type _LanguageChoice[T] = Callable[[Language], T]
+
+
+@dataclass(frozen=True, slots=True)
+class ContainerOverrides:
+    """Peças que os testes trocam por fakes; ``None`` mantém a implementação real."""
+
+    clock: Clock | None = None
+    sleeper: Sleeper | None = None
+    transport: httpx.BaseTransport | None = None
+    search: RepositorySearch | None = None
+    info: RepositoryInfoSource | None = None
+    releases: ReleaseSource | None = None
+    pull_requests: PullRequestSource | None = None
+    checkout: RepositoryCheckout | None = None
+    extractors: _LanguageChoice[DependencyExtractor] | None = None
+    detectors: _LanguageChoice[ModuleLayoutDetector] | None = None
+
+
+def _chosen[T](override: T | None, build: Callable[[], T]) -> T:
+    return override if override is not None else build()
+
+
+class Container:
+    """Cria as etapas com as dependências da configuração, uma peça por vez e só se pedida.
+
+    Usado como gerenciador de contexto: ele é dono do ``httpx.Client`` e o fecha na saída. O
+    cliente e os tokens só existem quando uma etapa que usa o GitHub é pedida. Cada método de
+    etapa lê os arquivos de entrada no momento da chamada, então uma etapa criada depois de
+    outra rodar enxerga o que a anterior gravou.
+    """
+
+    def __init__(
+        self,
+        config: AppConfig,
+        environ: Mapping[str, str] = os.environ,
+        overrides: ContainerOverrides | None = None,
+    ) -> None:
+        self._config = config
+        self._environ = environ
+        self._overrides = overrides or ContainerOverrides()
+        self._http: httpx.Client | None = None
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *_exception: object) -> None:
+        self.close()
+
+    def close(self) -> None:
+        """Fecha o cliente HTTP, se algum foi aberto."""
+        if self._http is not None:
+            self._http.close()
+            self._http = None
+
+    @cached_property
+    def paths(self) -> DataPaths:
+        return DataPaths(self._config.run.data_dir)
+
+    @cached_property
+    def storage(self) -> StorageBackend:
+        return StorageFactory().create(self._config.storage.adapter, self._config.run.data_dir)
+
+    @cached_property
+    def clock(self) -> Clock:
+        return _chosen(self._overrides.clock, SystemClock)
+
+    @cached_property
+    def logger(self) -> RunLogger:
+        return FileRunLogger(self.paths.log_file(self._config.run.member), self.clock)
+
+    @cached_property
+    def progress(self) -> ProgressStore:
+        files = self._files
+        return RecordProgressStore(
+            files.reader(PROGRESS_SCHEMA), files.writer(PROGRESS_SCHEMA), self.clock
+        )
+
+    @cached_property
+    def github(self) -> GitHubSourceFactory:
+        """As fontes do GitHub; só aqui os tokens são lidos e o cliente HTTP é aberto."""
+        github = self._config.github
+        tokens = read_tokens(self._environ, github.tokens_env)
+        client = build_http_client(
+            github, tokens, self.paths.raw, self.clock, self._sleeper, client=self._open_http()
+        )
+        return GitHubSourceFactory(github, client, self.logger)
+
+    @cached_property
+    def checkout(self) -> RepositoryCheckout:
+        extractors = self._config.extractors
+        return _chosen(
+            self._overrides.checkout,
+            lambda: GitCliCheckout(
+                self._runner,
+                self.paths.work,
+                extractors.git_executable,
+                extractors.clone_timeout_seconds,
+            ),
+        )
+
+    @cached_property
+    def extractors(self) -> _LanguageChoice[DependencyExtractor]:
+        return _chosen(
+            self._overrides.extractors,
+            lambda: ExtractorFactory(self._config.extractors, self._runner).for_language,
+        )
+
+    @cached_property
+    def detectors(self) -> _LanguageChoice[ModuleLayoutDetector]:
+        return _chosen(self._overrides.detectors, lambda: ModuleLayoutFactory().for_language)
+
+    def failure_reasons(self, stage: str) -> dict[str, str]:
+        """Motivo registrado no checkpoint de cada unidade da etapa que está em falha."""
+        records = self._files.reader(PROGRESS_SCHEMA).read_all()
+        return {
+            record.unit: record.reason or _NO_REASON
+            for record in records
+            if record.stage == stage and record.status is ProgressStatus.FAILURE
+        }
+
+    def select_repositories(self) -> SelectRepositories:
+        return SelectRepositories(
+            self._evaluate_candidates(), self.draw_repositories(), self.progress, self.logger
+        )
+
+    def collect_releases(self) -> CollectReleases:
+        count = self._config.selection.releases_per_repo
+        return CollectReleases(
+            roster_reader=self._files.reader(REPOS_SCHEMA),
+            release_source=self._release_source,
+            selector=ReleaseSelector(StableTagPolicy(), count),
+            release_count=count,
+            writer=self._files.writer(RELEASES_SCHEMA),
+            progress=self.progress,
+            logger=self.logger,
+        )
+
+    def check_repository(self) -> CheckRepository:
+        return CheckRepository(
+            roster_reader=self._files.reader(REPOS_SCHEMA),
+            roster_writer=self._files.writer(REPOS_SCHEMA),
+            release_reader=self._files.reader(RELEASES_SCHEMA),
+            checkout=self.checkout,
+            detector_for=self.detectors,
+            extractor_for=self.extractors,
+            classifier_for=production_files_for,
+            thresholds=self._config.criteria,
+            member=self._config.run.member,
+            logger=self.logger,
+            progress=self.progress,
+        )
+
+    def collect_pull_requests(self) -> CollectPullRequests:
+        roster = self._roster()
+        selection = self._config.selection
+        return CollectPullRequests(
+            roster=roster,
+            releases=self._release_lookup(),
+            pr_source=self._pull_request_source,
+            info=self._info_source,
+            checkout=self.checkout,
+            detector=RosterLayoutDetector(roster.starters(), self.detectors),
+            bots=self._bots,
+            type_classifier=PullRequestTypeClassifier(self._config.pr_type_table),
+            sampler=SeededSampler(self._config.run.seed),
+            prs_per_repo=selection.prs_per_repo,
+            delta_sample_size=selection.delta_sample_size,
+            records=self._files.writer(PULL_REQUESTS_SCHEMA),
+            progress=self.progress,
+            logger=self.logger,
+        )
+
+    def extract_edges(self) -> ExtractEdges:
+        inputs = EdgeInputs(
+            self._roster(), self._release_lookup(), self._files.reader(PULL_REQUESTS_SCHEMA)
+        )
+        return ExtractEdges(
+            inputs,
+            self._files.writer(EDGES_SCHEMA),
+            self._snapshots(),
+            self.extractors,
+            progress=self.progress,
+            logger=self.logger,
+        )
+
+    def aggregate_coupling(self) -> AggregateCoupling:
+        inputs = CouplingInputs(
+            self._roster(), self._release_lookup(), self._files.reader(EDGES_SCHEMA)
+        )
+        return AggregateCoupling(
+            inputs,
+            self._files.writer(COUPLING_SCHEMA),
+            self._snapshots(),
+            progress=self.progress,
+            logger=self.logger,
+        )
+
+    def compute_delta(self) -> ComputeDelta:
+        inputs = DeltaInputs(
+            self._roster(),
+            self._files.reader(PULL_REQUESTS_SCHEMA),
+            self._files.reader(EDGES_SCHEMA),
+        )
+        return ComputeDelta(
+            inputs,
+            self._files.writer(DELTAS_SCHEMA),
+            self._snapshots(),
+            progress=self.progress,
+            logger=self.logger,
+        )
+
+    def validate_data(self) -> ValidateData:
+        member = self._config.run.member
+        return ValidateData(
+            self._contract_source(),
+            default_validation_rules(),
+            report_writer(self.paths.validation_report(member)),
+            justifications_reader(self.paths.justifications(member)),
+            member,
+        )
+
+    def consolidate(self) -> Consolidate:
+        return Consolidate(
+            [self._consolidation(schema) for schema in _CONSOLIDATED_SCHEMAS],
+            self._consolidation(REPOS_SCHEMA),
+            self.storage.writer(REPOS_SCHEMA, FINAL_SUFFIX),
+        )
+
+    def compute_metrics(self) -> ComputeMetrics:
+        storage = self.storage
+        inputs = MetricsInputs(
+            pull_requests=storage.reader(PULL_REQUESTS_SCHEMA, CONSOLIDATED_SUFFIX),
+            deltas=storage.reader(DELTAS_SCHEMA, CONSOLIDATED_SUFFIX),
+            couplings=storage.reader(COUPLING_SCHEMA, CONSOLIDATED_SUFFIX),
+            releases=storage.reader(RELEASES_SCHEMA, CONSOLIDATED_SUFFIX),
+        )
+        outputs = MetricsOutputs(
+            pull_request_metrics=storage.writer(PULL_REQUEST_METRICS_SCHEMA, CONSOLIDATED_SUFFIX),
+            release_metrics=storage.writer(RELEASE_METRICS_SCHEMA, CONSOLIDATED_SUFFIX),
+        )
+        return ComputeMetrics(inputs, outputs)
+
+    @cached_property
+    def _files(self) -> MemberFiles:
+        return MemberFiles(self.storage, self._config.run.member)
+
+    @cached_property
+    def _sleeper(self) -> Sleeper:
+        return _chosen(self._overrides.sleeper, SystemSleeper)
+
+    @cached_property
+    def _runner(self) -> SubprocessRunner:
+        return SubprocessRunner()
+
+    @cached_property
+    def _bots(self) -> BotDetector:
+        return BotDetector(self._config.bots.extra_logins)
+
+    @cached_property
+    def _search_source(self) -> RepositorySearch:
+        override = self._overrides.search
+        return override if override is not None else self.github.repository_search()
+
+    @cached_property
+    def _info_source(self) -> RepositoryInfoSource:
+        override = self._overrides.info
+        return override if override is not None else self.github.repository_info()
+
+    @cached_property
+    def _release_source(self) -> ReleaseSource:
+        override = self._overrides.releases
+        return override if override is not None else self.github.releases()
+
+    @cached_property
+    def _pull_request_source(self) -> PullRequestSource:
+        override = self._overrides.pull_requests
+        return override if override is not None else self.github.pull_requests()
+
+    def _open_http(self) -> httpx.Client:
+        if self._http is None:
+            timeout = self._config.github.timeout_seconds
+            self._http = httpx.Client(timeout=timeout, transport=self._overrides.transport)
+        return self._http
+
+    def _roster(self) -> RepositoryRoster:
+        return RepositoryRoster(self._files.reader(REPOS_SCHEMA).read_all())
+
+    def _release_lookup(self) -> ReleaseLookup:
+        return ReleaseLookup(self._files.reader(RELEASES_SCHEMA).read_all())
+
+    def _snapshots(self) -> SnapshotSource:
+        return SnapshotSource(self.checkout, self.detectors)
+
+    def _evaluate_candidates(self) -> EvaluateCandidates:
+        return EvaluateCandidates(
+            self._search_source,
+            self._evidence_of,
+            self._criteria_of,
+            self._files.writer(CANDIDATES_SCHEMA),
+            self.progress,
+            self.logger,
+            self._config.criteria.min_stars,
+            self._config.selection.search_limit,
+        )
+
+    def draw_repositories(self) -> DrawRepositories:
+        selection = self._config.selection
+        return DrawRepositories(
+            self._files.reader(CANDIDATES_SCHEMA),
+            {member: self.storage.writer(REPOS_SCHEMA, member.value) for member in Member},
+            SeededSampler(self._config.run.seed),
+            self.progress,
+            self.logger,
+            selection.starters_per_language,
+            selection.reserves_per_language,
+        )
+
+    def _evidence_of(self, repo: RepoId, language: Language) -> RepositoryEvidence:
+        branch = self._info_source.metadata(repo).default_branch
+        return GitHubEvidence(
+            repo=repo,
+            info=self._info_source,
+            releases=self._release_source,
+            pull_requests=self._pull_request_source,
+            clock=self.clock,
+            bots=self._bots,
+            tag_policy=StableTagPolicy(),
+            release_count=self._config.selection.releases_per_repo,
+            eligibility=eligibility_chain(branch, self._bots, production_files_for(language)),
+            thresholds=self._config.criteria,
+        )
+
+    def _criteria_of(self, language: Language) -> tuple[RepositoryCriterion, ...]:
+        return selection_criteria(self._config.criteria, language)
+
+    def _contract_source(self) -> ContractSource:
+        storage = self.storage
+        if not isinstance(storage, CsvStorageBackend):
+            raise ConfigurationError(
+                "validation reads the contract files and needs the csv adapter"
+            )
+        return CsvContractLoader(storage)
+
+    def _consolidation[R](self, schema: Schema[R]) -> ConsolidationFile[R]:
+        return consolidation_file(self.storage, schema, CONSOLIDATED_SUFFIX)
