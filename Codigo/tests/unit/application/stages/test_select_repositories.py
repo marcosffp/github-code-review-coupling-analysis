@@ -1,3 +1,4 @@
+from collections.abc import Iterable
 from dataclasses import replace
 from datetime import datetime
 
@@ -14,7 +15,7 @@ from revarq.domain.eligibility.has_human_reviewer import HasHumanReviewer
 from revarq.domain.eligibility.merged_into_branch import MergedIntoBranch
 from revarq.domain.eligibility.pull_request_eligibility import PullRequestEligibility
 from revarq.domain.eligibility.touches_production_code import TouchesProductionCode
-from revarq.domain.errors import TransientError
+from revarq.domain.errors import PermanentError, TransientError
 from revarq.domain.models.candidate_record import CandidateRecord
 from revarq.domain.models.language import Language
 from revarq.domain.models.member import Member
@@ -151,7 +152,8 @@ def test_happy_path_evaluates_every_candidate_then_draws() -> None:
 
     summary = world.stage.run(StageOptions())
 
-    assert len(summary.completed) == _TOTAL
+    assert len(summary.completed) == _TOTAL + 1
+    assert DrawRepositories.UNIT in summary.completed
     assert not summary.has_failures
     assert len(world.candidates.read_all()) == _TOTAL
     for writer in world.writers.values():
@@ -183,7 +185,7 @@ def test_the_draw_runs_once_the_failed_candidate_is_evaluated() -> None:
 
     second = world.stage.run(StageOptions())
 
-    assert second.completed == ("java:java__repo-03",)
+    assert second.completed == ("java:java__repo-03", DrawRepositories.UNIT)
     assert len(second.skipped) == _TOTAL - 1
     assert all(len(writer.read_all()) == 12 for writer in world.writers.values())
 
@@ -222,8 +224,24 @@ def test_the_draw_is_gated_by_the_progress_of_the_whole_search_not_by_this_run()
 
     summary = world.stage.run(StageOptions())
 
-    assert len(summary.completed) == _TOTAL - 1
+    assert len(summary.completed) == _TOTAL
     assert len(world.drawn()) == 72
+
+
+class _FailingWriter(InMemoryRecords[RepositoryRecord]):
+    def overwrite(self, records: Iterable[RepositoryRecord]) -> None:
+        raise PermanentError("disk full")
+
+
+def test_a_failed_draw_unit_is_reported_in_the_summary() -> None:
+    world = _World()
+    world.writers[Member.P1] = _FailingWriter()
+
+    summary = world.stage.run(StageOptions())
+
+    assert summary.failed == (DrawRepositories.UNIT,)
+    assert summary.has_failures
+    assert len(summary.completed) == _TOTAL
 
 
 def test_a_completed_draw_is_not_redone_unless_forced() -> None:
