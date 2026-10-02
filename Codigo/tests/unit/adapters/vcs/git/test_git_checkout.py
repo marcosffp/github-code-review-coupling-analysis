@@ -1,3 +1,4 @@
+import os
 import shutil
 import subprocess
 from collections.abc import Sequence
@@ -249,6 +250,7 @@ def _git(cwd: Path, *args: str) -> str:
         capture_output=True,
         text=True,
         check=True,
+        env=_isolated_env(),
     )
     return completed.stdout.strip()
 
@@ -263,3 +265,8 @@ def _create_origin_commit(origin: Path) -> str:
     _git(origin, "add", ".")
     _git(origin, "commit", "-q", "-m", "init")
     return _git(origin, "rev-parse", "HEAD")
+
+
+def _isolated_env() -> dict[str, str]:
+    """Ambiente sem ``GIT_*``: o teste nunca pode tocar o repositório do projeto."""
+    return {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
