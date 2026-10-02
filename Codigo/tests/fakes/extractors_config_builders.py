@@ -1,0 +1,22 @@
+"""Construtores compartilhados da configuração ``[extractors]`` nos testes."""
+
+from dataclasses import replace
+from pathlib import Path
+
+from revarq.config.extractors_config import ExtractorsConfig
+
+__all__ = ["build_extractors_config"]
+
+
+def build_extractors_config(**overrides: object) -> ExtractorsConfig:
+    config = ExtractorsConfig(
+        depends_jar=Path("/tools/depends/depends.jar"),
+        depends_heap="4g",
+        java_executable="java",
+        dependency_cruiser_version="18.5.0",
+        npx_executable="npx",
+        git_executable="git",
+        command_timeout_seconds=1800.0,
+        clone_timeout_seconds=1800.0,
+    )
+    return replace(config, **overrides)  # type: ignore[arg-type]
