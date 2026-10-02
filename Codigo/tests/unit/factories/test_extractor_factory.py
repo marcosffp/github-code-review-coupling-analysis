@@ -92,3 +92,14 @@ def test_grimp_takes_its_timeout_from_the_config() -> None:
     args, _, timeout, _ = runner.calls[0]
     assert args[0] == sys.executable
     assert timeout == 11.0
+
+
+def test_dependency_cruiser_takes_the_typescript_version_from_the_config() -> None:
+    runner = FakeCommandRunner([CommandResult(json.dumps({"modules": []}), "")])
+    factory = _factory(runner, typescript_version="5.8.3")
+
+    extraction = factory.for_language(Language.TYPESCRIPT).extract(_ROOT, ())
+
+    args, _, _, _ = runner.calls[0]
+    assert "typescript@5.8.3" in args
+    assert extraction.tool.endswith("(typescript 5.8.3)")
