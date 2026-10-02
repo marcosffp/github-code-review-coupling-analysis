@@ -1,0 +1,32 @@
+{
+  "nodes": [
+    {
+      "name": "v1.0.0",
+      "target": {
+        "__typename": "Commit",
+        "oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "committedDate": "2024-05-06T07:08:09Z"
+      }
+    },
+    {
+      "name": "v2.0.0",
+      "target": {
+        "__typename": "Tag",
+        "oid": "cccccccccccccccccccccccccccccccccccccccc",
+        "target": {
+          "__typename": "Commit",
+          "oid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "committedDate": "2023-01-02T03:04:05Z"
+        }
+      }
+    },
+    {
+      "name": "tree-tag",
+      "target": {
+        "__typename": "Tree",
+        "oid": "dddddddddddddddddddddddddddddddddddddddd"
+      }
+    }
+  ],
+  "pageInfo": {"hasNextPage": false, "endCursor": null}
+}
