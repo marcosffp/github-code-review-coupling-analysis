@@ -3,7 +3,7 @@
 from collections.abc import Mapping, Sequence
 from datetime import datetime
 
-from revarq.domain.errors import PermanentError
+from revarq.domain.errors import RepositoryUnavailable
 from revarq.domain.models.language import Language
 from revarq.domain.models.pull_request import PullRequest
 from revarq.domain.models.repo_id import RepoId
@@ -22,7 +22,7 @@ _NOT_FOUND = "repository not found"
 
 def _require_known[T](source: Mapping[RepoId, T], repo: RepoId) -> T:
     if repo not in source:
-        raise PermanentError(_NOT_FOUND)
+        raise RepositoryUnavailable(_NOT_FOUND)
     return source[repo]
 
 
