@@ -47,3 +47,13 @@ def test_invalid_timeout_is_reported(field: str, value: float) -> None:
 
 def test_small_positive_timeout_is_accepted() -> None:
     assert build_extractors_config(command_timeout_seconds=0.5).command_timeout_seconds == 0.5
+
+
+@pytest.mark.parametrize("version", ["", "5.9", "v5.9.3", "5.9.3-beta", "5.9.3\n", "a.b.c"])
+def test_invalid_typescript_version_is_reported(version: str) -> None:
+    with pytest.raises(ConfigurationError, match=r"extractors\.typescript_version"):
+        build_extractors_config(typescript_version=version)
+
+
+def test_valid_typescript_version_is_accepted() -> None:
+    assert build_extractors_config(typescript_version="5.8.3").typescript_version == "5.8.3"
