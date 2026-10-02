@@ -115,7 +115,7 @@ class AggregateCoupling:
             )
         extractor = _extractor_name(release.repo_id, found, extracted)
         language = self._inputs.roster.language_of(release.repo_id)
-        snapshot = self._source.take(language, release.repo_id, release.commit_sha)
+        snapshot = self._source.cache_for(language).get(release.repo_id, release.commit_sha)
         coupling = module_coupling(snapshot, _file_edges(found))
         self._write(release, extractor, coupling)
 

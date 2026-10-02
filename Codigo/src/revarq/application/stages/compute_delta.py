@@ -113,9 +113,9 @@ class ComputeDelta:
         if pre is None or pos is None:
             self._write(pr, _failed(pr))
             raise PermanentError(_not_extracted(unit, pr, pre is None, pos is None))
-        language = self._inputs.roster.language_of(pr.repo_id)
-        layout_pre = self._source.take(language, pr.repo_id, pr.parent_sha).layout
-        layout_pos = self._source.take(language, pr.repo_id, pr.merge_commit_sha).layout
+        snapshots = self._source.cache_for(self._inputs.roster.language_of(pr.repo_id))
+        layout_pre = snapshots.get(pr.repo_id, pr.parent_sha).layout
+        layout_pos = snapshots.get(pr.repo_id, pr.merge_commit_sha).layout
         return self._compute(unit, pr, (_files(pre), layout_pre), (_files(pos), layout_pos))
 
     def _compute(
