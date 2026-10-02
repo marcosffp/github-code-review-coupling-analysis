@@ -6,6 +6,7 @@ from pathlib import Path
 from revarq.config.extractors_config import ExtractorsConfig
 from revarq.config.github_config import GitHubConfig
 from revarq.config.selection_config import SelectionConfig
+from revarq.domain.criteria.acceptance_thresholds import AcceptanceThresholds
 from revarq.domain.models.member import Member
 
 __all__ = ["AppConfig", "RunConfig", "StorageConfig"]
@@ -30,3 +31,4 @@ class AppConfig:
     github: GitHubConfig
     extractors: ExtractorsConfig
     selection: SelectionConfig
+    criteria: AcceptanceThresholds

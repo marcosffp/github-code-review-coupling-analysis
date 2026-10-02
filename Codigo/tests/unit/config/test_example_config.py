@@ -2,6 +2,7 @@ from pathlib import Path
 
 from revarq.config.loader import load_config
 from revarq.domain.models.member import Member
+from tests.fakes.criteria_config_builders import build_acceptance_thresholds
 from tests.fakes.extractors_config_builders import build_extractors_config
 from tests.fakes.github_config_builders import build_github_config
 from tests.fakes.selection_config_builders import build_selection_config
@@ -31,3 +32,7 @@ def test_example_extractors_section_uses_the_documented_defaults() -> None:
 
 def test_example_selection_section_uses_the_documented_defaults() -> None:
     assert load_config(_EXAMPLE).selection == build_selection_config()
+
+
+def test_example_criteria_section_uses_the_documented_defaults() -> None:
+    assert load_config(_EXAMPLE).criteria == build_acceptance_thresholds()

@@ -1,11 +1,17 @@
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from revarq.config.app_config import AppConfig, RunConfig, StorageConfig
 from revarq.config.loader import load_config
-from revarq.domain.errors import ConfigurationError
+from revarq.domain.criteria.acceptance_thresholds import AcceptanceThresholds
+from revarq.domain.errors import ConfigurationError, ContractViolation
 from revarq.domain.models.member import Member
+from tests.fakes.criteria_config_builders import (
+    build_acceptance_thresholds,
+    with_criteria_section,
+)
 from tests.fakes.extractors_config_builders import build_extractors_config, with_extractors_section
 from tests.fakes.github_config_builders import build_github_config, with_github_section
 from tests.fakes.selection_config_builders import build_selection_config, with_selection_section
@@ -19,7 +25,9 @@ seed = 42
 [storage]
 adapter = "csv"
 """
-_VALID = with_selection_section(with_extractors_section(with_github_section(_BASE)))
+_VALID = with_criteria_section(
+    with_selection_section(with_extractors_section(with_github_section(_BASE)))
+)
 
 
 def _write(tmp_path: Path, content: str) -> Path:
@@ -41,6 +49,7 @@ def test_loads_all_sections(tmp_path: Path) -> None:
             depends_jar=(tmp_path / "ferramentas" / "depends" / "depends.jar").resolve()
         ),
         selection=build_selection_config(),
+        criteria=build_acceptance_thresholds(),
     )
 
 
@@ -125,7 +134,7 @@ def test_invalid_extractors_value_is_reported(tmp_path: Path) -> None:
 
 
 def test_missing_selection_section_is_reported(tmp_path: Path) -> None:
-    content = with_extractors_section(with_github_section(_BASE))
+    content = with_criteria_section(with_extractors_section(with_github_section(_BASE)))
 
     with pytest.raises(ConfigurationError, match=r"missing configuration key: selection"):
         load_config(_write(tmp_path, content))
@@ -157,3 +166,51 @@ def test_blank_depends_jar_is_reported(tmp_path: Path, value: str) -> None:
 
     with pytest.raises(ConfigurationError, match=r"extractors\.depends_jar"):
         load_config(_write(tmp_path, content))
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "first", "second"),
+    [
+        (
+            "releases_per_repo = 6",
+            "releases_per_repo = 7",
+            "criteria.window_count",
+            "selection.releases_per_repo",
+        ),
+        (
+            "min_stable_releases = 6",
+            "min_stable_releases = 5",
+            "criteria.min_stable_releases",
+            "selection.releases_per_repo",
+        ),
+        (
+            "prs_per_repo = 20",
+            "prs_per_repo = 21",
+            "selection.prs_per_repo",
+            "criteria.min_eligible_prs",
+        ),
+    ],
+)
+def test_cross_section_inconsistency_names_both_keys(
+    tmp_path: Path, old: str, new: str, first: str, second: str
+) -> None:
+    with pytest.raises(ConfigurationError) as raised:
+        load_config(_write(tmp_path, _VALID.replace(old, new)))
+
+    assert first in str(raised.value)
+    assert second in str(raised.value)
+
+
+def test_final_threshold_violation_is_reported_as_criteria(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Flaky(AcceptanceThresholds):
+        def __init__(self, **values: Any) -> None:
+            if len(values) > 1:
+                raise ContractViolation("boom")
+            super().__init__(**values)
+
+    monkeypatch.setattr("revarq.config.loader.AcceptanceThresholds", Flaky)
+
+    with pytest.raises(ConfigurationError, match=r"^criteria: boom"):
+        load_config(_write(tmp_path, _VALID))
