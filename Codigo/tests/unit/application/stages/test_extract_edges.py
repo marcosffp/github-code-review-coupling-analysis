@@ -49,10 +49,13 @@ class _Harness:
         self.progress = RecordProgressStore(progress_records, progress_records, FakeClock())
         self.prs = pull_request_records(scenario, (1, 2))
         self.releases: ReleaseLookup = release_lookup(scenario)
+        self.unchecked: tuple[str, ...] = ()
 
     def stage(self, extractor: DependencyExtractor | None = None) -> ExtractEdges:
         chosen = extractor or extractor_for(self.scenario)
-        inputs = EdgeInputs(roster_of(self.scenario), self.releases, InMemoryRecords(self.prs))
+        inputs = EdgeInputs(
+            roster_of(self.scenario, self.unchecked), self.releases, InMemoryRecords(self.prs)
+        )
         source = SnapshotSource(self.scenario.checkout, lambda _language: self.scenario.detector)
         return ExtractEdges(
             inputs,
@@ -197,3 +200,16 @@ def test_a_commit_without_internal_edges_is_a_completed_unit_with_no_rows() -> N
     assert harness.edges.read_all() == []
     unit = _unit(harness.scenario, release_records(harness.scenario)[0].commit_sha)
     assert harness.progress.status_of(ExtractEdges.STAGE, unit) is ProgressStatus.OK
+
+
+def test_an_unchecked_starter_is_skipped_and_logged_while_checked_ones_run() -> None:
+    harness = _Harness(Scenario())
+    harness.unchecked = ("z/unchecked",)
+
+    summary = harness.stage().run(StageOptions())
+
+    assert not summary.failed
+    assert harness.written_shas() == harness.expected_shas()
+    assert harness.logger.infos == [
+        "z__unchecked: skipped, not checked yet (run revarq-check-repo)"
+    ]
