@@ -2,7 +2,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from revarq.domain.errors import PermanentError
+from revarq.domain.errors import RepositoryUnavailable
 from revarq.domain.models.language import Language
 from revarq.domain.models.repo_id import RepoId
 from revarq.domain.models.repository_metadata import RepositoryMetadata
@@ -67,9 +67,9 @@ def test_info_returns_metadata_and_merged_count() -> None:
 def test_info_raises_permanent_error_for_unknown_repo() -> None:
     fake = FakeRepositoryInfo({}, {})
 
-    with pytest.raises(PermanentError, match="repository not found"):
+    with pytest.raises(RepositoryUnavailable, match="repository not found"):
         fake.metadata(_MISSING)
-    with pytest.raises(PermanentError, match="repository not found"):
+    with pytest.raises(RepositoryUnavailable, match="repository not found"):
         fake.merged_pull_request_count(_MISSING, _day(1))
     assert fake.calls == 2
 
@@ -86,7 +86,7 @@ def test_releases_return_tags_of_the_repo() -> None:
 def test_releases_raise_permanent_error_for_unknown_repo() -> None:
     fake = FakeReleaseSource({})
 
-    with pytest.raises(PermanentError, match="repository not found"):
+    with pytest.raises(RepositoryUnavailable, match="repository not found"):
         fake.tags(_MISSING)
     assert fake.calls == 1
 
@@ -109,6 +109,6 @@ def test_pull_requests_are_filtered_by_interval_and_branch_and_ordered() -> None
 def test_pull_requests_raise_permanent_error_for_unknown_repo() -> None:
     fake = FakePullRequestSource({})
 
-    with pytest.raises(PermanentError, match="repository not found"):
+    with pytest.raises(RepositoryUnavailable, match="repository not found"):
         fake.merged_between(_MISSING, "main", _day(1), _day(2))
     assert fake.calls == 1
