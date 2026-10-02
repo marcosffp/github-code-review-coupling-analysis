@@ -26,6 +26,8 @@ revarq-extract-edges = "revarq.cli.extract_edges:main"
 revarq-aggregate-coupling = "revarq.cli.aggregate_coupling:main"
 revarq-compute-delta = "revarq.cli.compute_delta:main"
 revarq-validate = "revarq.cli.validate:main"
+revarq-consolidate = "revarq.cli.consolidate:main"
+revarq-compute-metrics = "revarq.cli.compute_metrics:main"
 
 [build-system]
 requires = ["hatchling"]
