@@ -1,0 +1,83 @@
+"""Leitor do contrato de um integrante, com checagem de chave duplicada (3.9)."""
+
+import csv
+from collections import Counter
+from typing import Final
+
+from revarq.adapters.storage.csv.csv_storage_backend import CsvStorageBackend
+from revarq.adapters.storage.schema import Schema
+from revarq.adapters.storage.schemas.coupling import COUPLING_SCHEMA
+from revarq.adapters.storage.schemas.deltas import DELTAS_SCHEMA
+from revarq.adapters.storage.schemas.edges import EDGES_SCHEMA
+from revarq.adapters.storage.schemas.pull_requests import PULL_REQUESTS_SCHEMA
+from revarq.adapters.storage.schemas.releases import RELEASES_SCHEMA
+from revarq.adapters.storage.schemas.repos import REPOS_SCHEMA
+from revarq.domain.errors import ContractViolation
+from revarq.domain.models.member import Member
+from revarq.domain.models.repo_id import RepoId
+from revarq.domain.validation.contract_dataset import ContractDataset
+from revarq.domain.validation.violation import Violation
+from revarq.ports.contract_source import LoadedContract
+
+__all__ = ["CsvContractLoader"]
+
+_DUPLICATE_KEY: Final = "duplicate_key"
+_FORMAT: Final = "format"
+_WHOLE_FILE: Final = "(arquivo)"
+_NO_KEY: Final = "(vazia)"
+_KEY_SEPARATOR: Final = ","
+_READ_ERRORS: Final = (ContractViolation, OSError, UnicodeDecodeError, csv.Error)
+
+
+class CsvContractLoader:
+    """Implementa ``ContractSource`` sobre os arquivos CSV do backend."""
+
+    def __init__(self, backend: CsvStorageBackend) -> None:
+        self._backend = backend
+
+    def load(self, member: Member, justified: frozenset[RepoId]) -> LoadedContract:
+        """Lê os seis arquivos ``_Pn``; erro de leitura e chave repetida viram violações.
+
+        Os arquivos aparecem nas violações pelo nome do schema (``pr_dados.csv``), o
+        integrante já consta no relatório. A violação ``format`` cobre também os
+        invariantes dos registros e descarta o arquivo inteiro (dataset vazio nele).
+        """
+        violations: list[Violation] = []
+        dataset = ContractDataset(
+            repositories=self._read(REPOS_SCHEMA, member, violations),
+            releases=self._read(RELEASES_SCHEMA, member, violations),
+            pull_requests=self._read(PULL_REQUESTS_SCHEMA, member, violations),
+            edges=self._read(EDGES_SCHEMA, member, violations),
+            couplings=self._read(COUPLING_SCHEMA, member, violations),
+            deltas=self._read(DELTAS_SCHEMA, member, violations),
+            justified_short_repos=justified,
+        )
+        return LoadedContract(dataset, tuple(violations))
+
+    def _read[R](
+        self, schema: Schema[R], member: Member, violations: list[Violation]
+    ) -> tuple[R, ...]:
+        file_name = f"{schema.name}.csv"
+        try:
+            records = self._backend.reader(schema, member.value).read_all()
+        except _READ_ERRORS as error:
+            violations.append(Violation(_FORMAT, file_name, _WHOLE_FILE, str(error)))
+            return ()
+        violations.extend(_duplicate_violations(schema, file_name, records))
+        return tuple(records)
+
+
+def _duplicate_violations[R](
+    schema: Schema[R], file_name: str, records: list[R]
+) -> list[Violation]:
+    counts = Counter(_key_text(schema, record) for record in records)
+    return [
+        Violation(_DUPLICATE_KEY, file_name, key, f"key appears {count} times")
+        for key, count in sorted(counts.items())
+        if count > 1
+    ]
+
+
+def _key_text[R](schema: Schema[R], record: R) -> str:
+    key = schema.key_of(schema.encode(record))
+    return _KEY_SEPARATOR.join(key) or _NO_KEY
