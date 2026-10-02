@@ -34,10 +34,14 @@ __all__ = [
     "repo",
     "repository",
     "sha",
+    "valid_dataset",
 ]
 
 BASE_DATE = datetime(2024, 1, 1, tzinfo=UTC)
 _RELEASE_SPACING = timedelta(days=30)
+_RELEASE_COUNT = 6
+_PULL_REQUEST_COUNT = 20
+_SAMPLE_SIZE = 3
 
 
 def repo(full_name: str = "o/r") -> RepoId:
@@ -148,3 +152,19 @@ def dataset(**overrides: Any) -> ContractDataset:
     """Dataset vazio, com os campos informados substituídos."""
     default = ContractDataset((), (), (), (), (), ())
     return replace(default, **overrides)
+
+
+def valid_dataset() -> ContractDataset:
+    """Dataset completo que satisfaz todas as regras padrão (um titular de 20 PRs)."""
+    pull_requests = tuple(
+        pull_request_record(number, in_delta_sample=number <= _SAMPLE_SIZE)
+        for number in range(1, _PULL_REQUEST_COUNT + 1)
+    )
+    return ContractDataset(
+        repositories=(repository(),),
+        releases=releases(),
+        pull_requests=pull_requests,
+        edges=(edge(), edge(commit_sha=sha("3"), source_file="src/c.py")),
+        couplings=tuple(coupling(position) for position in range(_RELEASE_COUNT)),
+        deltas=tuple(delta(number) for number in range(1, _SAMPLE_SIZE + 1)),
+    )
