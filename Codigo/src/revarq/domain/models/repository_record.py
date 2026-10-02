@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 
+from revarq.domain.errors import ContractViolation
 from revarq.domain.models.invariants import require_non_negative, require_unit_interval
 from revarq.domain.models.language import Language
 from revarq.domain.models.member import Member
@@ -25,6 +26,7 @@ class RepositoryRecord:
     bot_pr_ratio: float | None = None
     module_count: int | None = None
     failed_criteria: tuple[str, ...] = ()
+    draw_position: int | None = None
 
     @property
     def is_accepted(self) -> bool:
@@ -33,6 +35,7 @@ class RepositoryRecord:
     def __post_init__(self) -> None:
         self._require_valid_counts()
         self._require_valid_ratios()
+        self._require_valid_draw_position()
 
     def _require_valid_counts(self) -> None:
         counts = {
@@ -52,3 +55,7 @@ class RepositoryRecord:
         for name, value in ratios.items():
             if value is not None:
                 require_unit_interval(value, name)
+
+    def _require_valid_draw_position(self) -> None:
+        if self.draw_position is not None and self.draw_position < 1:
+            raise ContractViolation(f"draw_position must be at least 1, got {self.draw_position}")

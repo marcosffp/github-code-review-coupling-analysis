@@ -21,6 +21,14 @@ class RepositoryRoster:
         """Os titulares, ordenados por ``repo_id``."""
         return self._sorted(lambda record: record.status is RepositoryStatus.STARTER)
 
+    def checked_starters(self) -> tuple[RepositoryRecord, ...]:
+        """Os titulares já checados pela etapa 3 (``module_count`` preenchido), por ``repo_id``."""
+        return self._sorted(
+            lambda record: (
+                record.status is RepositoryStatus.STARTER and record.module_count is not None
+            )
+        )
+
     def accepted(self) -> tuple[RepositoryRecord, ...]:
         """Titulares e reservas, ordenados por ``repo_id``."""
         return self._sorted(lambda record: record.is_accepted)
