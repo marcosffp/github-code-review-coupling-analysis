@@ -4,6 +4,7 @@ from collections import defaultdict
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 
+from revarq.application.checked_selection import select_checked_starters
 from revarq.application.commits_to_extract import commits_to_extract
 from revarq.application.release_lookup import ReleaseLookup
 from revarq.application.roster import RepositoryRoster
@@ -57,9 +58,10 @@ class _Plan:
 class ExtractEdges:
     """Uma unidade por commit (``repo@sha``): extrai, filtra e grava as arestas.
 
-    Só os titulares (``starters``) são processados. Os reservas só entram na amostra
-    depois de promovidos, e extrair commits de repositórios que talvez nunca sejam
-    usados custaria checkouts e execuções do extrator sem retorno.
+    Só os titulares já checados pela etapa 3 (``checked_starters``) são processados. Os reservas
+    só entram na amostra depois de promovidos, e extrair commits de repositórios que talvez
+    nunca sejam usados custaria checkouts e execuções do extrator sem retorno. Titular
+    selecionado sem checagem é pulado e registrado.
     """
 
     STAGE = "extract-edges"
@@ -92,9 +94,8 @@ class ExtractEdges:
     def _plan(self, options: StageOptions) -> _Plan:
         plan = _Plan()
         by_repo = _group_by_repo(self._inputs.pull_requests.read_all())
-        for record in self._inputs.roster.starters():
-            if options.selects(record.repo_id):
-                self._add_repository(plan, record.repo_id, by_repo.get(record.repo_id, ()))
+        for record in select_checked_starters(self._inputs.roster, options, self._logger):
+            self._add_repository(plan, record.repo_id, by_repo.get(record.repo_id, ()))
         return plan
 
     def _add_repository(self, plan: _Plan, repo: RepoId, prs: Sequence[PullRequestRecord]) -> None:
