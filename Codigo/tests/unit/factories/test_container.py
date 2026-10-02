@@ -1,0 +1,212 @@
+from dataclasses import replace
+from pathlib import Path
+
+import httpx
+import pytest
+
+from revarq.adapters.storage.schemas.candidates import CANDIDATES_SCHEMA
+from revarq.adapters.storage.schemas.repos import REPOS_SCHEMA
+from revarq.application.stage_options import StageOptions
+from revarq.application.stages.aggregate_coupling import AggregateCoupling
+from revarq.application.stages.check_repository import CheckRepository
+from revarq.application.stages.collect_pull_requests import CollectPullRequests
+from revarq.application.stages.collect_releases import CollectReleases
+from revarq.application.stages.compute_delta import ComputeDelta
+from revarq.application.stages.compute_metrics import ComputeMetrics
+from revarq.application.stages.consolidate import Consolidate
+from revarq.application.stages.extract_edges import ExtractEdges
+from revarq.application.stages.select_repositories import SelectRepositories
+from revarq.application.stages.validate_data import ValidateData
+from revarq.config.selection_config import SelectionConfig
+from revarq.domain.errors import ConfigurationError, ContractViolation
+from revarq.domain.models.candidate_record import CandidateRecord
+from revarq.domain.models.language import Language
+from revarq.domain.models.member import Member
+from revarq.domain.models.progress_status import ProgressStatus
+from revarq.domain.models.repo_id import RepoId
+from revarq.domain.models.repository_record import RepositoryRecord
+from revarq.domain.models.repository_status import RepositoryStatus
+from revarq.factories.container import Container, ContainerOverrides
+from tests.fakes.app_config_builders import build_app_config
+from tests.fakes.fake_clock import FakeClock
+from tests.fakes.scenario import Scenario
+
+_MEMBER = Member.P5
+_GITHUB_STAGES = ["select_repositories", "collect_releases", "collect_pull_requests"]
+
+
+class _RecordingTransport(httpx.BaseTransport):
+    def __init__(self) -> None:
+        self.closed = False
+
+    def handle_request(self, request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={})
+
+    def close(self) -> None:
+        self.closed = True
+
+
+def _overrides() -> ContainerOverrides:
+    scenario = Scenario()
+    return ContainerOverrides(
+        clock=FakeClock(),
+        search=scenario.search,
+        info=scenario.info,
+        releases=scenario.releases,
+        pull_requests=scenario.pr_source,
+        checkout=scenario.checkout,
+        extractors=lambda _language: scenario.extractor,
+        detectors=lambda _language: scenario.detector,
+    )
+
+
+def _container(tmp_path: Path) -> Container:
+    return Container(build_app_config(tmp_path, _MEMBER), {}, _overrides())
+
+
+def test_every_stage_method_returns_its_stage(tmp_path: Path) -> None:
+    with _container(tmp_path) as container:
+        assert isinstance(container.select_repositories(), SelectRepositories)
+        assert isinstance(container.collect_releases(), CollectReleases)
+        assert isinstance(container.check_repository(), CheckRepository)
+        assert isinstance(container.collect_pull_requests(), CollectPullRequests)
+        assert isinstance(container.extract_edges(), ExtractEdges)
+        assert isinstance(container.aggregate_coupling(), AggregateCoupling)
+        assert isinstance(container.compute_delta(), ComputeDelta)
+        assert isinstance(container.validate_data(), ValidateData)
+        assert isinstance(container.consolidate(), Consolidate)
+        assert isinstance(container.compute_metrics(), ComputeMetrics)
+
+
+def test_stages_that_do_not_use_github_work_without_tokens_or_overrides(tmp_path: Path) -> None:
+    config = build_app_config(tmp_path, _MEMBER)
+
+    with Container(config, {}) as container:
+        assert isinstance(container.check_repository(), CheckRepository)
+        assert isinstance(container.extract_edges(), ExtractEdges)
+        assert isinstance(container.aggregate_coupling(), AggregateCoupling)
+        assert isinstance(container.compute_delta(), ComputeDelta)
+        assert isinstance(container.validate_data(), ValidateData)
+        assert isinstance(container.consolidate(), Consolidate)
+        assert isinstance(container.compute_metrics(), ComputeMetrics)
+
+
+@pytest.mark.parametrize("stage", _GITHUB_STAGES)
+def test_stages_that_use_github_ask_for_the_tokens(tmp_path: Path, stage: str) -> None:
+    config = build_app_config(tmp_path, _MEMBER)
+
+    with (
+        Container(config, {}) as container,
+        pytest.raises(ConfigurationError, match="GITHUB_TOKENS"),
+    ):
+        getattr(container, stage)()
+
+
+def test_github_stages_share_one_client_that_is_closed_on_exit(tmp_path: Path) -> None:
+    transport = _RecordingTransport()
+    config = build_app_config(tmp_path, _MEMBER)
+    overrides = ContainerOverrides(clock=FakeClock(), transport=transport)
+
+    with Container(config, {"GITHUB_TOKENS": "token-1"}, overrides) as container:
+        assert isinstance(container.collect_releases(), CollectReleases)
+        assert isinstance(container.select_repositories(), SelectRepositories)
+        assert not transport.closed
+
+    assert transport.closed
+
+
+def test_close_is_safe_when_no_client_was_opened(tmp_path: Path) -> None:
+    container = _container(tmp_path)
+
+    container.close()
+    container.close()
+
+
+def test_unknown_storage_adapter_is_a_configuration_error(tmp_path: Path) -> None:
+    config = build_app_config(tmp_path, _MEMBER)
+    config = replace(config, storage=replace(config.storage, adapter="nope"))
+
+    with Container(config, {}) as container, pytest.raises(ConfigurationError, match="nope"):
+        container.consolidate()
+
+
+def test_failure_reasons_come_from_the_progress_of_the_stage(tmp_path: Path) -> None:
+    with _container(tmp_path) as container:
+        container.progress.mark("stage-a", "unit-1", ProgressStatus.FAILURE, "boom")
+        container.progress.mark("stage-a", "unit-2", ProgressStatus.OK)
+        container.progress.mark("stage-b", "unit-3", ProgressStatus.FAILURE, "other")
+        container.progress.mark("stage-a", "unit-4", ProgressStatus.FAILURE)
+
+        reasons = container.failure_reasons("stage-a")
+
+    assert reasons == {"unit-1": "boom", "unit-4": "no reason recorded"}
+
+
+def test_logger_writes_to_the_member_log_file(tmp_path: Path) -> None:
+    with _container(tmp_path) as container:
+        container.logger.info("hello")
+        path = container.paths.log_file(_MEMBER)
+
+    assert "INFO" in path.read_text(encoding="utf-8")
+    assert "hello" in path.read_text(encoding="utf-8")
+
+
+_MEMBERS_OF = {
+    Language.JAVA: (Member.P1, Member.P2),
+    Language.TYPESCRIPT: (Member.P3, Member.P4),
+    Language.PYTHON: (Member.P5, Member.P6),
+}
+
+
+def _candidate(language: Language, number: int) -> CandidateRecord:
+    repo = RepoId("acme", f"{language.value}-{number}")
+    return CandidateRecord(repo, language, True, None, 6, 2000, 0.9, 0.1)
+
+
+def test_the_draw_writes_the_six_member_files_with_their_positions(tmp_path: Path) -> None:
+    config = build_app_config(tmp_path, _MEMBER)
+    selection = SelectionConfig(starters_per_language=2, reserves_per_language=2)
+    config = replace(config, selection=selection)
+    candidates = [_candidate(lang, number) for lang in Language for number in range(4)]
+
+    with Container(config, {}, _overrides()) as container:
+        container.storage.writer(CANDIDATES_SCHEMA, _MEMBER.value).overwrite(candidates)
+        current = frozenset(candidate.repo_id for candidate in candidates)
+        summary = container.draw_repositories().run(StageOptions(), current)
+
+        assert summary.completed == ("sorteio",)
+        for language, (first, second) in _MEMBERS_OF.items():
+            for member, positions in ((first, {1, 3}), (second, {2, 4})):
+                records = container.storage.reader(REPOS_SCHEMA, member.value).read_all()
+                assert {record.draw_position for record in records} == positions
+                assert {record.member for record in records} == {member}
+                assert {record.language for record in records} == {language}
+                starters = {
+                    r.draw_position for r in records if r.status is RepositoryStatus.STARTER
+                }
+                assert starters == positions & {1, 2}
+
+
+def _write_roster(container: Container, languages: list[Language]) -> None:
+    records = [
+        RepositoryRecord(
+            RepoId("acme", f"repo-{number}"), _MEMBER, language, RepositoryStatus.STARTER
+        )
+        for number, language in enumerate(languages)
+    ]
+    container.storage.writer(REPOS_SCHEMA, _MEMBER.value).overwrite(records)
+
+
+def test_a_roster_with_two_languages_fails_when_the_pull_request_stage_is_built(
+    tmp_path: Path,
+) -> None:
+    with _container(tmp_path) as container:
+        _write_roster(container, [Language.PYTHON, Language.JAVA])
+
+        with pytest.raises(ContractViolation, match="single language, found: java, python"):
+            container.collect_pull_requests()
+
+
+def test_an_empty_roster_still_builds_the_pull_request_stage(tmp_path: Path) -> None:
+    with _container(tmp_path) as container:
+        assert isinstance(container.collect_pull_requests(), CollectPullRequests)
