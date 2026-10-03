@@ -1,6 +1,6 @@
 # Extratores de dependências
 
-As etapas 3 e 5 usam um extrator por linguagem para obter as dependências entre arquivos (decisão D8): Depends para Java, dependency-cruiser para TypeScript e grimp para Python. Nenhum compila o projeto. Esta página explica como instalar cada um e como o pipeline define o módulo (D2) em cada linguagem. Voltar para o [README](../README.md). Para ter tudo pronto em um contêiner, veja a página do Docker.
+As etapas 3 e 5 usam um extrator por linguagem para obter as dependências entre arquivos (decisão D8): Depends para Java, dependency-cruiser para TypeScript e grimp para Python. Nenhum compila o projeto. Esta página explica como instalar cada um e como o pipeline define o módulo (D2) em cada linguagem. Voltar para o [README](../README.md). Para ter tudo pronto em um contêiner, veja a página do [Docker](docker.md).
 
 > Nada disso foi executado contra repositórios reais ainda. Os extratores foram testados com saídas salvas e comandos simulados.
 

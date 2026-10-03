@@ -213,3 +213,4 @@ Codigo/
 - [Resiliência](docs/resiliencia.md): cadeia HTTP, checkpoint, `--force`, `--only` e o que fazer quando algo cai.
 - [Análise](docs/analise.md): como rodar e interpretar as tabelas e os gráficos.
 - [Extratores](docs/extratores.md): instalação e uso do Depends, do dependency-cruiser e do grimp.
+- [Docker](docs/docker.md): contêiner opcional com todas as ferramentas.
