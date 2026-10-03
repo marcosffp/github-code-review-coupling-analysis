@@ -16,7 +16,7 @@ As etapas 8 a 11 (validar, consolidar, métricas e análise) não têm unidades 
 
 **Resumo e códigos de saída.** Ao terminar, o comando imprime `<etapa>: N completed, N skipped, N failed` e uma linha `  failed <unidade>: <motivo>` para cada unidade que falhou. Código 0: sem falhas. Código 1: alguma unidade falhou ou a etapa abortou (a mensagem sai em stderr como `<etapa> aborted: ...`). Código 2: erro de configuração (`configuration error: ...`) ou argumento inválido.
 
-**Unidades e checkpoint.** Cada etapa divide o trabalho em unidades e registra o resultado de cada uma em `logs/progresso_Pn.csv` (colunas `etapa`, `unidade`, `status`, `atualizado_em`, `motivo`). Uma nova execução pula as unidades `ok` e tenta de novo as que falharam. As gravações substituem as linhas da unidade pela chave, então rodar de novo não duplica nada. A página de resiliência explica o mecanismo. As unidades de cada etapa:
+**Unidades e checkpoint.** Cada etapa divide o trabalho em unidades e registra o resultado de cada uma em `logs/progresso_Pn.csv` (colunas `etapa`, `unidade`, `status`, `atualizado_em`, `motivo`). Uma nova execução pula as unidades `ok` e tenta de novo as que falharam. As gravações substituem as linhas da unidade pela chave, então rodar de novo não duplica nada. A página de [resiliência](resiliencia.md) explica o mecanismo. As unidades de cada etapa:
 
 | Etapa | Nome no checkpoint | Unidade |
 |---|---|---|
@@ -108,7 +108,7 @@ Reavaliar tudo e sortear de novo (apaga o trabalho da etapa 3, veja o aviso acim
 uv run revarq-select-repos --config revarq.toml --force
 ```
 
-> **Consumo:** até 3.000 candidatos (1.000 por linguagem). Quem passa por C1 a C5 ainda exige as tags e todos os PRs integrados nas janelas, com reviews, comentários, commits e arquivos, em várias páginas. É a etapa mais cara em rate limit. Veja a resiliência.
+> **Consumo:** até 3.000 candidatos (1.000 por linguagem). Quem passa por C1 a C5 ainda exige as tags e todos os PRs integrados nas janelas, com reviews, comentários, commits e arquivos, em várias páginas. É a etapa mais cara em rate limit. Veja a [resiliência](resiliencia.md).
 
 ## Etapa 2: coletar as releases
 
