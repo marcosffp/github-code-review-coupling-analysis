@@ -73,14 +73,14 @@ O teste `tests/unit/test_architecture.py` lê os `import` de cada arquivo e falh
 | `ChartRenderer` (`chart_renderer.py`) | Desenha gráficos descritos por dados | `MatplotlibChartRenderer` |
 | `StatisticalTests` (`statistical_tests.py`) | Descritivas, Spearman, tendência, OLS | `AnalysisStatistics` (scipy e statsmodels) |
 
-Os adapters HTTP do GitHub são decorators empilhados sobre a mesma interface; veja a página de resiliência. As etapas estão descritas na página de [etapas](etapas.md).
+Os adapters HTTP do GitHub são decorators empilhados sobre a mesma interface; veja a página de [resiliência](resiliencia.md). As etapas estão descritas na página de [etapas](etapas.md).
 
 ## Strategy + factory
 
 Cada ponto de variação tem uma factory que escolhe o adapter por configuração ou por linguagem.
 
 - **Storage.** `StorageFactory.create(adapter, data_dir)` escolhe o backend pela chave `storage.adapter`. Hoje só existe `csv` (`CsvStorageBackend`). Um nome desconhecido dá `ConfigurationError` listando os disponíveis.
-- **GitHub.** `GitHubSourceFactory` devolve cada porta conforme `[github.strategies]`. O que existe hoje: `repository_search = "rest"`, `repository_info = "graphql"`, `releases = "graphql"` e `pull_requests = "graphql"`. Pedir qualquer outra combinação (por exemplo `releases = "rest"`) dá `ConfigurationError` dizendo que a estratégia ainda não foi implementada e quais existem. O comentário do `revarq.example.toml` (`"graphql" ou "rest"`) descreve os valores aceitos pelo arquivo, não o que está implementado.
+- **GitHub.** `GitHubSourceFactory` devolve cada porta conforme `[github.strategies]`. O que existe hoje: `repository_search = "rest"`, `repository_info = "graphql"`, `releases = "graphql"` e `pull_requests = "graphql"`. Pedir qualquer outra combinação (por exemplo `releases = "rest"`) dá `ConfigurationError` dizendo que a estratégia ainda não foi implementada e quais existem.
 - **Extratores.** `ExtractorFactory.for_language`: Java usa o Depends, TypeScript usa o dependency-cruiser e Python usa o grimp (decisão D8).
 - **Módulos.** `ModuleLayoutFactory.for_language`: Maven/Gradle, workspace TypeScript e pacotes Python (decisão D2).
 
