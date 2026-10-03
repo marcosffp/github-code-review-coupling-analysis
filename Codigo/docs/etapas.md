@@ -238,3 +238,111 @@ uv run revarq-collect-prs --config revarq.toml --only apache__kafka --force
 ```
 
 > **Consumo:** todos os PRs integrados em 5 janelas, com reviews, comentários, commits e arquivos, para cada titular. É uma etapa cara em rate limit, mas as respostas ficam em `brutos/` e uma nova execução as reaproveita.
+
+## Etapa 5: extrair as arestas de dependência
+
+**O que faz.** Para cada commit que interessa, faz o checkout, roda o extrator da linguagem (Depends, dependency-cruiser ou grimp) e grava as dependências entre arquivos de produção do repositório.
+
+```bash
+uv run revarq-extract-edges --config revarq.toml
+```
+
+**Lê.** `repos_Pn.csv` (só titulares checados), `releases_Pn.csv`, `pr_dados_Pn.csv` e os clones. Não usa token.
+
+**Escreve.** `dados/arestas_Pn.csv`. Colunas: `repo_id`, `commit_sha`, `arquivo_origem`, `arquivo_destino`, `extrator`. Os caminhos são relativos à raiz do repositório e `arquivo_origem` é o arquivo que importa. O `extrator` guarda a ferramenta e a versão, por exemplo `depends 0.9.7`, `dependency-cruiser 18.5.0 (typescript 5.9.3)` ou `grimp <versão>`.
+
+**Unidade: um commit.** A unidade é `owner__name@<sha>`. Os commits de cada repositório são os 6 das releases (`R0` a `R5`) e, para cada PR com `amostra_delta = 1`, o `parent_sha` e o `merge_commit_sha`, sem repetição. Cada unidade substitui as linhas daquele par repositório e commit.
+
+**Filtro.** O extrator devolve as arestas brutas. O pipeline mantém só as arestas entre arquivos rastreados pelo git e classificados como de produção (as mesmas regras da etapa 4), remove arestas de um arquivo para ele mesmo e duplicatas. Bibliotecas externas e testes ficam de fora. Imports internos que o extrator reconhece mas não consegue ligar a um arquivo ficam de fora e são contados no log (`<unidade>: N unresolved imports`).
+
+**"Extraído sem arestas" × "não extraído".** Um commit sem nenhuma linha em `arestas_Pn.csv` pode ser as duas coisas. Quem separa os casos é o checkpoint: unidade `ok` na etapa `extract-edges` significa que o commit foi extraído e, se não há linhas, o resultado tem zero arestas. Sem a unidade `ok`, o commit não foi extraído. As etapas 6 e 7 dependem dessa distinção. Por isso não edite `arestas_Pn.csv` nem `logs/progresso_Pn.csv` à mão.
+
+**Falhas.** Erro da ferramenta (saída inválida, tempo limite, código de saída diferente de zero) ou do checkout falha só aquela unidade, com o motivo no checkpoint. Executável ausente (por exemplo, `java` ou `npx`) é erro de configuração e encerra o comando com código 2. Se não for possível listar os commits de um repositório (releases inconsistentes), aparece uma unidade `owner__name@unlisted` com falha e a orientação `fix releases_Pn.csv`.
+
+**Exemplos.**
+
+```bash
+uv run revarq-extract-edges --config revarq.toml --only apache__kafka
+```
+
+```bash
+uv run revarq-extract-edges --config revarq.toml --only apache__kafka --force
+```
+
+> A instalação do Depends, do dependency-cruiser e do grimp, e as limitações de cada um, estão na página de extratores. O clone é parcial (`--filter=blob:none`): o checkout de um commit novo busca os arquivos sob demanda e por isso usa a rede.
+
+## Etapa 6: agregar o acoplamento por módulo
+
+**O que faz.** Para cada release, calcula Ca, Ce e a instabilidade I de cada módulo, a partir das arestas da etapa 5.
+
+```bash
+uv run revarq-aggregate-coupling --config revarq.toml
+```
+
+**Lê.** `repos_Pn.csv` (titulares checados), `releases_Pn.csv`, `arestas_Pn.csv`, o checkpoint da etapa 5 e os clones (para o layout de módulos do commit da release).
+
+**Escreve.** `dados/acoplamento_Pn.csv`. Colunas: `repo_id`, `release_idx`, `commit_sha`, `modulo`, `ca`, `ce`, `i`, `extrator`. Substitui as linhas da release.
+
+**Unidade: uma release** (`owner__name@R<n>`), 6 por repositório.
+
+**Cálculo.** Cada arquivo é mapeado para o seu módulo (layout D2 daquele commit, só com módulos de produção). Arestas dentro do mesmo módulo e arestas com ponta fora dos módulos são ignoradas.
+
+- `ca`: número de módulos **distintos** que dependem deste módulo.
+- `ce`: número de módulos **distintos** dos quais este módulo depende.
+- `i = ce / (ca + ce)`, vazio quando `ca + ce = 0` (o módulo fica fora das médias).
+
+Conta-se módulos vizinhos, não linhas de import. Todo módulo do layout aparece no arquivo, mesmo sem arestas.
+
+**Extraído sem arestas × não extraído.**
+
+- Commit extraído com zero arestas: todos os módulos saem com `ca = 0`, `ce = 0` e `i` vazio. Como não há linha de aresta para dizer qual extrator foi usado, a coluna `extrator` vem de qualquer outra linha do mesmo repositório (o menor nome). Se o repositório não tem nenhuma aresta em nenhum commit, a unidade falha (`no extractor name for ...`).
+- Commit que a etapa 5 não extraiu: a unidade falha com `edges not extracted for ...; run revarq-extract-edges` e será refeita na próxima execução, depois de rodar a etapa 5.
+
+**Exemplos.**
+
+```bash
+uv run revarq-aggregate-coupling --config revarq.toml --only apache__kafka
+```
+
+```bash
+uv run revarq-aggregate-coupling --config revarq.toml --force
+```
+
+## Etapa 7: calcular o ΔI de cada PR da amostra
+
+**O que faz.** Para cada PR com `amostra_delta = 1`, compara a instabilidade dos módulos tocados antes e depois do merge.
+
+```bash
+uv run revarq-compute-delta --config revarq.toml
+```
+
+**Lê.** `repos_Pn.csv` (titulares checados), `pr_dados_Pn.csv`, `arestas_Pn.csv`, o checkpoint da etapa 5 e os clones.
+
+**Escreve.** `dados/delta_pr_Pn.csv`. Colunas: `repo_id`, `pr_id`, `sha_pre`, `sha_pos`, `asi_pre`, `asi_pos`, `delta_i`, `delta_relativo`, `status_calculo` (`ok` ou `falha`). Substitui a linha do PR.
+
+**Unidade: um PR** (`owner__name#<pr_id>`). `sha_pre` é o `parent_sha` e `sha_pos` é o `merge_commit_sha`. Os dois commits precisam ter sido extraídos na etapa 5.
+
+**A regra do ΔI, lado a lado.** Em cada lado (antes e depois), o pipeline agrega o acoplamento do sistema inteiro naquele commit, com o layout de módulos daquele commit. Depois:
+
+- `asi_pre` é a média de `i` dos módulos tocados pelo PR que **existem no layout do commit pai** e têm `i` definido.
+- `asi_pos` é a média de `i` dos módulos tocados que **existem no layout do commit de merge** e têm `i` definido.
+- `delta_i = asi_pos − asi_pre` e `delta_relativo = |delta_i| / n_modulos_tocados`.
+
+Cada lado tem a sua média, então as duas podem ter populações diferentes. O caso típico é um módulo que o PR cria: ele só entra na média do lado em que existe, e o ΔI mistura a mudança de acoplamento com a mudança do conjunto de módulos. Módulos tocados que faltam no layout de um lado vão para o log (`touched modules missing from the layout`).
+
+**Quando o ΔI falha.**
+
+- Se um dos lados fica sem nenhum módulo tocado com `i` definido, o resultado é `status_calculo = falha` com os campos numéricos vazios. Isso é dado, não erro: o motivo (`no instability defined for the touched modules at <lado> commit`) vai para o log e a unidade conclui como `ok`. As etapas 10 e 11 ignoram o ΔI desses PRs.
+- Se um dos commits não foi extraído, a linha `falha` também é gravada, mas a unidade falha (`edges not extracted for ...; run revarq-extract-edges`) e é recalculada na próxima execução.
+- Commit extraído sem arestas é calculado normalmente. Como todos os `i` ficam vazios, o resultado costuma ser `falha`.
+- Um PR repetido em `pr_dados_Pn.csv` falha a unidade (`duplicate pull request in pr_dados`).
+
+**Exemplos.**
+
+```bash
+uv run revarq-compute-delta --config revarq.toml --only apache__kafka
+```
+
+```bash
+uv run revarq-compute-delta --config revarq.toml --force
+```
