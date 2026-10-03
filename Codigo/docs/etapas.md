@@ -1,0 +1,466 @@
+# Etapas
+
+Esta página descreve cada uma das 11 etapas: o que faz, o comando, o que lê e escreve e as decisões do plano piloto que aplica. Tudo aqui foi conferido no código. Voltar para o [README](../README.md).
+
+## Opções e comportamento comum
+
+Todo comando aceita as mesmas três opções:
+
+| Opção | Efeito |
+|---|---|
+| `--config CAMINHO` | Arquivo TOML de configuração. Padrão: `revarq.toml` no diretório atual. |
+| `--only OWNER__NAME` | Processa só este repositório (minúsculas, `owner__name`). Pode repetir. Um identificador inválido encerra o comando com código 2. |
+| `--force` | Refaz também as unidades já concluídas. |
+
+As etapas 8 a 11 (validar, consolidar, métricas e análise) não têm unidades por repositório: elas aceitam `--only` e `--force`, mas ignoram as duas. Se você passar alguma, o comando escreve `note: --only/--force have no effect on this stage` em stderr.
+
+**Resumo e códigos de saída.** Ao terminar, o comando imprime `<etapa>: N completed, N skipped, N failed` e uma linha `  failed <unidade>: <motivo>` para cada unidade que falhou. Código 0: sem falhas. Código 1: alguma unidade falhou ou a etapa abortou (a mensagem sai em stderr como `<etapa> aborted: ...`). Código 2: erro de configuração (`configuration error: ...`) ou argumento inválido.
+
+**Unidades e checkpoint.** Cada etapa divide o trabalho em unidades e registra o resultado de cada uma em `logs/progresso_Pn.csv` (colunas `etapa`, `unidade`, `status`, `atualizado_em`, `motivo`). Uma nova execução pula as unidades `ok` e tenta de novo as que falharam. As gravações substituem as linhas da unidade pela chave, então rodar de novo não duplica nada. A página de [resiliência](resiliencia.md) explica o mecanismo. As unidades de cada etapa:
+
+| Etapa | Nome no checkpoint | Unidade |
+|---|---|---|
+| 1 (avaliação) | `select-repositories` | `<linguagem>:<owner__name>`, por exemplo `java:apache__kafka` |
+| 1 (sorteio) | `draw-repositories` | `sorteio` |
+| 2 | `collect-releases` | `owner__name` |
+| 3 | `check-repository` | `owner__name` |
+| 4 | `collect-pull-requests` | `owner__name` |
+| 5 | `extract-edges` | `owner__name@<sha do commit>` |
+| 6 | `aggregate-coupling` | `owner__name@R<n>` |
+| 7 | `compute-delta` | `owner__name#<número do PR>` |
+
+**Arquivos por integrante.** Os arquivos do contrato se chamam `<tipo>_<Pn>.csv` e ficam em `dados/`. O sufixo `Pn` (`P1` a `P6`) é o `run.member` da configuração. Os consolidados terminam em `_consolidado` e a lista final de titulares é `repos_final.csv`. Todos os CSVs do contrato têm cabeçalho na primeira linha, colunas na ordem listada abaixo, datas em UTC (`2025-03-14T18:22:05Z`), razões com 4 casas, horas com 2 casas, listas separadas por `;`, indicadores `0` ou `1` e célula vazia para valor ausente. As linhas são gravadas ordenadas pela chave.
+
+**Rede.** As etapas 1, 2 e 4 consultam a API do GitHub com os tokens. As etapas 3 a 7 também usam `git` (clone parcial e checkout em `work/`) e, nas etapas 3 e 5, os extratores. As etapas 8 a 11 só leem e gravam arquivos locais.
+
+> **Aviso:** as etapas 1, 2 e 4 consomem o rate limit dos tokens, e as etapas 3 a 7 clonam repositórios. O pipeline ainda não foi executado contra o GitHub real. Antes de uma execução completa, teste com `--only` em um ou dois repositórios.
+
+## Etapa 1: selecionar e sortear os repositórios
+
+**O que faz.** Para cada linguagem (Java, TypeScript e Python), busca os repositórios mais estrelados, avalia os critérios C1 a C10 em cada candidato e sorteia 24 entre os aprovados: 20 titulares e 4 reservas. Depois divide os sorteados entre os dois integrantes da linguagem.
+
+```bash
+uv run revarq-select-repos --config revarq.toml
+```
+
+**Lê.** A API do GitHub (precisa de token): busca, metadados, tags e PRs integrados.
+
+**Escreve.**
+
+- `dados/selecao_candidatos_Pn.csv`, arquivo interno com um resultado por candidato. Colunas: `repo_id`, `linguagem`, `aceito` (`0` ou `1`), `criterio_reprovado`, `n_releases_estaveis`, `n_prs_merged_total`, `pct_prs_com_revisao`, `pct_prs_bot`. As métricas só vêm preenchidas quando a avaliação chegou a calculá-las.
+- Os seis arquivos `dados/repos_P1.csv` a `dados/repos_P6.csv`, com os aprovados sorteados. Colunas: `repo_id`, `integrante`, `linguagem`, `n_releases_estaveis`, `n_prs_merged_total`, `pct_prs_com_revisao`, `pct_prs_bot`, `n_modulos`, `status`, `criterio_reprovado`, `posicao_sorteio`. Aqui `status` é `titular` ou `reserva`; `n_modulos` fica vazio até a etapa 3.
+- Em `logs/execucao_Pn.log`, uma linha por linguagem com a ordem do sorteio (`draw java: 1 owner__repo, 2 ...`).
+
+Como o sorteio grava os arquivos dos seis integrantes, a etapa roda uma vez para o grupo. O `Pn` do arquivo de candidatos, do log e do checkpoint é o `run.member` de quem rodou.
+
+### A busca
+
+A busca usa a API REST de busca com a consulta `language:<Linguagem> stars:>=<min_stars> fork:false archived:false`, ordenada por estrelas (decrescente), em páginas de 100. Traz até `selection.search_limit` repositórios por linguagem (padrão e máximo: 1.000). `min_stars` vem de `criteria.min_stars` (padrão 1.000).
+
+### Os critérios C1 a C10
+
+Cada candidato é avaliado **em ordem, parando no primeiro critério que falha**. Esse critério vai para `criterio_reprovado`, e os dados dos critérios seguintes nem são pedidos à API. Os limiares abaixo são os padrões de `[criteria]`:
+
+| # | Regra | Limiar (chave) |
+|---|---|---|
+| C1 | A linguagem principal no GitHub é a da busca | |
+| C2 | Não é fork, arquivado nem espelho; tem na raiz da branch padrão um arquivo de build da linguagem (arquivo mesmo, não pasta); nome e tópicos não têm palavras como `awesome`, `tutorial`, `course`, `curated`, `list`, `interview`, `cheatsheet`, `examples`, `cheat sheet`; a descrição não tem frases como `awesome list`, `curated list`, `list of`, `tutorial`, `course`, `cheat sheet`, `interview questions`, `examples for`, `learning resources` | arquivos de build em `[github.manifest_files]` |
+| C3 | Estrelas e total de PRs integrados | `min_stars` = 1000 e `min_merged_prs_total` = 500 |
+| C4 | Último commit recente e PRs integrados nos últimos 24 meses (730 dias) | `active_months` = 6, contados como 30 dias cada, e `min_merged_prs_24m` = 100 |
+| C5 | Releases estáveis (tags distintas por commit) | `min_stable_releases` = 6 |
+| C6 | Revisores humanos distintos, sem o autor, nos PRs integrados nas 5 janelas | `min_distinct_reviewers` = 5 |
+| C7 | Fração de PRs das janelas com review, comentário de revisão ou comentário de conversa de um humano que não é o autor | `min_reviewed_ratio` = 0,5 (mínimo, inclusive) |
+| C8 | Fração de PRs de bots | `max_bot_ratio` = 0,5 (estrito: com 0,5 reprova) |
+| C9 | PRs elegíveis (ver a etapa 4) no total e na janela com menos PRs; janela sem nenhum conta como 0 e reprova | `min_eligible_prs` = 20 e `min_prs_per_window` = 2 |
+| C10 | Fração de PRs com `merged_at` | `min_merged_at_ratio` = 0,8 |
+
+C6 a C10 usam a mesma população: os PRs integrados nas janelas das 6 releases estáveis mais recentes (como na etapa 2). Como a busca só devolve PRs integrados, a razão do C10 é 1,0 por construção. Bots são contas com tipo `Bot`, logins terminados em `[bot]` e os logins de `bots.extra_logins`. As regras C11 e C12 dependem do código-fonte e rodam na etapa 3.
+
+Dois resultados terminais não são critérios e gravam `aceito = 0` com um código especial em `criterio_reprovado`, concluindo a unidade sem bloquear o sorteio:
+
+- `INDISPONIVEL`: o repositório não existe mais ou não é visível.
+- `ERRO_DADOS`: os dados do repositório quebram o contrato (por exemplo, duas releases escolhidas com a mesma data de commit, o que impede montar as janelas). O motivo vai para `logs/execucao_Pn.log`.
+
+Falhas temporárias (rede, rate limit esgotado) e outros erros permanentes fazem a unidade falhar (`falha` no checkpoint) e ela é tentada de novo na próxima execução.
+
+### O sorteio
+
+1. Os aprovados de cada linguagem são ordenados por `repo_id`.
+2. O sorteador é derivado da semente (`run.seed`, padrão 42) com o rótulo `repos:<linguagem>` e sorteia 24 aprovados sem reposição. O resultado só depende da semente e do conjunto de aprovados, não da ordem em que os candidatos foram avaliados.
+3. A posição no sorteio (1 a 24) vai para `posicao_sorteio`. As primeiras 20 posições (`selection.starters_per_language`) são titulares e as 4 últimas (`selection.reserves_per_language`) são reservas.
+4. A divisão entre os integrantes segue a posição: ímpares para o primeiro da dupla e pares para o segundo (Java: P1 e P2; TypeScript: P3 e P4; Python: P5 e P6). Cada integrante fica com 10 titulares e 2 reservas.
+
+O sorteio é uma unidade de checkpoint própria (`draw-repositories`, unidade `sorteio`). Ele só roda quando **todos** os candidatos da busca atual, de todas as linguagens, estão `ok`. Se algum falhou, o log registra `draw postponed: N candidates failed` e o sorteio fica para a próxima execução. Com `--only` o sorteio nunca roda (`draw skipped (--only)`), porque sortear sem parte dos candidatos mudaria o resultado. Se uma linguagem tiver menos de 24 aprovados, a etapa aborta com a contagem (`<linguagem>: N approved candidates, 24 needed for the draw`) e código 1.
+
+> **Cuidado com `--force` na etapa 1.** Ele refaz todas as avaliações e o sorteio, e o sorteio **sobrescreve inteiros** os seis `repos_Pn.csv`. Isso apaga o que a etapa 3 gravou (`n_modulos`, rejeições e promoções de reserva). Como a busca reflete o GitHub no momento, o conjunto de aprovados também pode mudar entre execuções (estrelas mudam), o que muda o sorteio. Para congelar o resultado, guarde `selecao_candidatos_Pn.csv` e os `repos_Pn.csv` e não rode `--force`. As respostas da API também ficam em `brutos/` e são reaproveitadas.
+
+**Exemplos.**
+
+Avaliar só um candidato (sem sortear):
+
+```bash
+uv run revarq-select-repos --config revarq.toml --only apache__kafka
+```
+
+Reavaliar tudo e sortear de novo (apaga o trabalho da etapa 3, veja o aviso acima):
+
+```bash
+uv run revarq-select-repos --config revarq.toml --force
+```
+
+> **Consumo:** até 3.000 candidatos (1.000 por linguagem). Quem passa por C1 a C5 ainda exige as tags e todos os PRs integrados nas janelas, com reviews, comentários, commits e arquivos, em várias páginas. É a etapa mais cara em rate limit. Veja a [resiliência](resiliencia.md).
+
+## Etapa 2: coletar as releases
+
+**O que faz.** Para cada repositório aceito (titular ou reserva), escolhe as 6 releases estáveis mais recentes e as numera de `R0` (a mais antiga) a `R5` (a mais nova). Elas definem as janelas de PRs.
+
+```bash
+uv run revarq-collect-releases --config revarq.toml
+```
+
+**Lê.** `repos_Pn.csv` (o do `run.member`) e a API do GitHub (tags com a data do commit).
+
+**Escreve.** `dados/releases_Pn.csv`. Colunas: `repo_id`, `release_idx` (`R0` a `R5`), `tag`, `commit_sha` (o commit da tag), `release_date` (a data desse commit, em UTC). As linhas do repositório são substituídas a cada execução.
+
+**Regras.**
+
+- Uma tag é estável se tem pelo menos um dígito e nenhum pedaço do nome é marcador de pré-lançamento. Os marcadores são `rc`, `cr`, `alpha`, `beta`, `snapshot`, `pre`, `preview`, `dev`, `nightly`, `canary`, `ea`, `eap`, `milestone`, `candidate`, além de `M<n>` (milestone) e formas como `1a2` e `2b1`. A comparação ignora maiúsculas e separa o nome em tokens por qualquer caractere não alfanumérico.
+- Se várias tags apontam para o mesmo commit, vale a de maior nome em ordem natural (`v1.10` vem depois de `v1.9`).
+- A ordem é a da data do commit da tag (UTC), com o nome em ordem natural como desempate. As 6 mais recentes viram `R0` a `R5` (`selection.releases_per_repo`).
+- Com menos de 6 releases estáveis a unidade falha: `found N stable releases, need 6`.
+
+**Janelas.** A janela `Ww` é `(R(w−1), R(w)]`: o PR com `merged_at` depois da data de `R(w−1)` e até a data de `R(w)` (inclusive). Com 6 releases há 5 janelas, `W1` a `W5` (`criteria.window_count` precisa ser `releases_per_repo − 1`; a configuração recusa valores incoerentes). PRs fora de `(R0, R5]` não entram.
+
+**Exemplos.**
+
+```bash
+uv run revarq-collect-releases --config revarq.toml --only apache__kafka --only google__guava
+```
+
+```bash
+uv run revarq-collect-releases --config revarq.toml --force
+```
+
+## Etapa 3: checar os repositórios (C11 e C12) e promover reservas
+
+**O que faz.** Para cada titular do integrante, tira um snapshot do código na release mais recente (`R5`) e aplica os dois últimos critérios. Quem reprova é substituído pela próxima reserva do mesmo integrante.
+
+```bash
+uv run revarq-check-repo --config revarq.toml
+```
+
+**Lê.** `repos_Pn.csv`, `releases_Pn.csv` e os clones git (a etapa clona em `work/owner__name`; não usa token). Se faltarem as releases de um repositório, a unidade falha com `run revarq-collect-releases first`.
+
+**Escreve.** `dados/repos_Pn.csv`, regravado por inteiro a cada repositório checado.
+
+**Regras.**
+
+- **C11:** o repositório precisa ter pelo menos `criteria.min_modules` (5) módulos de produção em `R5`. A definição de módulo (D2) é por linguagem e está na página de [extratores](extratores.md). Módulo sem nenhum arquivo de produção não conta. Reprovou: `status = rejeitado` e `criterio_reprovado = C11`.
+- **C12:** o extrator da linguagem precisa processar o snapshot de `R5` sem erro. Só roda se o C11 passou. Reprovou: `status = falha_extrator` e `criterio_reprovado = C12`. Se o checkout ou a detecção de módulos falha, o repositório reprova no C12 com `n_modulos = 0` e o motivo vai para o log.
+- Quem passa recebe `n_modulos` e fica com `criterio_reprovado` vazio.
+- **Promoção de reserva.** Quando um titular reprova, a reserva do mesmo integrante com a **menor `posicao_sorteio`** vira `titular` e é checada na mesma execução. A ordem é a do sorteio, não a do arquivo. O laço continua até não haver titular sem checagem. Sem reserva sobrando, o log registra `... (no reserve left): Pn cannot replace <repo>` e nada é promovido.
+
+**Retomada.** A chave de retomada é o próprio `repos_Pn.csv`: um titular com `n_modulos` vazio ainda não foi checado. O checkpoint só registra o resultado, e a política de pular unidades `ok` não é usada. `--only` escolhe os titulares de partida, e uma reserva promovida por eles é checada mesmo fora de `--only`. `--force` refaz, na primeira rodada, os titulares atuais que já tinham sido checados.
+
+**Exemplos.**
+
+```bash
+uv run revarq-check-repo --config revarq.toml --only apache__kafka
+```
+
+```bash
+uv run revarq-check-repo --config revarq.toml --force
+```
+
+> As etapas 4 a 7 só processam titulares já checados (com `n_modulos` preenchido). Um titular selecionado e ainda não checado é pulado, com uma linha no log: `skipped, not checked yet (run revarq-check-repo)`.
+
+## Etapa 4: coletar e amostrar os PRs
+
+**O que faz.** Para cada titular checado, busca os PRs integrados nas 5 janelas, aplica as regras de elegibilidade, sorteia 20 PRs (cerca de 4 por janela), calcula as métricas diretas de cada um e sorteia 3 para a amostra de ΔI.
+
+```bash
+uv run revarq-collect-prs --config revarq.toml
+```
+
+**Lê.** `repos_Pn.csv`, `releases_Pn.csv`, a API do GitHub (precisa de token) e os clones (para o layout de módulos).
+
+**Escreve.** `dados/pr_dados_Pn.csv`, substituindo as linhas do repositório. Colunas: `repo_id`, `pr_id`, `integrante`, `janela`, `created_at`, `merged_at`, `merge_commit_sha`, `parent_sha`, `n_revisores`, `n_comentarios`, `n_iteracoes`, `tempo_merge_h`, `arquivos_alterados`, `arquivos_discutidos`, `linhas_alteradas`, `tipo_pr`, `modulos_tocados`, `n_modulos_tocados`, `total_modulos`, `amostra_delta`.
+
+**Coleta.** Busca (GraphQL) os PRs integrados na branch padrão com `merged_at` em `(R0, R5]`. A busca é dividida em intervalos de tempo para ficar abaixo do teto de 1.000 resultados por consulta. Todos os PRs do intervalo vêm completos (reviews, comentários, commits e arquivos), não só os sorteados.
+
+**Elegibilidade.** As regras valem nesta ordem, e a primeira que reprova tira o PR:
+
+1. Integrado na branch padrão, com o commit de merge e o commit pai conhecidos.
+2. O autor não é bot.
+3. Pelo menos um revisor humano diferente do autor.
+4. Pelo menos um arquivo de produção alterado.
+
+Arquivo de produção, por linguagem:
+
+| Linguagem | É produção |
+|---|---|
+| Java | `.java`, exceto nomes terminados em `Test.java`, `Tests.java`, `TestCase.java` ou `IT.java` (quando a letra antes de `IT` não é maiúscula), pastas de raiz `test`, `tests` e `buildSrc`, e `src/<conjunto>/` com `test`, `it`, `integrationTest`, `testFixtures`, `androidTest` ou `jmh` |
+| TypeScript | `.ts`, `.tsx`, `.mts` e `.cts`, exceto declarações (`.d.ts`), `*.config.ts`, arquivos com `.test.` ou `.spec.` no nome e pastas `__tests__`, `__mocks__`, `test`, `tests`, `e2e` e `fixtures` |
+| Python | `.py`, exceto pastas `tests`, `test`, `testing`, `docs`, `examples` e `benchmarks`, e arquivos `conftest.py`, `setup.py`, `noxfile.py`, `tests.py`, `test.py`, `test_*.py`, `*_test.py` e `*_tests.py` |
+
+**Sorteio dos 20.** O sorteador é derivado da semente com o rótulo `prs:<repo_id>`. A cota é `20 ÷ 5 janelas = 4` por janela, sorteada entre os elegíveis de cada janela. Uma janela com menos de 4 elegíveis entrega o que tem, e as vagas que sobram são sorteadas entre os elegíveis restantes de todas as janelas. O resultado sai ordenado pelo número do PR. Se houver menos de 20 elegíveis, o log registra `only N eligible pull requests (expected 20)` e a etapa grava os que há. A validação (etapa 8) vai exigir 20 por repositório, salvo justificativa.
+
+**Amostra de ΔI.** Entre os PRs sorteados com `n_modulos_tocados` maior ou igual a 1, sorteia 3 (`selection.delta_sample_size`, sorteador derivado com o rótulo `delta:<repo_id>`). Eles recebem `amostra_delta = 1`; os outros, `0`.
+
+**Colunas calculadas.**
+
+| Coluna | Como é calculada |
+|---|---|
+| `janela` | `W1` a `W5`, pela data de `merged_at` e as datas das releases |
+| `parent_sha` | Primeiro pai do commit de merge |
+| `n_revisores` | Humanos distintos com review ou comentário de revisão, sem o autor, bots e contas removidas |
+| `n_comentarios` | Comentários de revisão inline, mais reviews com texto, mais comentários da conversa, sem os de bots (D3). Comentários do próprio autor contam |
+| `n_iteracoes` | Commits do PR com data posterior ao primeiro review de um humano que não é o autor (D4). Sem review, 0 |
+| `tempo_merge_h` | Horas entre `created_at` e `merged_at` |
+| `arquivos_alterados` | Total de arquivos do PR |
+| `arquivos_discutidos` | Arquivos distintos do PR com pelo menos um comentário inline de humano que não é o autor |
+| `linhas_alteradas` | Linhas adicionadas mais removidas |
+| `tipo_pr` | `feat`, `fix`, `refactor`, `chore` ou `other` (D5): primeiro pelo prefixo do título, depois pelas labels; sem correspondência, `other`. A tabela é a de `tipo_pr.example.toml`, ou a do arquivo apontado por `run.pr_type_table` |
+| `modulos_tocados` | Módulos com pelo menos um arquivo de produção alterado, no layout da release que fecha a janela do PR |
+| `n_modulos_tocados`, `total_modulos` | Tamanho dessa lista e número de módulos de produção nesse layout |
+| `amostra_delta` | `1` se está entre os 3 do ΔI |
+
+**Falhas.** Dado ruim de um repositório (violação do contrato) falha só a unidade dele e nada é gravado dele. Falhas de rede ou rate limit esgotado também falham a unidade.
+
+**Exemplos.**
+
+```bash
+uv run revarq-collect-prs --config revarq.toml --only apache__kafka
+```
+
+```bash
+uv run revarq-collect-prs --config revarq.toml --only apache__kafka --force
+```
+
+> **Consumo:** todos os PRs integrados em 5 janelas, com reviews, comentários, commits e arquivos, para cada titular. É uma etapa cara em rate limit, mas as respostas ficam em `brutos/` e uma nova execução as reaproveita.
+
+## Etapa 5: extrair as arestas de dependência
+
+**O que faz.** Para cada commit que interessa, faz o checkout, roda o extrator da linguagem (Depends, dependency-cruiser ou grimp) e grava as dependências entre arquivos de produção do repositório.
+
+```bash
+uv run revarq-extract-edges --config revarq.toml
+```
+
+**Lê.** `repos_Pn.csv` (só titulares checados), `releases_Pn.csv`, `pr_dados_Pn.csv` e os clones. Não usa token.
+
+**Escreve.** `dados/arestas_Pn.csv`. Colunas: `repo_id`, `commit_sha`, `arquivo_origem`, `arquivo_destino`, `extrator`. Os caminhos são relativos à raiz do repositório e `arquivo_origem` é o arquivo que importa. O `extrator` guarda a ferramenta e a versão, por exemplo `depends 0.9.7`, `dependency-cruiser 18.5.0 (typescript 5.9.3)` ou `grimp <versão>`.
+
+**Unidade: um commit.** A unidade é `owner__name@<sha>`. Os commits de cada repositório são os 6 das releases (`R0` a `R5`) e, para cada PR com `amostra_delta = 1`, o `parent_sha` e o `merge_commit_sha`, sem repetição. Cada unidade substitui as linhas daquele par repositório e commit.
+
+**Filtro.** O extrator devolve as arestas brutas. O pipeline mantém só as arestas entre arquivos rastreados pelo git e classificados como de produção (as mesmas regras da etapa 4), remove arestas de um arquivo para ele mesmo e duplicatas. Bibliotecas externas e testes ficam de fora. Imports internos que o extrator reconhece mas não consegue ligar a um arquivo ficam de fora e são contados no log (`<unidade>: N unresolved imports`).
+
+**"Extraído sem arestas" × "não extraído".** Um commit sem nenhuma linha em `arestas_Pn.csv` pode ser as duas coisas. Quem separa os casos é o checkpoint: unidade `ok` na etapa `extract-edges` significa que o commit foi extraído e, se não há linhas, o resultado tem zero arestas. Sem a unidade `ok`, o commit não foi extraído. As etapas 6 e 7 dependem dessa distinção. Por isso não edite `arestas_Pn.csv` nem `logs/progresso_Pn.csv` à mão.
+
+**Falhas.** Erro da ferramenta (saída inválida, tempo limite, código de saída diferente de zero) ou do checkout falha só aquela unidade, com o motivo no checkpoint. Executável ausente (por exemplo, `java` ou `npx`) é erro de configuração e encerra o comando com código 2. Se não for possível listar os commits de um repositório (releases inconsistentes), aparece uma unidade `owner__name@unlisted` com falha e a orientação `fix releases_Pn.csv`.
+
+**Exemplos.**
+
+```bash
+uv run revarq-extract-edges --config revarq.toml --only apache__kafka
+```
+
+```bash
+uv run revarq-extract-edges --config revarq.toml --only apache__kafka --force
+```
+
+> A instalação do Depends, do dependency-cruiser e do grimp, e as limitações de cada um, estão na página de [extratores](extratores.md). O clone é parcial (`--filter=blob:none`): o checkout de um commit novo busca os arquivos sob demanda e por isso usa a rede.
+
+## Etapa 6: agregar o acoplamento por módulo
+
+**O que faz.** Para cada release, calcula Ca, Ce e a instabilidade I de cada módulo, a partir das arestas da etapa 5.
+
+```bash
+uv run revarq-aggregate-coupling --config revarq.toml
+```
+
+**Lê.** `repos_Pn.csv` (titulares checados), `releases_Pn.csv`, `arestas_Pn.csv`, o checkpoint da etapa 5 e os clones (para o layout de módulos do commit da release).
+
+**Escreve.** `dados/acoplamento_Pn.csv`. Colunas: `repo_id`, `release_idx`, `commit_sha`, `modulo`, `ca`, `ce`, `i`, `extrator`. Substitui as linhas da release.
+
+**Unidade: uma release** (`owner__name@R<n>`), 6 por repositório.
+
+**Cálculo.** Cada arquivo é mapeado para o seu módulo (layout D2 daquele commit, só com módulos de produção). Arestas dentro do mesmo módulo e arestas com ponta fora dos módulos são ignoradas.
+
+- `ca`: número de módulos **distintos** que dependem deste módulo.
+- `ce`: número de módulos **distintos** dos quais este módulo depende.
+- `i = ce / (ca + ce)`, vazio quando `ca + ce = 0` (o módulo fica fora das médias).
+
+Conta-se módulos vizinhos, não linhas de import. Todo módulo do layout aparece no arquivo, mesmo sem arestas.
+
+**Extraído sem arestas × não extraído.**
+
+- Commit extraído com zero arestas: todos os módulos saem com `ca = 0`, `ce = 0` e `i` vazio. Como não há linha de aresta para dizer qual extrator foi usado, a coluna `extrator` vem de qualquer outra linha do mesmo repositório (o menor nome). Se o repositório não tem nenhuma aresta em nenhum commit, a unidade falha (`no extractor name for ...`).
+- Commit que a etapa 5 não extraiu: a unidade falha com `edges not extracted for ...; run revarq-extract-edges` e será refeita na próxima execução, depois de rodar a etapa 5.
+
+**Exemplos.**
+
+```bash
+uv run revarq-aggregate-coupling --config revarq.toml --only apache__kafka
+```
+
+```bash
+uv run revarq-aggregate-coupling --config revarq.toml --force
+```
+
+## Etapa 7: calcular o ΔI de cada PR da amostra
+
+**O que faz.** Para cada PR com `amostra_delta = 1`, compara a instabilidade dos módulos tocados antes e depois do merge.
+
+```bash
+uv run revarq-compute-delta --config revarq.toml
+```
+
+**Lê.** `repos_Pn.csv` (titulares checados), `pr_dados_Pn.csv`, `arestas_Pn.csv`, o checkpoint da etapa 5 e os clones.
+
+**Escreve.** `dados/delta_pr_Pn.csv`. Colunas: `repo_id`, `pr_id`, `sha_pre`, `sha_pos`, `asi_pre`, `asi_pos`, `delta_i`, `delta_relativo`, `status_calculo` (`ok` ou `falha`). Substitui a linha do PR.
+
+**Unidade: um PR** (`owner__name#<pr_id>`). `sha_pre` é o `parent_sha` e `sha_pos` é o `merge_commit_sha`. Os dois commits precisam ter sido extraídos na etapa 5.
+
+**A regra do ΔI, lado a lado.** Em cada lado (antes e depois), o pipeline agrega o acoplamento do sistema inteiro naquele commit, com o layout de módulos daquele commit. Depois:
+
+- `asi_pre` é a média de `i` dos módulos tocados pelo PR que **existem no layout do commit pai** e têm `i` definido.
+- `asi_pos` é a média de `i` dos módulos tocados que **existem no layout do commit de merge** e têm `i` definido.
+- `delta_i = asi_pos − asi_pre` e `delta_relativo = |delta_i| / n_modulos_tocados`.
+
+Cada lado tem a sua média, então as duas podem ter populações diferentes. O caso típico é um módulo que o PR cria: ele só entra na média do lado em que existe, e o ΔI mistura a mudança de acoplamento com a mudança do conjunto de módulos. Módulos tocados que faltam no layout de um lado vão para o log (`touched modules missing from the layout`).
+
+**Quando o ΔI falha.**
+
+- Se um dos lados fica sem nenhum módulo tocado com `i` definido, o resultado é `status_calculo = falha` com os campos numéricos vazios. Isso é dado, não erro: o motivo (`no instability defined for the touched modules at <lado> commit`) vai para o log e a unidade conclui como `ok`. As etapas 10 e 11 ignoram o ΔI desses PRs.
+- Se um dos commits não foi extraído, a linha `falha` também é gravada, mas a unidade falha (`edges not extracted for ...; run revarq-extract-edges`) e é recalculada na próxima execução.
+- Commit extraído sem arestas é calculado normalmente. Como todos os `i` ficam vazios, o resultado costuma ser `falha`.
+- Um PR repetido em `pr_dados_Pn.csv` falha a unidade (`duplicate pull request in pr_dados`).
+
+**Exemplos.**
+
+```bash
+uv run revarq-compute-delta --config revarq.toml --only apache__kafka
+```
+
+```bash
+uv run revarq-compute-delta --config revarq.toml --force
+```
+
+## Etapa 8: validar os arquivos do integrante
+
+**O que faz.** Confere os seis arquivos `_Pn` do integrante contra as regras da seção 3.9 do plano piloto e grava o relatório. Cada integrante roda antes de entregar os arquivos.
+
+```bash
+uv run revarq-validate --config revarq.toml
+```
+
+**Lê.** `repos_Pn.csv`, `releases_Pn.csv`, `pr_dados_Pn.csv`, `arestas_Pn.csv`, `acoplamento_Pn.csv`, `delta_pr_Pn.csv` e `logs/justificativas_Pn.txt`. Só funciona com o backend de armazenamento `csv`; com outro, o comando termina com código 2. Um arquivo que não existe é lido como vazio, e as regras reportam o que faltar. A validação não usa a rede e ignora `--only` e `--force`.
+
+**Escreve.** `logs/validacao_Pn.txt`, sempre por cima do anterior. Com tudo certo, o arquivo tem só a palavra `OK`. Com problemas, tem uma linha por violação, no formato `[regra] arquivo chave: mensagem`, por exemplo:
+
+```
+[minimum_pull_requests] pr_dados.csv apache__kafka: repository has 17 pull request(s), minimum is 20
+```
+
+O comando também mostra as violações como unidades que falharam e termina com **código 1** se houver alguma.
+
+**As regras.** São oito regras, e cada uma é uma classe de `domain/validation/`:
+
+| Regra (código) | O que confere |
+|---|---|
+| `window_matches_releases` | A `janela` de cada PR é a que o `merged_at` e as releases do repositório determinam. Se as releases não formam janelas, a violação aponta `releases.csv`. |
+| `instability_matches_coupling` | `i = ce / (ca + ce)` (tolerância de 0,00005) e `i` vazio se e somente se `ca + ce = 0`. |
+| `edge_commits_are_known` | Todo `commit_sha` de `arestas` é commit de uma release ou `sha_pre`/`sha_pos` de um ΔI do mesmo repositório. |
+| `edge_paths_are_relative` | Origem e destino das arestas são caminhos relativos: sem espaços nas pontas, sem `/` ou `\` no início, sem letra de unidade, sem `~`, sem `://` e sem segmento `..`. |
+| `extractor_consistent_per_repo` | Cada repositório tem um único extrator, igual em `arestas` e `acoplamento`, e nunca vazio. |
+| `starter_has_all_releases` | Todo titular tem `R0` a `R5` em `releases` e em `acoplamento`, o `commit_sha` do acoplamento é o da release e não há índice além de `R5`. |
+| `minimum_pull_requests` | Todo titular tem pelo menos 20 PRs, salvo justificativa. |
+| `delta_sample_consistency` | `amostra_delta = 1` se e somente se há linha em `delta_pr`, não há `delta_pr` sem PR e cada titular tem exatamente 3 PRs na amostra. |
+
+Os limites das regras (6 releases, 20 PRs e 3 PRs de ΔI) são os padrões do código e não mudam com `[selection]`.
+
+Duas violações vêm da leitura, não de regras:
+
+- `format`: o arquivo não pôde ser lido (cabeçalho com colunas faltando, sobrando ou fora de ordem; número de células errado; valor fora do formato, como SHA que não tem 40 caracteres, data fora de UTC, `NA` ou `-` no lugar de vazio; ou registro que quebra uma invariante, como `merged_at` antes de `created_at`, `arquivos_discutidos` maior que `arquivos_alterados` ou `i` fora de [0, 1]). A leitura descarta o arquivo inteiro, então as regras seguintes o veem vazio. Corrija o `format` primeiro.
+- `duplicate_key`: a mesma chave aparece mais de uma vez no arquivo.
+
+**Justificativas.** Um titular com menos de 20 PRs só passa se estiver em `logs/justificativas_Pn.txt`, uma linha por repositório no formato `<repo_id>: <motivo>`. Linhas vazias e linhas que começam com `#` são ignoradas. A justificativa vale só para a regra `minimum_pull_requests`. Uma linha mal formada (sem `:`, motivo vazio ou `repo_id` inválido) é erro de configuração, com o número da linha, e o comando termina com código 2. Exemplo do arquivo:
+
+```
+# repositórios com menos de 20 PRs elegíveis
+apache__kafka: só 18 PRs elegíveis nas cinco janelas
+```
+
+## Etapa 9: consolidar os arquivos dos integrantes
+
+**O que faz.** Junta os arquivos dos seis integrantes em arquivos únicos e gera a lista final de titulares.
+
+```bash
+uv run revarq-consolidate --config revarq.toml
+```
+
+**Lê.** Os arquivos `_P1` a `_P6` de `releases`, `pr_dados`, `arestas`, `acoplamento`, `delta_pr` e `repos`, todos em `dados/`. Arquivo de integrante ausente conta como vazio. A consolidação não valida; rode a etapa 8 de cada integrante antes.
+
+**Escreve.**
+
+- `dados/repos_consolidado.csv`: todas as linhas de `repos` dos seis integrantes (titulares, reservas e rejeitados).
+- `dados/repos_final.csv`: só os repositórios `titular`. É a lista congelada do estudo.
+- `dados/releases_consolidado.csv`, `pr_dados_consolidado.csv`, `arestas_consolidado.csv`, `acoplamento_consolidado.csv` e `delta_pr_consolidado.csv`: só as linhas dos repositórios de `repos_final.csv`.
+
+As colunas são as dos arquivos `_Pn`.
+
+**Conflito entre integrantes.** Se a mesma chave aparece em arquivos de integrantes diferentes (mesmo em um repositório descartado), a etapa aborta com `ContractViolation` (`<arquivo>: key <chave> appears in members P1, P2`) e código 1, antes de gravar qualquer arquivo. O arquivo volta ao dono para correção. As gravações são feitas por inteiro (`overwrite`): rodar de novo reconstrói os consolidados, e uma falha no meio de uma rodada se resolve rodando de novo.
+
+## Etapa 10: calcular as métricas
+
+**O que faz.** Calcula as métricas de cada PR e de cada release sobre os consolidados.
+
+```bash
+uv run revarq-compute-metrics --config revarq.toml
+```
+
+**Lê.** `dados/pr_dados_consolidado.csv`, `delta_pr_consolidado.csv`, `acoplamento_consolidado.csv` e `releases_consolidado.csv`. Com os consolidados de PRs ou de releases vazios ou ausentes, a etapa aborta com `run revarq-consolidate first; run revarq-validate` e código 1. Ignora `--only` e `--force`.
+
+**Escreve** (por inteiro a cada execução):
+
+- `metricas/metricas_pr_consolidado.csv`. Colunas: `repo_id`, `pr_id`, `dr`, `ti`, `ar`, `sar`, `delta_i`, `delta_relativo`, `linhas_alteradas`, `modulos_prop`, `tipo_pr`.
+- `metricas/metricas_release_consolidado.csv`. Colunas: `repo_id`, `release_idx`, `asi`, `delta_i_release`, `sar_medio_periodo`.
+
+**Fórmulas por PR.**
+
+| Métrica | Fórmula |
+|---|---|
+| `dr` (densidade de revisão) | `n_comentarios / arquivos_alterados` |
+| `ti` (taxa de iteração) | `n_iteracoes / dias_abertos`, com `dias_abertos = max(tempo_merge_h / 24, 1)` (D6) |
+| `ar` (abrangência relativa) | `arquivos_discutidos / arquivos_alterados` |
+| `sar` (score de atividade de revisão) | `0,25 × norm(dr) + 0,25 × norm(ti) + 0,25 × norm(ar) + 0,25 × norm(n_revisores)` (D1) |
+| `modulos_prop` | `n_modulos_tocados / total_modulos` (com `total_modulos` menor que 1 a etapa aborta) |
+| `delta_i`, `delta_relativo` | Os de `delta_pr_consolidado.csv`, só para PRs com `status_calculo = ok`; vazios nos demais |
+| `linhas_alteradas`, `tipo_pr` | Copiados de `pr_dados` |
+
+`norm` é a normalização min-max `(x − mínimo) / (máximo − mínimo)`, ajustada sobre **todos** os PRs consolidados. Uma coluna constante contribui 0 ao SAR.
+
+**Fórmulas por release.**
+
+| Métrica | Fórmula |
+|---|---|
+| `asi` | Média de `i` dos módulos da release com `i` preenchido; vazio se nenhum tem |
+| `delta_i_release` | `asi(r) − asi(r−1)`; vazio em `R0` e quando um dos dois `asi` falta |
+| `sar_medio_periodo` | Média do `sar` dos PRs da janela que fecha na release `r`; vazio em `R0` e sem PRs |
+
+Um delta repetido, um delta de PR desconhecido, um acoplamento de release desconhecida ou um PR sem métrica abortam a etapa com `ContractViolation` e a sugestão de rodar `revarq-validate`.
+
+## Etapa 11: analisar (RQ1 a RQ4)
+
+**O que faz.** Responde às perguntas de pesquisa com tabelas e gráficos, a partir dos arquivos consolidados e das métricas.
+
+```bash
+uv run revarq-analyze --config revarq.toml
+```
+
+**Lê.** `metricas/metricas_pr_consolidado.csv`, `metricas/metricas_release_consolidado.csv`, `dados/pr_dados_consolidado.csv` e `dados/repos_consolidado.csv` (só os titulares). Qualquer um dos quatro ausente ou vazio aborta a etapa com `run revarq-compute-metrics first` e código 1, antes de qualquer análise. Ignora `--only` e `--force`.
+
+**Escreve.** Em `analise/`: `rq1_descritivas.csv`, `rq1_concentracao.csv`, `rq2_asi_por_release.csv`, `rq2_tendencia_por_repo.csv`, `rq2_resumo_linguagem.csv`, `rq3_correlacao.csv`, `rq3_regressao.csv`, `rq4_correlacao.csv` e `rq4_regressao.csv`. Em `graficos/`: `rq1_hist_dr.png`, `rq1_hist_ti.png`, `rq1_hist_ar.png`, `rq1_hist_sar.png`, `rq1_hist_n_revisores.png`, `rq2_asi_linhas.png`, `rq3_sar_delta_relativo.png` e `rq4_sar_delta_release.png`.
+
+As quatro análises rodam em ordem e de forma independente: se uma falha, as outras ainda rodam e, no fim, a etapa termina com código 1 e `analyses failed: rq3` (por exemplo). O significado de cada coluna e como interpretar os números estão na página de [análise](analise.md).

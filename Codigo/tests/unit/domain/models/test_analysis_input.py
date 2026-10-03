@@ -1,7 +1,7 @@
 import pytest
 
-from revarq.application.analysis.analysis_input import AnalysisInput
 from revarq.domain.errors import ContractViolation
+from revarq.domain.models.analysis_input import AnalysisInput
 from revarq.domain.models.language import Language
 from tests.fakes.analysis_builders import pr_metrics, release_metrics_record
 from tests.fakes.contract_builders import pull_request_record, repo
