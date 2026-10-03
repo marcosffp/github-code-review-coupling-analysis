@@ -126,3 +126,91 @@ def test_non_finite_values_are_rejected(bad: float) -> None:
 def test_spearman_with_different_lengths_is_rejected() -> None:
     with pytest.raises(ContractViolation):
         ScipyStatistics().spearman([1.0, 2.0, 3.0], [1.0, 2.0])
+
+
+def test_increasing_series_of_six_points_is_a_significant_increase() -> None:
+    # tau = 1 (15 pares concordantes). p exato = 2/6! = 2/720 = 0,0027778.
+    result = ScipyStatistics().trend([1, 2, 3, 4, 5, 6])
+
+    assert result.tau == pytest.approx(1.0, abs=_TOLERANCE)
+    assert result.p_value == pytest.approx(2 / 720, abs=1e-9)
+    assert (result.direction, result.n) == ("increasing", 6)
+
+
+def test_decreasing_series_is_a_significant_decrease() -> None:
+    result = ScipyStatistics().trend([6, 5, 4, 3, 2, 1])
+
+    assert result.tau == pytest.approx(-1.0, abs=_TOLERANCE)
+    assert result.p_value == pytest.approx(2 / 720, abs=1e-9)
+    assert result.direction == "decreasing"
+
+
+def test_constant_series_has_no_trend() -> None:
+    result = ScipyStatistics().trend([2.0] * 6)
+
+    assert (result.tau, result.p_value, result.direction, result.n) == (None, None, "none", 6)
+
+
+def test_missing_values_are_skipped_keeping_their_position() -> None:
+    # 5 pontos válidos, todos concordantes: tau = 1 e p exato = 2/5! = 0,0166667.
+    result = ScipyStatistics().trend([1, 2, None, 4, 5, 6])
+
+    assert result.tau == pytest.approx(1.0, abs=_TOLERANCE)
+    assert result.p_value == pytest.approx(2 / 120, abs=1e-9)
+    assert (result.direction, result.n) == ("increasing", 5)
+
+
+def test_three_valid_points_are_too_few() -> None:
+    result = ScipyStatistics().trend([1, None, 2, 3, None])
+
+    assert (result.tau, result.p_value, result.direction, result.n) == (None, None, "none", 3)
+
+
+def test_trend_of_empty_series_has_no_points() -> None:
+    assert ScipyStatistics().trend([]).n == 0
+
+
+def test_series_that_is_not_significant_has_no_direction_but_keeps_tau_and_p() -> None:
+    # [3,1,2,5,4,6]: 12 pares concordantes e 3 discordantes, tau = (12-3)/15 = 0,6;
+    # p exato bicaudal = 98/720 = 0,13611 (>= 0,05).
+    result = ScipyStatistics().trend([3, 1, 2, 5, 4, 6])
+
+    assert result.tau == pytest.approx(0.6, abs=_TOLERANCE)
+    assert result.p_value == pytest.approx(98 / 720, abs=1e-9)
+    assert result.direction == "none"
+
+
+def test_ties_use_the_mann_kendall_normal_approximation() -> None:
+    # [1,2,3,3,5,6]: 14 pares concordantes, 0 discordantes e 1 par empatado -> S = 14.
+    # Var(S) = [n(n-1)(2n+5) - t(t-1)(2t+5)]/18 = (6*5*17 - 2*1*9)/18 = 492/18 = 27,3333.
+    # Z = (S - 1)/sqrt(Var) = 13/5,22813 = 2,48655 e p = 2*(1 - Phi(Z)) = erfc(Z/sqrt 2) = 0,012899.
+    # tau-b = S/sqrt((15 - 0)*(15 - 1)) = 14/sqrt(210).
+    result = ScipyStatistics().trend([1, 2, 3, 3, 5, 6])
+
+    assert result.p_value == pytest.approx(0.0128989, abs=1e-6)
+    assert result.tau == pytest.approx(14 / math.sqrt(210), abs=_TOLERANCE)
+    assert result.direction == "increasing"
+
+
+def test_ties_with_a_weak_trend_are_not_significant() -> None:
+    # [1,3,2,4,3,5]: C=12, D=2 e um par empatado -> S = 10; mesma variância 27,3333;
+    # Z = 9/5,22813 = 1,72146 e p = erfc(Z/sqrt 2) = 0,085168 (> 0,05).
+    result = ScipyStatistics().trend([1, 3, 2, 4, 3, 5])
+
+    assert result.tau == pytest.approx(10 / math.sqrt(210), abs=_TOLERANCE)
+    assert result.p_value == pytest.approx(0.0851679, abs=1e-6)
+    assert result.direction == "none"
+
+
+def test_balanced_series_with_ties_has_a_p_value_of_one() -> None:
+    # [2,3,3,2,3,2]: sinais por posição = +3, -2, -2, +1, -1 -> S = -1; Z = (S + 1)/sqrt(Var) = 0.
+    result = ScipyStatistics().trend([2, 3, 3, 2, 3, 2])
+
+    assert result.p_value == pytest.approx(1.0, abs=_TOLERANCE)
+    assert result.direction == "none"
+
+
+@pytest.mark.parametrize("bad", [math.nan, math.inf])
+def test_trend_rejects_non_finite_values(bad: float) -> None:
+    with pytest.raises(ContractViolation):
+        ScipyStatistics().trend([1.0, bad, 3.0, 4.0])
