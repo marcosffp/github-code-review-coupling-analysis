@@ -8,9 +8,13 @@ from typing import Any, Final, Self
 
 import httpx
 
+from revarq.adapters.analysis.analysis_statistics import AnalysisStatistics
+from revarq.adapters.analysis.csv_analysis_sink import CsvAnalysisSink
+from revarq.adapters.analysis.matplotlib_renderer import MatplotlibChartRenderer
 from revarq.adapters.progress.record_progress_store import RecordProgressStore
 from revarq.adapters.run_logging.file_run_logger import FileRunLogger
 from revarq.adapters.runner.subprocess_runner import SubprocessRunner
+from revarq.adapters.storage.analysis_loader import AnalysisLoader
 from revarq.adapters.storage.backend import StorageBackend
 from revarq.adapters.storage.consolidation_files import consolidation_file
 from revarq.adapters.storage.contract_loader import CsvContractLoader
@@ -37,6 +41,7 @@ from revarq.application.selection.github_evidence import GitHubEvidence
 from revarq.application.selection.selection_criteria import selection_criteria
 from revarq.application.snapshot_source import SnapshotSource
 from revarq.application.stages.aggregate_coupling import AggregateCoupling, CouplingInputs
+from revarq.application.stages.analyze import Analyze
 from revarq.application.stages.check_repository import CheckRepository
 from revarq.application.stages.collect_pull_requests import CollectPullRequests
 from revarq.application.stages.collect_releases import CollectReleases
@@ -339,6 +344,16 @@ class Container:
             release_metrics=storage.writer(RELEASE_METRICS_SCHEMA, CONSOLIDATED_SUFFIX),
         )
         return ComputeMetrics(inputs, outputs)
+
+    def analyze(self) -> Analyze:
+        paths = self.paths
+        return Analyze(
+            AnalysisLoader(self.storage, CONSOLIDATED_SUFFIX),
+            AnalysisStatistics(),
+            MatplotlibChartRenderer(),
+            CsvAnalysisSink(paths.analysis, paths.charts),
+            self.logger,
+        )
 
     @cached_property
     def _files(self) -> MemberFiles:
