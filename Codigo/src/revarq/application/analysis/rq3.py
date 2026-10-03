@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 
-from revarq.application.analysis.analysis_input import AnalysisInput
+from revarq.domain.models.analysis_input import AnalysisInput
 from revarq.domain.models.pull_request_metrics_record import PullRequestMetricsRecord
 from revarq.ports.analysis_sink import AnalysisSink, Cell
 from revarq.ports.chart_renderer import ChartRenderer, ScatterSpec

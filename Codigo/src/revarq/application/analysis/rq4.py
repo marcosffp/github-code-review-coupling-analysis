@@ -2,8 +2,8 @@
 
 from collections.abc import Sequence
 
-from revarq.application.analysis.analysis_input import AnalysisInput
 from revarq.application.analysis.scopes import Scope, scopes_of
+from revarq.domain.models.analysis_input import AnalysisInput
 from revarq.domain.models.language import Language
 from revarq.ports.analysis_sink import AnalysisSink, Cell
 from revarq.ports.chart_renderer import ChartRenderer, ScatterSpec

@@ -4,9 +4,9 @@ from dataclasses import replace
 import pytest
 
 from revarq.adapters.analysis.analysis_statistics import AnalysisStatistics
-from revarq.application.analysis.analysis_input import AnalysisInput
 from revarq.application.analysis.rq3 import analyze_rq3
 from revarq.domain.errors import ContractViolation
+from revarq.domain.models.analysis_input import AnalysisInput
 from revarq.domain.models.language import Language
 from revarq.domain.models.pull_request_metrics_record import PullRequestMetricsRecord
 from revarq.domain.models.pull_request_type import PullRequestType

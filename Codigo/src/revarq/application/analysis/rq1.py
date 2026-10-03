@@ -4,9 +4,9 @@ import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
-from revarq.application.analysis.analysis_input import AnalysisInput
 from revarq.application.analysis.scopes import Scope, scopes_of
 from revarq.domain.errors import ContractViolation
+from revarq.domain.models.analysis_input import AnalysisInput
 from revarq.domain.models.pull_request_metrics_record import PullRequestMetricsRecord
 from revarq.domain.models.pull_request_record import PullRequestRecord
 from revarq.ports.analysis_sink import AnalysisSink, Cell
