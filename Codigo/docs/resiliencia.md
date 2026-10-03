@@ -24,7 +24,7 @@ CachingClient
 
 ### Cache e arquivo bruto (`brutos/`)
 
-Cada resposta fica em `brutos/<escopo>/<hash>.json`. O escopo é o `owner__name` do repositório nas consultas GraphQL e `search-<linguagem>` na busca de repositórios. O hash é o SHA-256 do método, da URL e do corpo da requisição; os cabeçalhos (e portanto o token) não entram. O arquivo guarda o pedido (método, URL e corpo), o status e o corpo da resposta. A gravação é atômica. A pasta `brutos/` é ignorada pelo git e nunca deve ser editada.
+Cada resposta fica em `brutos/<escopo>/<hash>.json`. O escopo é o `owner__name` do repositório nas consultas GraphQL e `search-<linguagem>` na busca de repositórios. O hash é o SHA-256 do método, da URL e do corpo da requisição; os cabeçalhos (e portanto o token) não entram. O arquivo guarda o pedido (método, URL e corpo), o status, o corpo da resposta e o cabeçalho `Link`, que é o que permite paginar a busca de repositórios também a partir do cache. Os demais cabeçalhos (limite de uso, autenticação, cookies) nunca são gravados. A gravação é atômica. A pasta `brutos/` é ignorada pelo git e nunca deve ser editada.
 
 Consequências:
 
@@ -33,7 +33,7 @@ Consequências:
 - Um arquivo ilegível ou que não é um objeto JSON em `brutos/` falha com `corrupted archive file <caminho>` (erro permanente). Apague o arquivo e rode de novo.
 - Respostas com erro (status que não é 2xx ou com `errors`) nunca são gravadas, então nunca ficam em cache.
 
-> **Limitação conhecida: a busca paginada de repositórios não funciona a partir do cache.** A busca REST da etapa 1 acha a próxima página pelo cabeçalho `Link`, e o arquivo bruto guarda só o corpo. Ao ler do cache, a primeira página volta sem cabeçalhos e a paginação para nela (100 resultados em vez de até 1.000 por linguagem). Foi reproduzido com um transporte de teste. Em uma primeira execução a busca é completa. Se você rodar a etapa 1 de novo e precisar da busca inteira, apague antes `brutos/search-java/`, `brutos/search-typescript/` e `brutos/search-python/`. As consultas GraphQL não têm esse problema (a paginação delas vem no corpo).
+> **Arquivos de `brutos/` gravados antes do cabeçalho `Link` ser guardado** (versões antigas do pipeline) valem como respostas sem `Link`, e a busca de repositórios pararia na primeira página. Se existir um `brutos/search-<linguagem>/` antigo, apague essas pastas antes de rodar a etapa 1 de novo. Em uma pasta `brutos/` nova isso não acontece.
 
 ### Rate limit (por token e por recurso)
 
