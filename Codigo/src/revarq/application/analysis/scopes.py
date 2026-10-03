@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from revarq.application.analysis.analysis_input import AnalysisInput
+from revarq.domain.models.analysis_input import AnalysisInput
 from revarq.domain.models.language import Language
 
 __all__ = ["GENERAL_LABEL", "Scope", "scopes_of"]

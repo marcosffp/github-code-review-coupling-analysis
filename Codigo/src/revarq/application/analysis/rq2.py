@@ -5,8 +5,8 @@ from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from revarq.application.analysis.analysis_input import AnalysisInput
 from revarq.domain.errors import ContractViolation
+from revarq.domain.models.analysis_input import AnalysisInput
 from revarq.domain.models.language import Language
 from revarq.domain.models.release_metrics_record import ReleaseMetricsRecord
 from revarq.domain.models.repo_id import RepoId
