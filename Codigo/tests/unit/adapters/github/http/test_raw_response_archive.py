@@ -30,6 +30,7 @@ def test_writes_file_at_expected_path(tmp_path: Path) -> None:
     assert json.loads(expected.read_text(encoding="utf-8")) == {
         "request": {"method": "POST", "url": _URL, "json_body": {"query": "{ a }"}},
         "status": 200,
+        "headers": {},
         "body": {"data": {"x": 1}},
     }
 

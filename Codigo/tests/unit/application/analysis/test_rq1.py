@@ -2,9 +2,9 @@ from collections.abc import Sequence
 
 import pytest
 
-from revarq.application.analysis.analysis_input import AnalysisInput
 from revarq.application.analysis.rq1 import analyze_rq1
 from revarq.domain.errors import ContractViolation
+from revarq.domain.models.analysis_input import AnalysisInput
 from revarq.domain.models.language import Language
 from revarq.ports.chart_renderer import HistogramSpec
 from revarq.ports.statistical_tests import Descriptives

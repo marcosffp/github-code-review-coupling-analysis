@@ -33,6 +33,7 @@ revarq-compute-delta = "revarq.cli.compute_delta:main"
 revarq-validate = "revarq.cli.validate:main"
 revarq-consolidate = "revarq.cli.consolidate:main"
 revarq-compute-metrics = "revarq.cli.compute_metrics:main"
+revarq-analyze = "revarq.cli.analyze:main"
 
 [build-system]
 requires = ["hatchling"]
