@@ -3,7 +3,7 @@
 import json
 from pathlib import Path
 
-from revarq.adapters.github.http.archive_path import archive_path
+from revarq.adapters.github.http.archive_path import ARCHIVED_HEADERS, archive_path
 from revarq.adapters.github.http.http_client import HttpClient
 from revarq.adapters.github.http.http_types import HttpRequest, HttpResponse
 from revarq.domain.errors import PermanentError
@@ -32,7 +32,19 @@ def _to_response(path: Path, document: dict[str, object]) -> HttpResponse:
         raise _corrupted(path, "missing integer 'status'")
     if not isinstance(body, dict):
         raise _corrupted(path, "missing object 'body'")
-    return HttpResponse(status=status, headers={}, body=json.dumps(body).encode("utf-8"))
+    headers = _to_headers(path, document.get("headers"))
+    return HttpResponse(status=status, headers=headers, body=json.dumps(body).encode("utf-8"))
+
+
+def _to_headers(path: Path, stored: object) -> dict[str, str]:
+    """Cabeçalhos guardados; arquivos antigos, sem a chave, valem como sem cabeçalhos."""
+    if stored is None:
+        return {}
+    if not isinstance(stored, dict) or not all(
+        isinstance(name, str) and isinstance(value, str) for name, value in stored.items()
+    ):
+        raise _corrupted(path, "'headers' must be an object of strings")
+    return {name: value for name, value in stored.items() if name in ARCHIVED_HEADERS}
 
 
 class CachingClient:
