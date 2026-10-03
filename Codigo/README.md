@@ -211,3 +211,4 @@ Codigo/
 - [Arquitetura](docs/arquitetura.md): camadas, portas, factories e como criar um adapter novo.
 - [Etapas](docs/etapas.md): o que cada uma das 11 etapas lê, escreve e decide.
 - [Resiliência](docs/resiliencia.md): cadeia HTTP, checkpoint, `--force`, `--only` e o que fazer quando algo cai.
+- [Análise](docs/analise.md): como rodar e interpretar as tabelas e os gráficos.
