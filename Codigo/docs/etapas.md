@@ -155,7 +155,7 @@ uv run revarq-check-repo --config revarq.toml
 
 **Regras.**
 
-- **C11:** o repositório precisa ter pelo menos `criteria.min_modules` (5) módulos de produção em `R5`. A definição de módulo (D2) é por linguagem e está na página de extratores. Módulo sem nenhum arquivo de produção não conta. Reprovou: `status = rejeitado` e `criterio_reprovado = C11`.
+- **C11:** o repositório precisa ter pelo menos `criteria.min_modules` (5) módulos de produção em `R5`. A definição de módulo (D2) é por linguagem e está na página de [extratores](extratores.md). Módulo sem nenhum arquivo de produção não conta. Reprovou: `status = rejeitado` e `criterio_reprovado = C11`.
 - **C12:** o extrator da linguagem precisa processar o snapshot de `R5` sem erro. Só roda se o C11 passou. Reprovou: `status = falha_extrator` e `criterio_reprovado = C12`. Se o checkout ou a detecção de módulos falha, o repositório reprova no C12 com `n_modulos = 0` e o motivo vai para o log.
 - Quem passa recebe `n_modulos` e fica com `criterio_reprovado` vazio.
 - **Promoção de reserva.** Quando um titular reprova, a reserva do mesmo integrante com a **menor `posicao_sorteio`** vira `titular` e é checada na mesma execução. A ordem é a do sorteio, não a do arquivo. O laço continua até não haver titular sem checagem. Sem reserva sobrando, o log registra `... (no reserve left): Pn cannot replace <repo>` e nada é promovido.
@@ -269,7 +269,7 @@ uv run revarq-extract-edges --config revarq.toml --only apache__kafka
 uv run revarq-extract-edges --config revarq.toml --only apache__kafka --force
 ```
 
-> A instalação do Depends, do dependency-cruiser e do grimp, e as limitações de cada um, estão na página de extratores. O clone é parcial (`--filter=blob:none`): o checkout de um commit novo busca os arquivos sob demanda e por isso usa a rede.
+> A instalação do Depends, do dependency-cruiser e do grimp, e as limitações de cada um, estão na página de [extratores](extratores.md). O clone é parcial (`--filter=blob:none`): o checkout de um commit novo busca os arquivos sob demanda e por isso usa a rede.
 
 ## Etapa 6: agregar o acoplamento por módulo
 

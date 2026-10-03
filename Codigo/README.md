@@ -212,3 +212,4 @@ Codigo/
 - [Etapas](docs/etapas.md): o que cada uma das 11 etapas lê, escreve e decide.
 - [Resiliência](docs/resiliencia.md): cadeia HTTP, checkpoint, `--force`, `--only` e o que fazer quando algo cai.
 - [Análise](docs/analise.md): como rodar e interpretar as tabelas e os gráficos.
+- [Extratores](docs/extratores.md): instalação e uso do Depends, do dependency-cruiser e do grimp.
