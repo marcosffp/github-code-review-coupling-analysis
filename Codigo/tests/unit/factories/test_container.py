@@ -8,6 +8,7 @@ from revarq.adapters.storage.schemas.candidates import CANDIDATES_SCHEMA
 from revarq.adapters.storage.schemas.repos import REPOS_SCHEMA
 from revarq.application.stage_options import StageOptions
 from revarq.application.stages.aggregate_coupling import AggregateCoupling
+from revarq.application.stages.analyze import Analyze
 from revarq.application.stages.check_repository import CheckRepository
 from revarq.application.stages.collect_pull_requests import CollectPullRequests
 from revarq.application.stages.collect_releases import CollectReleases
@@ -76,6 +77,7 @@ def test_every_stage_method_returns_its_stage(tmp_path: Path) -> None:
         assert isinstance(container.validate_data(), ValidateData)
         assert isinstance(container.consolidate(), Consolidate)
         assert isinstance(container.compute_metrics(), ComputeMetrics)
+        assert isinstance(container.analyze(), Analyze)
 
 
 def test_stages_that_do_not_use_github_work_without_tokens_or_overrides(tmp_path: Path) -> None:
@@ -89,6 +91,7 @@ def test_stages_that_do_not_use_github_work_without_tokens_or_overrides(tmp_path
         assert isinstance(container.validate_data(), ValidateData)
         assert isinstance(container.consolidate(), Consolidate)
         assert isinstance(container.compute_metrics(), ComputeMetrics)
+        assert isinstance(container.analyze(), Analyze)
 
 
 @pytest.mark.parametrize("stage", _GITHUB_STAGES)
@@ -210,3 +213,13 @@ def test_a_roster_with_two_languages_fails_when_the_pull_request_stage_is_built(
 def test_an_empty_roster_still_builds_the_pull_request_stage(tmp_path: Path) -> None:
     with _container(tmp_path) as container:
         assert isinstance(container.collect_pull_requests(), CollectPullRequests)
+
+
+def test_analyze_reads_and_writes_inside_the_data_directory(tmp_path: Path) -> None:
+    with _container(tmp_path) as container:
+        stage = container.analyze()
+
+        with pytest.raises(ContractViolation, match="run revarq-compute-metrics first"):
+            stage.run()
+        assert container.paths.analysis == container.paths.root / "analise"
+        assert container.paths.charts == container.paths.root / "graficos"
