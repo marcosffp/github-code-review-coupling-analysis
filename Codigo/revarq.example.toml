@@ -19,7 +19,7 @@ max_rate_limit_waits = 10
 timeout_seconds = 30
 pull_request_page_size = 25
 
-[github.strategies]                   # "graphql" ou "rest"
+[github.strategies]                   # hoje só existe: repository_search = "rest"; as demais = "graphql"
 repository_search = "rest"
 repository_info = "graphql"
 releases = "graphql"
