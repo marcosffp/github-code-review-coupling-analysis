@@ -85,3 +85,72 @@ def test_first_send_is_archived_and_second_comes_from_cache(tmp_path: Path) -> N
 
     assert len(inner.requests) == 1
     assert first.json() == second.json() == {"data": {"v": 1}}
+
+
+_LINK = '<https://api.github.com/search/repositories?page=2>; rel="next"'
+
+
+def test_link_header_survives_the_archive_round_trip(tmp_path: Path) -> None:
+    served = json_response({"items": []}, headers={"Link": _LINK, "x-ratelimit-remaining": "9"})
+    client = CachingClient(RawResponseArchive(FakeHttpClient([served]), tmp_path), tmp_path)
+
+    client.send(_REQUEST)
+    cached = client.send(_REQUEST)
+
+    assert cached.header("link") == _LINK
+
+
+def test_only_the_link_header_is_archived_and_cached(tmp_path: Path) -> None:
+    served = json_response(
+        {"items": []},
+        headers={"Link": _LINK, "x-ratelimit-remaining": "9", "set-cookie": "session=abc"},
+    )
+    client = CachingClient(RawResponseArchive(FakeHttpClient([served]), tmp_path), tmp_path)
+
+    client.send(_REQUEST)
+    cached = client.send(_REQUEST)
+    archived = RawResponseArchive(FakeHttpClient([]), tmp_path).path_for(_REQUEST).read_text()
+
+    assert cached.headers == {"link": _LINK}
+    assert "x-ratelimit" not in archived
+    assert "session=abc" not in archived
+
+
+def test_a_response_without_link_is_cached_without_headers(tmp_path: Path) -> None:
+    client = CachingClient(
+        RawResponseArchive(FakeHttpClient([json_response({"data": {}})]), tmp_path), tmp_path
+    )
+
+    client.send(_REQUEST)
+
+    assert client.send(_REQUEST).headers == {}
+
+
+def test_a_file_archived_before_headers_were_kept_still_loads(tmp_path: Path) -> None:
+    _write_cached(tmp_path, {"request": {}, "status": 200, "body": {"data": {}}})
+
+    assert CachingClient(FakeHttpClient([]), tmp_path).send(_REQUEST).headers == {}
+
+
+@pytest.mark.parametrize("headers", ["text", ["link"], {"link": 1}, {"link": ["x"]}])
+def test_malformed_archived_headers_are_a_permanent_error(tmp_path: Path, headers: object) -> None:
+    _write_cached(tmp_path, {"request": {}, "status": 200, "body": {}, "headers": headers})
+
+    with pytest.raises(PermanentError, match="headers"):
+        CachingClient(FakeHttpClient([]), tmp_path).send(_REQUEST)
+
+
+def test_archived_headers_outside_the_allowlist_are_ignored(tmp_path: Path) -> None:
+    _write_cached(
+        tmp_path,
+        {
+            "request": {},
+            "status": 200,
+            "body": {},
+            "headers": {"link": _LINK, "x-ratelimit-remaining": "0"},
+        },
+    )
+
+    cached = CachingClient(FakeHttpClient([]), tmp_path).send(_REQUEST)
+
+    assert cached.headers == {"link": _LINK}

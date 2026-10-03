@@ -2,7 +2,7 @@
 
 import collections
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 
 import numpy
 from numpy.typing import NDArray
@@ -12,7 +12,6 @@ from revarq.adapters.analysis.numeric_inputs import require_finite_values, requi
 from revarq.ports.statistical_tests import (
     Correlation,
     Descriptives,
-    Regression,
     Trend,
     TrendDirection,
 )
@@ -30,7 +29,7 @@ _Floats = NDArray[numpy.float64]
 
 
 class ScipyStatistics:
-    """Implementa ``descriptives``, ``spearman`` e ``trend``; ``ols`` fica com outro adapter."""
+    """Implementa ``descriptives``, ``spearman`` e ``trend`` (a regressão é de outro adapter)."""
 
     def descriptives(self, values: Sequence[float]) -> Descriptives:
         """Estatísticas descritivas; quartis por interpolação linear e assimetria amostral."""
@@ -78,11 +77,6 @@ class ScipyStatistics:
         tau = float(stats.kendalltau(positions, points).statistic)
         p_value = _trend_p_value(positions, points)
         return Trend(tau, p_value, _direction(tau, p_value), n)
-
-    def ols(
-        self, y: Sequence[float], predictors: Mapping[str, Sequence[float | str]]
-    ) -> Regression:
-        raise NotImplementedError
 
 
 def _trend_p_value(positions: Sequence[int], points: Sequence[float]) -> float:
