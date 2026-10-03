@@ -5,7 +5,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Final
 
-from revarq.adapters.github.http.archive_path import archive_path
+from revarq.adapters.github.http.archive_path import ARCHIVED_HEADERS, archive_path
 from revarq.adapters.github.http.http_client import HttpClient
 from revarq.adapters.github.http.http_types import HttpRequest, HttpResponse
 from revarq.adapters.storage.csv.atomic_file_writer import AtomicFileWriter
@@ -28,6 +28,10 @@ def _archivable_body(response: HttpResponse) -> Mapping[str, object] | None:
     return None if "errors" in body else body
 
 
+def _archived_headers(response: HttpResponse) -> dict[str, str]:
+    return {name: value for name, value in response.headers.items() if name in ARCHIVED_HEADERS}
+
+
 class RawResponseArchive:
     def __init__(self, inner: HttpClient, root: Path) -> None:
         self._inner = inner
@@ -38,20 +42,23 @@ class RawResponseArchive:
         response = self._inner.send(request)
         body = _archivable_body(response)
         if body is not None:
-            self._store(request, response.status, body)
+            self._store(request, response, body)
         return response
 
     def path_for(self, request: HttpRequest) -> Path:
         return archive_path(self._root, request)
 
-    def _store(self, request: HttpRequest, status: int, body: Mapping[str, object]) -> None:
+    def _store(
+        self, request: HttpRequest, response: HttpResponse, body: Mapping[str, object]
+    ) -> None:
         document = {
             "request": {
                 "method": request.method,
                 "url": request.url,
                 "json_body": None if request.json_body is None else dict(request.json_body),
             },
-            "status": status,
+            "status": response.status,
+            "headers": _archived_headers(response),
             "body": body,
         }
         self._writer.write_text(self.path_for(request), json.dumps(document, ensure_ascii=False))
