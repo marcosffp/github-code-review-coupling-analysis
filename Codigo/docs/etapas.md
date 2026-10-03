@@ -346,3 +346,121 @@ uv run revarq-compute-delta --config revarq.toml --only apache__kafka
 ```bash
 uv run revarq-compute-delta --config revarq.toml --force
 ```
+
+## Etapa 8: validar os arquivos do integrante
+
+**O que faz.** Confere os seis arquivos `_Pn` do integrante contra as regras da seção 3.9 do plano piloto e grava o relatório. Cada integrante roda antes de entregar os arquivos.
+
+```bash
+uv run revarq-validate --config revarq.toml
+```
+
+**Lê.** `repos_Pn.csv`, `releases_Pn.csv`, `pr_dados_Pn.csv`, `arestas_Pn.csv`, `acoplamento_Pn.csv`, `delta_pr_Pn.csv` e `logs/justificativas_Pn.txt`. Só funciona com o backend de armazenamento `csv`; com outro, o comando termina com código 2. Um arquivo que não existe é lido como vazio, e as regras reportam o que faltar. A validação não usa a rede e ignora `--only` e `--force`.
+
+**Escreve.** `logs/validacao_Pn.txt`, sempre por cima do anterior. Com tudo certo, o arquivo tem só a palavra `OK`. Com problemas, tem uma linha por violação, no formato `[regra] arquivo chave: mensagem`, por exemplo:
+
+```
+[minimum_pull_requests] pr_dados.csv apache__kafka: repository has 17 pull request(s), minimum is 20
+```
+
+O comando também mostra as violações como unidades que falharam e termina com **código 1** se houver alguma.
+
+**As regras.** São oito regras, e cada uma é uma classe de `domain/validation/`:
+
+| Regra (código) | O que confere |
+|---|---|
+| `window_matches_releases` | A `janela` de cada PR é a que o `merged_at` e as releases do repositório determinam. Se as releases não formam janelas, a violação aponta `releases.csv`. |
+| `instability_matches_coupling` | `i = ce / (ca + ce)` (tolerância de 0,00005) e `i` vazio se e somente se `ca + ce = 0`. |
+| `edge_commits_are_known` | Todo `commit_sha` de `arestas` é commit de uma release ou `sha_pre`/`sha_pos` de um ΔI do mesmo repositório. |
+| `edge_paths_are_relative` | Origem e destino das arestas são caminhos relativos: sem espaços nas pontas, sem `/` ou `\` no início, sem letra de unidade, sem `~`, sem `://` e sem segmento `..`. |
+| `extractor_consistent_per_repo` | Cada repositório tem um único extrator, igual em `arestas` e `acoplamento`, e nunca vazio. |
+| `starter_has_all_releases` | Todo titular tem `R0` a `R5` em `releases` e em `acoplamento`, o `commit_sha` do acoplamento é o da release e não há índice além de `R5`. |
+| `minimum_pull_requests` | Todo titular tem pelo menos 20 PRs, salvo justificativa. |
+| `delta_sample_consistency` | `amostra_delta = 1` se e somente se há linha em `delta_pr`, não há `delta_pr` sem PR e cada titular tem exatamente 3 PRs na amostra. |
+
+Os limites das regras (6 releases, 20 PRs e 3 PRs de ΔI) são os padrões do código e não mudam com `[selection]`.
+
+Duas violações vêm da leitura, não de regras:
+
+- `format`: o arquivo não pôde ser lido (cabeçalho com colunas faltando, sobrando ou fora de ordem; número de células errado; valor fora do formato, como SHA que não tem 40 caracteres, data fora de UTC, `NA` ou `-` no lugar de vazio; ou registro que quebra uma invariante, como `merged_at` antes de `created_at`, `arquivos_discutidos` maior que `arquivos_alterados` ou `i` fora de [0, 1]). A leitura descarta o arquivo inteiro, então as regras seguintes o veem vazio. Corrija o `format` primeiro.
+- `duplicate_key`: a mesma chave aparece mais de uma vez no arquivo.
+
+**Justificativas.** Um titular com menos de 20 PRs só passa se estiver em `logs/justificativas_Pn.txt`, uma linha por repositório no formato `<repo_id>: <motivo>`. Linhas vazias e linhas que começam com `#` são ignoradas. A justificativa vale só para a regra `minimum_pull_requests`. Uma linha mal formada (sem `:`, motivo vazio ou `repo_id` inválido) é erro de configuração, com o número da linha, e o comando termina com código 2. Exemplo do arquivo:
+
+```
+# repositórios com menos de 20 PRs elegíveis
+apache__kafka: só 18 PRs elegíveis nas cinco janelas
+```
+
+## Etapa 9: consolidar os arquivos dos integrantes
+
+**O que faz.** Junta os arquivos dos seis integrantes em arquivos únicos e gera a lista final de titulares.
+
+```bash
+uv run revarq-consolidate --config revarq.toml
+```
+
+**Lê.** Os arquivos `_P1` a `_P6` de `releases`, `pr_dados`, `arestas`, `acoplamento`, `delta_pr` e `repos`, todos em `dados/`. Arquivo de integrante ausente conta como vazio. A consolidação não valida; rode a etapa 8 de cada integrante antes.
+
+**Escreve.**
+
+- `dados/repos_consolidado.csv`: todas as linhas de `repos` dos seis integrantes (titulares, reservas e rejeitados).
+- `dados/repos_final.csv`: só os repositórios `titular`. É a lista congelada do estudo.
+- `dados/releases_consolidado.csv`, `pr_dados_consolidado.csv`, `arestas_consolidado.csv`, `acoplamento_consolidado.csv` e `delta_pr_consolidado.csv`: só as linhas dos repositórios de `repos_final.csv`.
+
+As colunas são as dos arquivos `_Pn`.
+
+**Conflito entre integrantes.** Se a mesma chave aparece em arquivos de integrantes diferentes (mesmo em um repositório descartado), a etapa aborta com `ContractViolation` (`<arquivo>: key <chave> appears in members P1, P2`) e código 1, antes de gravar qualquer arquivo. O arquivo volta ao dono para correção. As gravações são feitas por inteiro (`overwrite`): rodar de novo reconstrói os consolidados, e uma falha no meio de uma rodada se resolve rodando de novo.
+
+## Etapa 10: calcular as métricas
+
+**O que faz.** Calcula as métricas de cada PR e de cada release sobre os consolidados.
+
+```bash
+uv run revarq-compute-metrics --config revarq.toml
+```
+
+**Lê.** `dados/pr_dados_consolidado.csv`, `delta_pr_consolidado.csv`, `acoplamento_consolidado.csv` e `releases_consolidado.csv`. Com os consolidados de PRs ou de releases vazios ou ausentes, a etapa aborta com `run revarq-consolidate first; run revarq-validate` e código 1. Ignora `--only` e `--force`.
+
+**Escreve** (por inteiro a cada execução):
+
+- `metricas/metricas_pr_consolidado.csv`. Colunas: `repo_id`, `pr_id`, `dr`, `ti`, `ar`, `sar`, `delta_i`, `delta_relativo`, `linhas_alteradas`, `modulos_prop`, `tipo_pr`.
+- `metricas/metricas_release_consolidado.csv`. Colunas: `repo_id`, `release_idx`, `asi`, `delta_i_release`, `sar_medio_periodo`.
+
+**Fórmulas por PR.**
+
+| Métrica | Fórmula |
+|---|---|
+| `dr` (densidade de revisão) | `n_comentarios / arquivos_alterados` |
+| `ti` (taxa de iteração) | `n_iteracoes / dias_abertos`, com `dias_abertos = max(tempo_merge_h / 24, 1)` (D6) |
+| `ar` (abrangência relativa) | `arquivos_discutidos / arquivos_alterados` |
+| `sar` (score de atividade de revisão) | `0,25 × norm(dr) + 0,25 × norm(ti) + 0,25 × norm(ar) + 0,25 × norm(n_revisores)` (D1) |
+| `modulos_prop` | `n_modulos_tocados / total_modulos` (com `total_modulos` menor que 1 a etapa aborta) |
+| `delta_i`, `delta_relativo` | Os de `delta_pr_consolidado.csv`, só para PRs com `status_calculo = ok`; vazios nos demais |
+| `linhas_alteradas`, `tipo_pr` | Copiados de `pr_dados` |
+
+`norm` é a normalização min-max `(x − mínimo) / (máximo − mínimo)`, ajustada sobre **todos** os PRs consolidados. Uma coluna constante contribui 0 ao SAR.
+
+**Fórmulas por release.**
+
+| Métrica | Fórmula |
+|---|---|
+| `asi` | Média de `i` dos módulos da release com `i` preenchido; vazio se nenhum tem |
+| `delta_i_release` | `asi(r) − asi(r−1)`; vazio em `R0` e quando um dos dois `asi` falta |
+| `sar_medio_periodo` | Média do `sar` dos PRs da janela que fecha na release `r`; vazio em `R0` e sem PRs |
+
+Um delta repetido, um delta de PR desconhecido, um acoplamento de release desconhecida ou um PR sem métrica abortam a etapa com `ContractViolation` e a sugestão de rodar `revarq-validate`.
+
+## Etapa 11: analisar (RQ1 a RQ4)
+
+**O que faz.** Responde às perguntas de pesquisa com tabelas e gráficos, a partir dos arquivos consolidados e das métricas.
+
+```bash
+uv run revarq-analyze --config revarq.toml
+```
+
+**Lê.** `metricas/metricas_pr_consolidado.csv`, `metricas/metricas_release_consolidado.csv`, `dados/pr_dados_consolidado.csv` e `dados/repos_consolidado.csv` (só os titulares). Qualquer um dos quatro ausente ou vazio aborta a etapa com `run revarq-compute-metrics first` e código 1, antes de qualquer análise. Ignora `--only` e `--force`.
+
+**Escreve.** Em `analise/`: `rq1_descritivas.csv`, `rq1_concentracao.csv`, `rq2_asi_por_release.csv`, `rq2_tendencia_por_repo.csv`, `rq2_resumo_linguagem.csv`, `rq3_correlacao.csv`, `rq3_regressao.csv`, `rq4_correlacao.csv` e `rq4_regressao.csv`. Em `graficos/`: `rq1_hist_dr.png`, `rq1_hist_ti.png`, `rq1_hist_ar.png`, `rq1_hist_sar.png`, `rq1_hist_n_revisores.png`, `rq2_asi_linhas.png`, `rq3_sar_delta_relativo.png` e `rq4_sar_delta_release.png`.
+
+As quatro análises rodam em ordem e de forma independente: se uma falha, as outras ainda rodam e, no fim, a etapa termina com código 1 e `analyses failed: rq3` (por exemplo). O significado de cada coluna e como interpretar os números estão na página de análise.
