@@ -73,7 +73,7 @@ O teste `tests/unit/test_architecture.py` lê os `import` de cada arquivo e falh
 | `ChartRenderer` (`chart_renderer.py`) | Desenha gráficos descritos por dados | `MatplotlibChartRenderer` |
 | `StatisticalTests` (`statistical_tests.py`) | Descritivas, Spearman, tendência, OLS | `AnalysisStatistics` (scipy e statsmodels) |
 
-Os adapters HTTP do GitHub são decorators empilhados sobre a mesma interface; veja a página de resiliência. As etapas estão descritas na página de etapas.
+Os adapters HTTP do GitHub são decorators empilhados sobre a mesma interface; veja a página de resiliência. As etapas estão descritas na página de [etapas](etapas.md).
 
 ## Strategy + factory
 

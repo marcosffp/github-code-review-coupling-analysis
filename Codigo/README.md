@@ -209,3 +209,4 @@ Codigo/
 ## Documentação
 
 - [Arquitetura](docs/arquitetura.md): camadas, portas, factories e como criar um adapter novo.
+- [Etapas](docs/etapas.md): o que cada uma das 11 etapas lê, escreve e decide.
