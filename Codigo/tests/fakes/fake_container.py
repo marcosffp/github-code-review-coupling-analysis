@@ -24,6 +24,7 @@ _STAGE_METHODS: Final = frozenset(
         "validate_data",
         "consolidate",
         "compute_metrics",
+        "analyze",
     }
 )
 
