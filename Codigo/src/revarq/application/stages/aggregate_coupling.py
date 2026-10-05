@@ -173,9 +173,7 @@ class AggregateCoupling:
         coupling = module_coupling(snapshot, _file_edges(found))
         return [_record(release, extractor, module, found) for module, found in coupling.items()]
 
-    def _write_records(
-        self, release: ReleaseRecord, records: Iterable[CouplingRecord]
-    ) -> None:
+    def _write_records(self, release: ReleaseRecord, records: Iterable[CouplingRecord]) -> None:
         self._coupling.replace_matching(
             lambda record: (
                 record.repo_id == release.repo_id and record.release_index == release.release_index

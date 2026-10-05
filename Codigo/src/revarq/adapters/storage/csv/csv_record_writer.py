@@ -33,9 +33,7 @@ class CsvRecordWriter[R]:
         kept = [record for record in current if not predicate(record)]
         self._store([*kept, *records])
 
-    def replace_matching_many(
-        self, predicate: Callable[[R], bool], records: Iterable[R]
-    ) -> None:
+    def replace_matching_many(self, predicate: Callable[[R], bool], records: Iterable[R]) -> None:
         """Substitui várias unidades com uma única leitura e escrita atômica."""
         current = self._loaded_records()
         kept = [record for record in current if not predicate(record)]

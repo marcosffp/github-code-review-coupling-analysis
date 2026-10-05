@@ -121,7 +121,7 @@ class EvaluateCandidates:
     def ready(self) -> bool:
         if self._reader is None:
             return False
-        approved = {language: 0 for language in Language}
+        approved = dict.fromkeys(Language, 0)
         for record in self._reader.read_all():
             if record.accepted:
                 approved[record.language] += 1
