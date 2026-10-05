@@ -1,16 +1,8 @@
 # Artefatos do projeto
 
-Este diretório mantém os artefatos do projeto. 
+Este diretório mantém os artefatos do projeto.
 
-
-Liste os artefatos produzidos, com suas localizações e descrição do conteúdo.
-
-Por exemplo, pode-se criar um diretório "atas", que seria descrito da seguinte forma:
-* `/atas`
-	* **Ata_xx_ago_20xx.docx**: Ata de reunião do dia xx de agosto de 20xx.
-
-Pode-se também criar um diretório "canvas", que seria descrito da seguinte forma:
-* `/canvas`
-	* **BusinessModelCanvas.pdf**: Canvas do modelo de negócios.
-
-Assim, sucessivamente para outros artefatos como `processos` e `DER`, etc.
+* `/Artefatos`
+	* **TI_GQM_atualizado(1).docx**: GQM do estudo (contexto, objetivo, definição de atividade de revisão, RQ1 a RQ4 com hipóteses e métricas).
+	* **plano_piloto.md**: plano do piloto (escopo, critérios de seleção C1 a C12, decisões D1 a D8, divisão de tarefas).
+	* **respostas_rqs.md**: respostas às RQ1 a RQ4 com base nos resultados do piloto (`/dados/analise` e `/dados/graficos`), com a avaliação de cada hipótese e as limitações.
