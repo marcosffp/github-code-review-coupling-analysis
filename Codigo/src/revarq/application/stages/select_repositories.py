@@ -2,6 +2,7 @@
 
 from collections.abc import Callable, Mapping, Sequence
 from collections.abc import Set as AbstractSet
+from itertools import islice
 from typing import Final, Protocol
 
 from revarq.application.stage_options import StageOptions
@@ -17,7 +18,7 @@ from revarq.domain.models.repo_id import RepoId
 from revarq.ports.progress_store import ProgressStore
 from revarq.ports.repository_search import RepositorySearch
 from revarq.ports.run_logger import RunLogger
-from revarq.ports.storage import RecordWriter
+from revarq.ports.storage import RecordReader, RecordWriter
 
 __all__ = ["EvaluateCandidates", "SelectRepositories"]
 
@@ -28,6 +29,8 @@ class _Evaluation(Protocol):
     def search_units(self) -> Mapping[str, _Unit]: ...
 
     def evaluate(self, units: Mapping[str, _Unit], options: StageOptions) -> RunSummary: ...
+
+    def ready(self) -> bool: ...
 
 
 class _Draw(Protocol):
@@ -59,6 +62,10 @@ class EvaluateCandidates:
         logger: RunLogger,
         min_stars: int,
         search_limit: int,
+        starters: int = 20,
+        reserves: int = 4,
+        stop_when_ready: bool = False,
+        reader: RecordReader[CandidateRecord] | None = None,
     ) -> None:
         self._search = search
         self._evidence_factory = evidence_factory
@@ -68,6 +75,9 @@ class EvaluateCandidates:
         self._logger = logger
         self._min_stars = min_stars
         self._search_limit = search_limit
+        self._target = starters + reserves
+        self._stop_when_ready = stop_when_ready
+        self._reader = reader
 
     def search_units(self) -> Mapping[str, _Unit]:
         """Os candidatos de todas as linguagens, por unidade, sem filtrar por ``only``."""
@@ -83,10 +93,39 @@ class EvaluateCandidates:
     def evaluate(self, units: Mapping[str, _Unit], options: StageOptions) -> RunSummary:
         """Avalia as unidades que ``options.only`` seleciona."""
         chosen = {name: unit for name, unit in units.items() if options.selects(unit[1])}
+        if self._stop_when_ready and self._reader is not None and not options.only:
+            return self._evaluate_in_batches(chosen, options)
+        return self._evaluate_all(chosen, options)
+
+    def _evaluate_all(self, chosen: Mapping[str, _Unit], options: StageOptions) -> RunSummary:
         runner = UnitOfWorkRunner(
             self.STAGE, self._progress, options.skip_policy(self._progress), self._logger
         )
         return runner.run(chosen, lambda name: self._evaluate(name, chosen[name]))
+
+    def _evaluate_in_batches(
+        self, chosen: Mapping[str, _Unit], options: StageOptions
+    ) -> RunSummary:
+        pending = dict(chosen)
+        summary = RunSummary((), (), ())
+        while pending and not self.ready():
+            batch = dict(islice(pending.items(), 25))
+            batch_summary = self._evaluate_all(batch, options)
+            summary = _merged(summary, batch_summary)
+            for unit in batch:
+                pending.pop(unit, None)
+            if batch_summary.has_failures:
+                break
+        return summary
+
+    def ready(self) -> bool:
+        if self._reader is None:
+            return False
+        approved = {language: 0 for language in Language}
+        for record in self._reader.read_all():
+            if record.accepted:
+                approved[record.language] += 1
+        return all(count >= self._target for count in approved.values())
 
     def _evaluate(self, unit: str, target: _Unit) -> None:
         language, repo = target
@@ -141,6 +180,8 @@ class SelectRepositories:
         return _merged(summary, drawn)
 
     def _unfinished(self, units: Mapping[str, _Unit]) -> int:
+        if self._evaluate.ready():
+            return 0
         stage = EvaluateCandidates.STAGE
         statuses = (self._progress.status_of(stage, unit) for unit in units)
         return sum(status is not ProgressStatus.OK for status in statuses)

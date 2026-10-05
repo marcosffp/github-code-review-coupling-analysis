@@ -17,9 +17,12 @@ class SelectionConfig:
     releases_per_repo: int = 6
     prs_per_repo: int = 20
     delta_sample_size: int = 3
+    stop_when_ready: bool = False
 
     def __post_init__(self) -> None:
         for field in fields(self):
+            if field.name == "stop_when_ready":
+                continue
             _require_minimum(f"selection.{field.name}", getattr(self, field.name), 1)
         if self.search_limit > _MAX_SEARCH_LIMIT:
             raise ConfigurationError(f"selection.search_limit must be at most {_MAX_SEARCH_LIMIT}")

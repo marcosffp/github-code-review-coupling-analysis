@@ -48,6 +48,7 @@ reserves_per_language = 4   # reservas por linguagem
 releases_per_repo = 6       # releases estáveis sorteadas por repositório (define as janelas)
 prs_per_repo = 20           # PRs sorteados por repositório
 delta_sample_size = 3       # PRs da amostra de ΔI por repositório
+stop_when_ready = false      # para quando já houver titulares e reservas por linguagem
 
 [criteria]                   # limiares de C1 a C12 (padrões do plano piloto)
 min_stars = 1000             # C3

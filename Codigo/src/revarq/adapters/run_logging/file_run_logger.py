@@ -19,6 +19,9 @@ class FileRunLogger:
     def failure(self, unit: str, reason: str) -> None:
         self._append("FAILURE", f"{unit}: {reason}")
 
+    def timing(self, stage: str, unit: str, status: str, seconds: float) -> None:
+        self._append("TIMING", f"{stage}:{unit}: {status} after {seconds:.3f}s")
+
     def _append(self, level: str, message: str) -> None:
         self._path.parent.mkdir(parents=True, exist_ok=True)
         with self._path.open("a", encoding="utf-8") as handle:

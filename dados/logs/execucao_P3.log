@@ -1,0 +1,95 @@
+2026-10-05T05:30:48Z TIMING collect-releases:andymik90__aperant: completed after 0.010s
+2026-10-05T05:30:48Z TIMING collect-releases:ant-design__ant-design: completed after 0.065s
+2026-10-05T05:30:48Z TIMING collect-releases:heroic-games-launcher__heroicgameslauncher: completed after 0.016s
+2026-10-05T05:30:48Z TIMING collect-releases:infisical__infisical: completed after 0.079s
+2026-10-05T05:30:48Z TIMING collect-releases:kong__insomnia: completed after 0.121s
+2026-10-05T05:30:48Z FAILURE microsoft__vscode: tag 'translation/20170127.01': target is a Tag, not a commit
+2026-10-05T05:30:48Z TIMING collect-releases:microsoft__vscode: completed after 0.043s
+2026-10-05T05:30:48Z TIMING collect-releases:nvidia__nemoclaw: completed after 0.020s
+2026-10-05T05:30:49Z TIMING collect-releases:storybookjs__storybook: completed after 0.193s
+2026-10-05T05:30:49Z TIMING collect-releases:strapi__strapi: completed after 0.046s
+2026-10-05T05:30:49Z TIMING collect-releases:supermemoryai__supermemory: completed after 0.008s
+2026-10-05T05:30:49Z TIMING collect-releases:tradingview__lightweight-charts: completed after 0.012s
+2026-10-05T05:30:50Z TIMING collect-releases:vercel__vercel: completed after 0.878s
+2026-10-05T05:31:58Z FAILURE ant-design__ant-design: C11: 1 production modules, need 5
+2026-10-05T05:31:58Z INFO P3: reserve promoted to replace ant-design__ant-design
+2026-10-05T05:31:58Z TIMING check-repository:ant-design__ant-design: completed after 11.364s
+2026-10-05T05:32:03Z FAILURE heroic-games-launcher__heroicgameslauncher: C11: 1 production modules, need 5
+2026-10-05T05:32:03Z INFO P3: reserve promoted to replace heroic-games-launcher__heroicgameslauncher
+2026-10-05T05:32:03Z TIMING check-repository:heroic-games-launcher__heroicgameslauncher: completed after 4.542s
+2026-10-05T05:32:28Z TIMING check-repository:kong__insomnia: completed after 25.347s
+2026-10-05T05:33:18Z FAILURE microsoft__vscode: C11: 1 production modules, need 5
+2026-10-05T05:33:18Z FAILURE microsoft__vscode: C11 (no reserve left): P3 cannot replace microsoft__vscode
+2026-10-05T05:33:18Z TIMING check-repository:microsoft__vscode: completed after 49.611s
+2026-10-05T05:33:35Z FAILURE nvidia__nemoclaw: C11: 1 production modules, need 5
+2026-10-05T05:33:35Z FAILURE nvidia__nemoclaw: C11 (no reserve left): P3 cannot replace nvidia__nemoclaw
+2026-10-05T05:33:35Z TIMING check-repository:nvidia__nemoclaw: completed after 17.115s
+2026-10-05T05:34:55Z TIMING check-repository:storybookjs__storybook: completed after 80.437s
+2026-10-05T05:35:39Z TIMING check-repository:strapi__strapi: completed after 43.993s
+2026-10-05T05:36:01Z TIMING check-repository:supermemoryai__supermemory: completed after 21.842s
+2026-10-05T05:36:19Z TIMING check-repository:tradingview__lightweight-charts: completed after 18.026s
+2026-10-05T05:37:23Z TIMING check-repository:vercel__vercel: completed after 63.536s
+2026-10-05T05:37:28Z FAILURE andymik90__aperant: C11: 1 production modules, need 5
+2026-10-05T05:37:28Z FAILURE andymik90__aperant: C11 (no reserve left): P3 cannot replace andymik90__aperant
+2026-10-05T05:37:28Z TIMING check-repository:andymik90__aperant: completed after 5.228s
+2026-10-05T05:38:46Z FAILURE infisical__infisical: C11: 1 production modules, need 5
+2026-10-05T05:38:46Z FAILURE infisical__infisical: C11 (no reserve left): P3 cannot replace infisical__infisical
+2026-10-05T05:38:46Z TIMING check-repository:infisical__infisical: completed after 77.785s
+2026-10-05T05:39:56Z TIMING collect-pull-requests:kong__insomnia: completed after 6.517s
+2026-10-05T05:40:05Z TIMING collect-pull-requests:storybookjs__storybook: completed after 8.884s
+2026-10-05T05:40:13Z TIMING collect-pull-requests:strapi__strapi: completed after 8.453s
+2026-10-05T05:40:19Z TIMING collect-pull-requests:supermemoryai__supermemory: completed after 5.774s
+2026-10-05T05:40:24Z TIMING collect-pull-requests:tradingview__lightweight-charts: completed after 5.544s
+2026-10-05T05:40:33Z TIMING collect-pull-requests:vercel__vercel: completed after 8.544s
+2026-10-05T05:41:19Z INFO kong__insomnia@7a81c4855ba385111df7d638ca039637e4effc3c: 85 unresolved imports
+2026-10-05T05:41:35Z INFO kong__insomnia@30b67fe316045895b072fc44e36730fc1cbbb38b: 85 unresolved imports
+2026-10-05T05:41:53Z INFO kong__insomnia@42da65f6bb770420d8d4a341f9d47591bbee118b: 85 unresolved imports
+2026-10-05T05:42:12Z INFO kong__insomnia@86e18766d8b5ac11e60fef3c7f0ba1034c96c47e: 85 unresolved imports
+2026-10-05T05:42:30Z INFO kong__insomnia@3363e459655ff7a06cf17d219e60903dc0a028c0: 105 unresolved imports
+2026-10-05T05:42:44Z INFO kong__insomnia@6d5fe736ca9df9149a846753a559d26119751086: 108 unresolved imports
+2026-10-05T05:42:58Z INFO kong__insomnia@0cc0295207ac861e07609714f97fe06cff64c790: 85 unresolved imports
+2026-10-05T05:43:10Z INFO kong__insomnia@4d84aea5ad8ace2083d2478e786055da3250b3ae: 85 unresolved imports
+2026-10-05T05:43:21Z INFO kong__insomnia@462ca47651dcdee0ec1161a94d26375eba14e25c: 85 unresolved imports
+2026-10-05T05:43:33Z INFO kong__insomnia@791b9ac8503779d8b3367f4c84dce92011389ceb: 85 unresolved imports
+2026-10-05T05:43:45Z INFO kong__insomnia@d4d3c25f122a27ae616ffbdeff6f27bc9202618c: 85 unresolved imports
+2026-10-05T05:43:55Z INFO kong__insomnia@700743e0fe374efd84d7661a77335a76839f5c1e: 85 unresolved imports
+2026-10-05T05:44:21Z INFO storybookjs__storybook@7c6fb3a5ecf4495d73de6d70f802251934e079bd: 2177 unresolved imports
+2026-10-05T05:44:43Z INFO storybookjs__storybook@6ef7d1ae816ebd5fb8bf84b8dec7d4a92410d73c: 2181 unresolved imports
+2026-10-05T05:45:04Z INFO storybookjs__storybook@8f561048949b3ce3674a71711942177a14e4e8f9: 2181 unresolved imports
+2026-10-05T05:45:24Z INFO storybookjs__storybook@a2db7526e1538a48bfa0529a881822e8074b2009: 2177 unresolved imports
+2026-10-05T05:45:47Z INFO storybookjs__storybook@a77777356be2aeaff89d7a2b25254db7b2318392: 2504 unresolved imports
+2026-10-05T05:46:12Z INFO storybookjs__storybook@a17b725f4069e0bda9dc87e3002063c726de8fbc: 2510 unresolved imports
+2026-10-05T05:46:38Z INFO storybookjs__storybook@20a7f1f9cc281a8fbad39e36422a2281f4598ec3: 2318 unresolved imports
+2026-10-05T05:47:04Z INFO storybookjs__storybook@0489f623bc8fbe9ddc7676750e881bb6120166ee: 2315 unresolved imports
+2026-10-05T05:47:29Z INFO storybookjs__storybook@c88ccda9fb59919e5c86d11354355355822db7ae: 2430 unresolved imports
+2026-10-05T05:47:51Z INFO storybookjs__storybook@f96ed2077aa32cd1aab2dcf32348f0265c8f756e: 2430 unresolved imports
+2026-10-05T05:48:18Z INFO storybookjs__storybook@104065ac6831b75b9f68f82d65c1c4d02af1ce57: 2497 unresolved imports
+2026-10-05T05:48:42Z INFO storybookjs__storybook@8256cee6c95cf35dc8113cf179c9b7bea487f327: 2497 unresolved imports
+2026-10-05T05:49:12Z INFO strapi__strapi@6cfe189e788bc8f0261a2a12aaa732c506752998: 1082 unresolved imports
+2026-10-05T05:49:37Z INFO strapi__strapi@99800b107996c39a68786473792f94103352de2d: 1089 unresolved imports
+2026-10-05T05:50:04Z INFO strapi__strapi@4576739631b0534dd7464e3ca85e068fa57dfba5: 1094 unresolved imports
+2026-10-05T05:50:32Z INFO strapi__strapi@2986acf70cb905fe82293eb90138cfac715b8cde: 1110 unresolved imports
+2026-10-05T05:51:00Z INFO strapi__strapi@7a67a8889969c981aede3d303aaf4949fceab262: 1110 unresolved imports
+2026-10-05T05:51:27Z INFO strapi__strapi@64145e1b4fc1bac8bc4f84d51c88d0e9f139e826: 1113 unresolved imports
+2026-10-05T05:51:50Z INFO strapi__strapi@bbfe4efd60a7908d9273ade21438e3b66a81bb4e: 1086 unresolved imports
+2026-10-05T05:52:18Z INFO strapi__strapi@cc2fb78ce0a1d4d9be7c5dfee21661406a25d8b4: 1086 unresolved imports
+2026-10-05T05:52:46Z INFO strapi__strapi@8d6fe60304385812b13188ac97a9ab0ef1abf70a: 1112 unresolved imports
+2026-10-05T05:53:14Z INFO strapi__strapi@f926352ab3b1b6e6326ad5b86fe29f15d0a688ca: 1112 unresolved imports
+2026-10-05T05:53:40Z INFO strapi__strapi@e1c6e316ad241ec0b32906397e06e27a3e2948f7: 1113 unresolved imports
+2026-10-05T05:54:07Z INFO strapi__strapi@36d734a763bfce72f0ab79907ba426acd4218166: 1113 unresolved imports
+2026-10-05T05:57:22Z INFO tradingview__lightweight-charts@bf1ac13ac434d813b14096b558398aa615211923: 21 unresolved imports
+2026-10-05T05:59:01Z INFO vercel__vercel@c7693666e46d3e2406f0026435fd0a19f80d84af: 185 unresolved imports
+2026-10-05T05:59:43Z INFO vercel__vercel@e38f9af6f9a823ee81d2ae1ed6b7ca5816a37a48: 185 unresolved imports
+2026-10-05T06:00:14Z INFO vercel__vercel@e9e95f9ac8727b439a62c254f008c0fd16458356: 185 unresolved imports
+2026-10-05T06:00:51Z INFO vercel__vercel@689dd7f50843bba2a9439cfa7767f266760c423e: 185 unresolved imports
+2026-10-05T06:01:24Z INFO vercel__vercel@f44589934a870fbe0eadfb4360083ddc6c3d3221: 185 unresolved imports
+2026-10-05T06:01:59Z INFO vercel__vercel@6331571e2fe14de31a01d00deead9e7a349e53a6: 186 unresolved imports
+2026-10-05T06:02:49Z INFO vercel__vercel@450252017f84a5599961498e6db92e28129c1999: 185 unresolved imports
+2026-10-05T06:03:21Z INFO vercel__vercel@c71e6f96c818cb36278cb03ef83bb484dba8e2d2: 185 unresolved imports
+2026-10-05T06:04:01Z INFO vercel__vercel@8b8a729236f74801834ba0e17efe75c835df927c: 186 unresolved imports
+2026-10-05T06:04:35Z INFO vercel__vercel@c006a5fcdbcc6483b96fad32b0ee57872ea93c38: 186 unresolved imports
+2026-10-05T06:05:12Z INFO vercel__vercel@57dec925a4cdac2b0e7646b721a96e2a6ffa13bb: 185 unresolved imports
+2026-10-05T06:05:48Z INFO vercel__vercel@a928d5a93d9346b2131e676c7395a463d39961ac: 185 unresolved imports
+2026-10-05T06:08:18Z FAILURE tradingview__lightweight-charts#1930: no instability defined for the touched modules at parent and merge commit
+2026-10-05T06:08:18Z FAILURE tradingview__lightweight-charts#2064: no instability defined for the touched modules at parent and merge commit
+2026-10-05T06:08:18Z FAILURE tradingview__lightweight-charts#2095: no instability defined for the touched modules at parent and merge commit

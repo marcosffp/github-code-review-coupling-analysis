@@ -17,6 +17,7 @@ from revarq.domain.errors import ContractViolation, PermanentError
 from revarq.domain.models.edge_record import EdgeRecord
 from revarq.domain.models.extraction import Extraction
 from revarq.domain.models.language import Language
+from revarq.domain.models.progress_status import ProgressStatus
 from revarq.domain.models.pull_request_record import PullRequestRecord
 from revarq.domain.models.repo_id import RepoId
 from revarq.domain.models.sha import Sha
@@ -86,10 +87,57 @@ class ExtractEdges:
     def run(self, options: StageOptions) -> RunSummary:
         """Processa os commits dos titulares selecionados por ``options``."""
         plan = self._plan(options)
+        batch_writer = getattr(self._edges, "replace_matching_many", None)
+        if callable(batch_writer):
+            return self._run_batched(plan, options, batch_writer)
         runner = UnitOfWorkRunner(
             self.STAGE, self._progress, options.skip_policy(self._progress), self._logger
         )
         return runner.run(plan.units(), lambda unit: self._work(unit, plan))
+
+    def _run_batched(
+        self, plan: _Plan, options: StageOptions, batch_writer: Callable[..., None]
+    ) -> RunSummary:
+        if plan.broken:
+            runner = UnitOfWorkRunner(
+                self.STAGE, self._progress, options.skip_policy(self._progress), self._logger
+            )
+            return runner.run(plan.units(), lambda unit: self._work(unit, plan))
+        policy = options.skip_policy(self._progress)
+        grouped: defaultdict[RepoId, list[tuple[str, _Target]]] = defaultdict(list)
+        for unit, target in plan.targets.items():
+            grouped[target.repo].append((unit, target))
+        completed: list[str] = []
+        skipped: list[str] = []
+        failed: list[str] = []
+        for items in grouped.values():
+            skipped_units = {unit for unit, _ in items if policy.should_skip(self.STAGE, unit)}
+            skipped.extend(skipped_units)
+            pending = [(unit, target) for unit, target in items if unit not in skipped_units]
+            records: list[EdgeRecord] = []
+            successful: list[tuple[str, _Target]] = []
+            for unit, target in pending:
+                try:
+                    with as_unit_error(unit):
+                        records.extend(self._records_for(unit, target))
+                    successful.append((unit, target))
+                except (PermanentError, ContractViolation) as error:
+                    self._logger.failure(unit, str(error))
+                    self._progress.mark(self.STAGE, unit, ProgressStatus.FAILURE, str(error))
+                    failed.append(unit)
+            if successful:
+                shas = {target.sha for _, target in successful}
+                repo = successful[0][1].repo
+                batch_writer(
+                    lambda record, repo=repo, shas=shas: (
+                        record.repo_id == repo and record.commit_sha in shas
+                    ),
+                    records,
+                )
+                for unit, _ in successful:
+                    self._progress.mark(self.STAGE, unit, ProgressStatus.OK)
+                    completed.append(unit)
+        return RunSummary(tuple(completed), tuple(skipped), tuple(failed))
 
     def _plan(self, options: StageOptions) -> _Plan:
         plan = _Plan()
@@ -114,6 +162,10 @@ class ExtractEdges:
             self._extract(unit, plan.targets[unit])
 
     def _extract(self, unit: str, target: _Target) -> None:
+        records = self._records_for(unit, target)
+        self._write(target, records)
+
+    def _records_for(self, unit: str, target: _Target) -> list[EdgeRecord]:
         language = self._inputs.roster.language_of(target.repo)
         snapshot = self._source.take(language, target.repo, target.sha)
         extraction = production_edges(
@@ -121,12 +173,12 @@ class ExtractEdges:
         )
         if extraction.unresolved > 0:
             self._logger.info(f"{unit}: {extraction.unresolved} unresolved imports")
-        self._write(target, extraction)
+        return list(_records(target, extraction))
 
-    def _write(self, target: _Target, extraction: Extraction) -> None:
+    def _write(self, target: _Target, records: Iterable[EdgeRecord]) -> None:
         self._edges.replace_matching(
             lambda record: record.repo_id == target.repo and record.commit_sha == target.sha,
-            _records(target, extraction),
+            records,
         )
 
 

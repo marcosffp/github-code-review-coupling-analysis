@@ -107,6 +107,7 @@ def _parse_selection(section: TomlSection) -> SelectionConfig:
         releases_per_repo=section.integer("releases_per_repo"),
         prs_per_repo=section.integer("prs_per_repo"),
         delta_sample_size=section.integer("delta_sample_size"),
+        stop_when_ready=section.boolean("stop_when_ready") if section.has("stop_when_ready") else False,
     )
 
 

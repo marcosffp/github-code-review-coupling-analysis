@@ -1,0 +1,13 @@
+repo_id,integrante,linguagem,n_releases_estaveis,n_prs_merged_total,pct_prs_com_revisao,pct_prs_bot,n_modulos,status,criterio_reprovado,posicao_sorteio
+andymik90__aperant,P3,typescript,21,557,0.6195,0.0000,1,rejeitado,C11,21
+ant-design__ant-design,P3,typescript,683,18467,0.9799,0.0804,1,rejeitado,C11,17
+heroic-games-launcher__heroicgameslauncher,P3,typescript,101,1888,0.7986,0.0833,1,rejeitado,C11,15
+infisical__infisical,P3,typescript,831,5371,0.7157,0.1176,1,rejeitado,C11,23
+kong__insomnia,P3,typescript,319,4314,1.0000,0.0000,9,titular,,19
+microsoft__vscode,P3,typescript,388,54810,1.0000,0.0491,1,rejeitado,C11,7
+nvidia__nemoclaw,P3,typescript,134,5930,0.8028,0.0229,1,rejeitado,C11,13
+storybookjs__storybook,P3,typescript,743,13413,0.9775,0.1543,53,titular,,9
+strapi__strapi,P3,typescript,349,10570,1.0000,0.1111,44,titular,,11
+supermemoryai__supermemory,P3,typescript,7,863,0.8416,0.0198,14,titular,,1
+tradingview__lightweight-charts,P3,typescript,50,524,0.9286,0.1429,16,titular,,5
+vercel__vercel,P3,typescript,1276,7911,0.8644,0.1695,50,titular,,3

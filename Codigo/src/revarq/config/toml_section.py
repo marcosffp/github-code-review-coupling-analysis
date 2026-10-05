@@ -53,6 +53,12 @@ class TomlSection:
             raise self._type_error(key, "an integer")
         return value
 
+    def boolean(self, key: str) -> bool:
+        value = self._require(key)
+        if not isinstance(value, bool):
+            raise self._type_error(key, "a boolean")
+        return value
+
     def number(self, key: str) -> float:
         value = self._require(key)
         if isinstance(value, bool) or not isinstance(value, int | float):

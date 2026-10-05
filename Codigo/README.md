@@ -93,6 +93,51 @@ A etapa 1 roda uma vez para o grupo e grava os arquivos dos seis integrantes (o 
 
 A ordem das etapas (cada comando em um bloco, sempre dentro de `Codigo/`):
 
+Para executar o fluxo inteiro sem acompanhar cada comando, use o orquestrador. Ele roda as
+etapas na ordem correta, processa P1 a P6 em serie e grava o andamento em
+`<run.data_dir>/logs/orquestrador.log`:
+
+```bash
+chmod +x scripts/run_pipeline.sh
+./scripts/run_pipeline.sh revarq.toml
+```
+
+Se o shell do ambiente for Fish:
+
+```fish
+set -x GITHUB_TOKENS 'SEU_TOKEN_1,SEU_TOKEN_2'
+chmod +x scripts/run_pipeline.fish
+./scripts/run_pipeline.fish revarq.toml
+```
+
+O script nao altera `revarq.toml`: cria configuracoes temporarias para cada integrante. Se uma
+etapa falhar por rede, rate limit ou uma unidade problematica, ela e tentada novamente ate duas
+vezes; as unidades ja concluidas sao puladas pelo checkpoint. Para alterar o numero de novas
+tentativas, use `REVARQ_RETRIES=0`, por exemplo. Nao execute duas instancias usando a mesma pasta
+de dados. O script aguarda cada comando terminar antes de iniciar o seguinte: a etapa 1 libera
+P1 a P6, cada integrante libera sua etapa seguinte, e as etapas 9 a 11 so iniciam depois da
+validacao dos seis integrantes. Se uma etapa esgotar as tentativas, o pipeline para em vez de
+rodar uma etapa dependente com dados incompletos; execute-o novamente para retomar pelos
+checkpoints.
+
+Para deixar a cadeia rodando apos fechar o terminal:
+
+```fish
+set -x GITHUB_TOKENS 'TOKEN_1,TOKEN_2,TOKEN_3'
+mkdir -p ../dados/logs
+nohup fish scripts/run_pipeline.fish revarq.toml \
+  >../dados/logs/orquestrador-console.log 2>&1 &
+set pipeline_pid $last_pid
+disown $pipeline_pid
+echo $pipeline_pid
+```
+
+O termino aparece como `pipeline completed` em `../dados/logs/orquestrador.log`. Para acompanhar:
+
+```fish
+tail -f ../dados/logs/orquestrador.log
+```
+
 ```bash
 uv run revarq-select-repos --config revarq.toml
 ```

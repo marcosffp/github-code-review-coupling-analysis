@@ -416,6 +416,10 @@ class Container:
             self.logger,
             self._config.criteria.min_stars,
             self._config.selection.search_limit,
+            self._config.selection.starters_per_language,
+            self._config.selection.reserves_per_language,
+            self._config.selection.stop_when_ready,
+            self._files.reader(CANDIDATES_SCHEMA),
         )
 
     def draw_repositories(self) -> DrawRepositories:

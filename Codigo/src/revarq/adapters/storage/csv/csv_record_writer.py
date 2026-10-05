@@ -14,6 +14,7 @@ from revarq.domain.errors import ContractViolation
 __all__ = ["CsvRecordWriter"]
 
 _MAX_REPORTED_KEYS = 5
+_MAX_CACHED_BYTES = 64 * 1024 * 1024
 
 
 class CsvRecordWriter[R]:
@@ -25,19 +26,44 @@ class CsvRecordWriter[R]:
         self._schema = schema
         self._file_writer = file_writer
         self._reader = CsvRecordReader(path, schema)
+        self._records: list[R] | None = None
 
     def replace_matching(self, predicate: Callable[[R], bool], records: Iterable[R]) -> None:
-        kept = [record for record in self._reader.read_all() if not predicate(record)]
+        current = self._loaded_records()
+        kept = [record for record in current if not predicate(record)]
+        self._store([*kept, *records])
+
+    def replace_matching_many(
+        self, predicate: Callable[[R], bool], records: Iterable[R]
+    ) -> None:
+        """Substitui várias unidades com uma única leitura e escrita atômica."""
+        current = self._loaded_records()
+        kept = [record for record in current if not predicate(record)]
         self._store([*kept, *records])
 
     def overwrite(self, records: Iterable[R]) -> None:
         self._store(list(records))
+
+    def _loaded_records(self) -> list[R]:
+        if self._records is None:
+            records = self._reader.read_all()
+            if self._cache_allowed():
+                self._records = records
+            return records
+        return self._records
 
     def _store(self, records: list[R]) -> None:
         rows = [self._schema.encode(record) for record in records]
         self._require_unique_keys(rows)
         rows.sort(key=self._schema.key_of)
         self._file_writer.write_text(self._path, self._render(rows))
+        self._records = list(records) if self._cache_allowed() else None
+
+    def _cache_allowed(self) -> bool:
+        try:
+            return self._path.stat().st_size <= _MAX_CACHED_BYTES
+        except OSError:
+            return False
 
     def _require_unique_keys(self, rows: list[dict[str, str]]) -> None:
         counts = Counter(self._schema.key_of(row) for row in rows)

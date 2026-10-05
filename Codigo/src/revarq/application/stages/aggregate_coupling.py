@@ -1,6 +1,7 @@
 """Etapa 6: agrega as arestas de cada release em acoplamento por módulo."""
 
-from collections.abc import Iterable
+from collections import defaultdict
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
 from revarq.application.checked_selection import select_checked_starters
@@ -17,6 +18,7 @@ from revarq.domain.metrics.coupling_aggregator import ModuleCoupling
 from revarq.domain.models.coupling_record import CouplingRecord
 from revarq.domain.models.edge_record import EdgeRecord
 from revarq.domain.models.file_edge import FileEdge
+from revarq.domain.models.progress_status import ProgressStatus
 from revarq.domain.models.release_record import ReleaseRecord
 from revarq.domain.models.repo_id import RepoId
 from revarq.ports.progress_store import ProgressStore
@@ -78,10 +80,56 @@ class AggregateCoupling:
         """Processa as releases dos titulares selecionados por ``options``."""
         plan = self._plan(options)
         extracted = self._load_edges(options)
+        batch_writer = getattr(self._coupling, "replace_matching_many", None)
+        if callable(batch_writer) and not plan.broken:
+            return self._run_batched(plan, options, extracted, batch_writer)
         runner = UnitOfWorkRunner(
             self.STAGE, self._progress, options.skip_policy(self._progress), self._logger
         )
         return runner.run(plan.units(), lambda unit: self._work(unit, plan, extracted))
+
+    def _run_batched(
+        self,
+        plan: _Plan,
+        options: StageOptions,
+        extracted: ExtractedEdges,
+        batch_writer: Callable[..., None],
+    ) -> RunSummary:
+        policy = options.skip_policy(self._progress)
+        grouped: defaultdict[RepoId, list[tuple[str, ReleaseRecord]]] = defaultdict(list)
+        for unit, release in plan.releases.items():
+            grouped[release.repo_id].append((unit, release))
+        completed: list[str] = []
+        skipped: list[str] = []
+        failed: list[str] = []
+        for items in grouped.values():
+            skipped_units = {unit for unit, _ in items if policy.should_skip(self.STAGE, unit)}
+            skipped.extend(skipped_units)
+            pending = [(unit, release) for unit, release in items if unit not in skipped_units]
+            records: list[CouplingRecord] = []
+            successful: list[tuple[str, ReleaseRecord]] = []
+            for unit, release in pending:
+                try:
+                    with as_unit_error(unit):
+                        records.extend(self._records_for(unit, release, extracted))
+                    successful.append((unit, release))
+                except (PermanentError, ContractViolation) as error:
+                    self._logger.failure(unit, str(error))
+                    self._progress.mark(self.STAGE, unit, ProgressStatus.FAILURE, str(error))
+                    failed.append(unit)
+            if successful:
+                repo = successful[0][1].repo_id
+                releases = {release.release_index for _, release in successful}
+                batch_writer(
+                    lambda record, repo=repo, releases=releases: (
+                        record.repo_id == repo and record.release_index in releases
+                    ),
+                    records,
+                )
+                for unit, _ in successful:
+                    self._progress.mark(self.STAGE, unit, ProgressStatus.OK)
+                    completed.append(unit)
+        return RunSummary(tuple(completed), tuple(skipped), tuple(failed))
 
     def _load_edges(self, options: StageOptions) -> ExtractedEdges:
         selected = [e for e in self._inputs.edges.read_all() if options.selects(e.repo_id)]
@@ -109,6 +157,11 @@ class AggregateCoupling:
             self._aggregate(unit, plan.releases[unit], extracted)
 
     def _aggregate(self, unit: str, release: ReleaseRecord, extracted: ExtractedEdges) -> None:
+        self._write_records(release, self._records_for(unit, release, extracted))
+
+    def _records_for(
+        self, unit: str, release: ReleaseRecord, extracted: ExtractedEdges
+    ) -> list[CouplingRecord]:
         found = extracted.at(release.repo_id, release.commit_sha)
         if found is None:
             raise PermanentError(
@@ -118,12 +171,11 @@ class AggregateCoupling:
         language = self._inputs.roster.language_of(release.repo_id)
         snapshot = self._source.cache_for(language).get(release.repo_id, release.commit_sha)
         coupling = module_coupling(snapshot, _file_edges(found))
-        self._write(release, extractor, coupling)
+        return [_record(release, extractor, module, found) for module, found in coupling.items()]
 
-    def _write(
-        self, release: ReleaseRecord, extractor: str, coupling: dict[str, ModuleCoupling]
+    def _write_records(
+        self, release: ReleaseRecord, records: Iterable[CouplingRecord]
     ) -> None:
-        records = [_record(release, extractor, module, found) for module, found in coupling.items()]
         self._coupling.replace_matching(
             lambda record: (
                 record.repo_id == release.repo_id and record.release_index == release.release_index

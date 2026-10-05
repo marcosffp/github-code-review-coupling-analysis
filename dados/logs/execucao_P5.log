@@ -1,0 +1,40 @@
+2026-10-05T06:50:50Z TIMING collect-releases:crewaiinc__crewai: completed after 0.025s
+2026-10-05T06:50:50Z TIMING collect-releases:deepspeedai__deepspeed: completed after 0.014s
+2026-10-05T06:50:50Z TIMING collect-releases:exo-explore__exo: completed after 0.010s
+2026-10-05T06:50:50Z TIMING collect-releases:huggingface__transformers: completed after 0.027s
+2026-10-05T06:50:50Z TIMING collect-releases:lightning-ai__litgpt: completed after 0.010s
+2026-10-05T06:50:50Z TIMING collect-releases:nvidia-nemo__speech: completed after 0.012s
+2026-10-05T06:50:50Z TIMING collect-releases:onnx__onnx: completed after 0.010s
+2026-10-05T06:50:50Z TIMING collect-releases:optuna__optuna: completed after 0.012s
+2026-10-05T06:50:50Z TIMING collect-releases:pipecat-ai__pipecat: completed after 0.014s
+2026-10-05T06:50:50Z TIMING collect-releases:scipy__scipy: completed after 0.015s
+2026-10-05T06:50:50Z TIMING collect-releases:sqlfluff__sqlfluff: completed after 0.023s
+2026-10-05T06:50:50Z TIMING collect-releases:the-pr-agent__pr-agent: completed after 0.012s
+2026-10-05T06:52:12Z FAILURE crewaiinc__crewai: C11: 0 production modules, need 5
+2026-10-05T06:52:12Z INFO P5: reserve promoted to replace crewaiinc__crewai
+2026-10-05T06:52:12Z TIMING check-repository:crewaiinc__crewai: completed after 23.126s
+2026-10-05T06:52:29Z FAILURE deepspeedai__deepspeed: C11: 4 production modules, need 5
+2026-10-05T06:52:29Z INFO P5: reserve promoted to replace deepspeedai__deepspeed
+2026-10-05T06:52:30Z TIMING check-repository:deepspeedai__deepspeed: completed after 17.297s
+2026-10-05T06:52:48Z FAILURE huggingface__transformers: C11: 2 production modules, need 5
+2026-10-05T06:52:48Z FAILURE huggingface__transformers: C11 (no reserve left): P5 cannot replace huggingface__transformers
+2026-10-05T06:52:48Z TIMING check-repository:huggingface__transformers: completed after 18.804s
+2026-10-05T06:52:51Z TIMING check-repository:lightning-ai__litgpt: completed after 2.998s
+2026-10-05T06:52:56Z TIMING check-repository:onnx__onnx: completed after 5.075s
+2026-10-05T06:53:02Z TIMING check-repository:optuna__optuna: completed after 5.439s
+2026-10-05T06:53:11Z TIMING check-repository:pipecat-ai__pipecat: completed after 8.703s
+2026-10-05T06:53:23Z TIMING check-repository:scipy__scipy: completed after 12.417s
+2026-10-05T06:53:30Z TIMING check-repository:sqlfluff__sqlfluff: completed after 7.029s
+2026-10-05T06:53:34Z TIMING check-repository:the-pr-agent__pr-agent: completed after 3.701s
+2026-10-05T06:53:37Z TIMING check-repository:exo-explore__exo: completed after 3.461s
+2026-10-05T06:53:51Z FAILURE nvidia-nemo__speech: C11: 2 production modules, need 5
+2026-10-05T06:53:51Z FAILURE nvidia-nemo__speech: C11 (no reserve left): P5 cannot replace nvidia-nemo__speech
+2026-10-05T06:53:51Z TIMING check-repository:nvidia-nemo__speech: completed after 13.677s
+2026-10-05T06:54:56Z TIMING collect-pull-requests:exo-explore__exo: completed after 5.174s
+2026-10-05T06:55:00Z TIMING collect-pull-requests:lightning-ai__litgpt: completed after 3.768s
+2026-10-05T06:55:12Z TIMING collect-pull-requests:onnx__onnx: completed after 12.576s
+2026-10-05T06:55:17Z TIMING collect-pull-requests:optuna__optuna: completed after 4.566s
+2026-10-05T06:55:24Z TIMING collect-pull-requests:pipecat-ai__pipecat: completed after 6.500s
+2026-10-05T06:55:37Z TIMING collect-pull-requests:scipy__scipy: completed after 12.953s
+2026-10-05T06:55:44Z TIMING collect-pull-requests:sqlfluff__sqlfluff: completed after 7.539s
+2026-10-05T06:55:50Z TIMING collect-pull-requests:the-pr-agent__pr-agent: completed after 6.313s

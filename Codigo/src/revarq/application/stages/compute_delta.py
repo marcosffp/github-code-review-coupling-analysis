@@ -1,5 +1,7 @@
 """Etapa 7: calcula o ΔI dos PRs da amostra de ΔI."""
 
+from collections import defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from revarq.application.checked_selection import select_checked_starters
@@ -20,7 +22,9 @@ from revarq.domain.models.delta_record import DeltaRecord
 from revarq.domain.models.edge_record import EdgeRecord
 from revarq.domain.models.file_edge import FileEdge
 from revarq.domain.models.module_layout import ModuleLayout
+from revarq.domain.models.progress_status import ProgressStatus
 from revarq.domain.models.pull_request_record import PullRequestRecord
+from revarq.domain.models.repo_id import RepoId
 from revarq.ports.progress_store import ProgressStore
 from revarq.ports.run_logger import RunLogger
 from revarq.ports.storage import RecordReader, RecordWriter
@@ -84,10 +88,56 @@ class ComputeDelta:
         """Processa os PRs da amostra dos titulares selecionados por ``options``."""
         plan = self._plan(options)
         extracted = self._load_edges(options)
+        batch_writer = getattr(self._deltas, "replace_matching_many", None)
+        if callable(batch_writer) and not plan.broken:
+            return self._run_batched(plan, options, extracted, batch_writer)
         runner = UnitOfWorkRunner(
             self.STAGE, self._progress, options.skip_policy(self._progress), self._logger
         )
         return runner.run(plan.units(), lambda unit: self._work(unit, plan, extracted))
+
+    def _run_batched(
+        self,
+        plan: _Plan,
+        options: StageOptions,
+        extracted: ExtractedEdges,
+        batch_writer: Callable[..., None],
+    ) -> RunSummary:
+        policy = options.skip_policy(self._progress)
+        grouped: defaultdict[RepoId, list[tuple[str, PullRequestRecord]]] = defaultdict(list)
+        for unit, pr in plan.pull_requests.items():
+            grouped[pr.repo_id].append((unit, pr))
+        completed: list[str] = []
+        skipped: list[str] = []
+        failed: list[str] = []
+        for items in grouped.values():
+            skipped_units = {unit for unit, _ in items if policy.should_skip(self.STAGE, unit)}
+            skipped.extend(skipped_units)
+            pending = [(unit, pr) for unit, pr in items if unit not in skipped_units]
+            records: list[DeltaRecord] = []
+            successful: list[tuple[str, PullRequestRecord]] = []
+            for unit, pr in pending:
+                try:
+                    with as_unit_error(unit):
+                        records.append(self._delta(unit, pr, extracted))
+                    successful.append((unit, pr))
+                except PermanentError as error:
+                    self._logger.failure(unit, str(error))
+                    self._progress.mark(self.STAGE, unit, ProgressStatus.FAILURE, str(error))
+                    failed.append(unit)
+            if successful:
+                repo = successful[0][1].repo_id
+                prs = {pr.pr_id for _, pr in successful}
+                batch_writer(
+                    lambda record, repo=repo, prs=prs: (
+                        record.repo_id == repo and record.pr_id in prs
+                    ),
+                    records,
+                )
+                for unit, _ in successful:
+                    self._progress.mark(self.STAGE, unit, ProgressStatus.OK)
+                    completed.append(unit)
+        return RunSummary(tuple(completed), tuple(skipped), tuple(failed))
 
     def _load_edges(self, options: StageOptions) -> ExtractedEdges:
         selected = [e for e in self._inputs.edges.read_all() if options.selects(e.repo_id)]

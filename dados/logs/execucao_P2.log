@@ -1,0 +1,34 @@
+2026-10-04T14:38:05Z INFO apache__calcite: skipped, not checked yet (run revarq-check-repo)
+2026-10-04T14:38:05Z INFO apache__ignite: skipped, not checked yet (run revarq-check-repo)
+2026-10-04T14:38:05Z INFO apache__incubator-seata: skipped, not checked yet (run revarq-check-repo)
+2026-10-04T14:38:05Z INFO apache__shardingsphere: skipped, not checked yet (run revarq-check-repo)
+2026-10-04T14:38:05Z INFO apache__skywalking: skipped, not checked yet (run revarq-check-repo)
+2026-10-04T14:38:05Z INFO apache__zeppelin: skipped, not checked yet (run revarq-check-repo)
+2026-10-04T14:38:05Z INFO datalinkdc__dinky: skipped, not checked yet (run revarq-check-repo)
+2026-10-04T14:38:05Z INFO questdb__questdb: skipped, not checked yet (run revarq-check-repo)
+2026-10-04T14:38:05Z INFO robolectric__robolectric: skipped, not checked yet (run revarq-check-repo)
+2026-10-04T14:38:05Z INFO vespa-engine__vespa: skipped, not checked yet (run revarq-check-repo)
+2026-10-04T23:23:06Z TIMING check-repository:apache__calcite: completed after 145.085s
+2026-10-04T23:30:44Z TIMING check-repository:apache__ignite: completed after 457.976s
+2026-10-04T23:33:16Z TIMING check-repository:apache__incubator-seata: completed after 152.390s
+2026-10-04T23:35:58Z TIMING check-repository:apache__shardingsphere: completed after 162.273s
+2026-10-04T23:37:08Z TIMING check-repository:apache__skywalking: completed after 69.784s
+2026-10-04T23:38:24Z TIMING check-repository:apache__zeppelin: completed after 76.226s
+2026-10-04T23:39:22Z TIMING check-repository:datalinkdc__dinky: completed after 57.468s
+2026-10-04T23:39:39Z FAILURE questdb__questdb: C11: 3 production modules, need 5
+2026-10-04T23:39:39Z INFO P2: reserve promoted to replace questdb__questdb
+2026-10-04T23:39:39Z TIMING check-repository:questdb__questdb: completed after 16.933s
+2026-10-04T23:44:51Z TIMING check-repository:robolectric__robolectric: completed after 312.757s
+2026-10-04T23:49:21Z TIMING check-repository:vespa-engine__vespa: completed after 269.192s
+2026-10-04T23:51:16Z TIMING check-repository:agentscope-ai__agentscope-java: completed after 115.613s
+2026-10-04T23:51:49Z TIMING collect-pull-requests:agentscope-ai__agentscope-java: completed after 7.418s
+2026-10-04T23:51:59Z TIMING collect-pull-requests:apache__calcite: completed after 9.867s
+2026-10-04T23:52:28Z TIMING collect-pull-requests:apache__ignite: completed after 28.835s
+2026-10-04T23:52:39Z TIMING collect-pull-requests:apache__incubator-seata: completed after 11.077s
+2026-10-04T23:53:20Z TIMING collect-pull-requests:apache__shardingsphere: completed after 41.411s
+2026-10-04T23:53:30Z TIMING collect-pull-requests:apache__skywalking: completed after 9.734s
+2026-10-04T23:53:37Z TIMING collect-pull-requests:apache__zeppelin: completed after 6.871s
+2026-10-04T23:53:42Z TIMING collect-pull-requests:datalinkdc__dinky: completed after 5.040s
+2026-10-04T23:53:49Z TIMING collect-pull-requests:robolectric__robolectric: completed after 6.904s
+2026-10-04T23:53:57Z TIMING collect-pull-requests:vespa-engine__vespa: completed after 8.648s
+2026-10-05T05:26:57Z INFO apache__skywalking#13703: touched modules missing from the layout: parent: oap-server/server-library/library-batch-queue

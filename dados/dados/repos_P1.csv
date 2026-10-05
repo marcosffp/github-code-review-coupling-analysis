@@ -1,0 +1,13 @@
+repo_id,integrante,linguagem,n_releases_estaveis,n_prs_merged_total,pct_prs_com_revisao,pct_prs_bot,n_modulos,status,criterio_reprovado,posicao_sorteio
+apache__beam,P1,java,66,22833,0.9834,0.2075,150,titular,,17
+apache__hadoop,P1,java,157,4942,0.9992,0.0015,74,titular,,21
+apache__lucene,P1,java,433,3867,0.6429,0.3036,2,rejeitado,C11,3
+apache__nifi,P1,java,65,2536,0.9908,0.0206,419,titular,,9
+apache__rocketmq,P1,java,38,2969,1.0000,0.0000,16,titular,,11
+apache__shenyu,P1,java,19,3680,1.0000,0.0252,251,titular,,7
+apache__streampark,P1,java,16,2319,0.8487,0.0000,14,titular,,15
+dbeaver__dbeaver,P1,java,265,7641,0.7781,0.0000,1,rejeitado,C11,19
+libgdx__libgdx,P1,java,61,2839,0.8363,0.0000,0,rejeitado,C11,13
+prestodb__presto,P1,java,430,14048,1.0000,0.0224,119,titular,,23
+trinodb__trino,P1,java,414,16945,0.9878,0.3517,105,titular,,5
+uber__nullaway,P1,java,125,1124,1.0000,0.1117,24,titular,,1
