@@ -8,7 +8,7 @@ A definição do estudo (critérios C1 a C12, janelas, contrato de dados e decis
 
 ## Estado do projeto
 
-> **O pipeline ainda não foi executado contra o GitHub real.** O código foi testado só com fakes e fixtures (testes unitários e de ponta a ponta, sem rede e sem processos externos reais). A primeira execução de verdade pode revelar problemas que os testes não pegam, como mudanças no formato das respostas da API ou repositórios com layouts inesperados. Comece com poucos repositórios e leia os arquivos em `logs/`.
+> **O pipeline já foi executado sobre dados reais do GitHub.** Os dados coletados, as métricas (`dados/metricas/`), as tabelas de análise (`dados/analise/`), os gráficos (`dados/graficos/`) e os logs de validação (`dados/logs/`) estão versionados no repositório. O piloto cobre 46 repositórios e 920 PRs; as respostas a RQ1 a RQ4 estão em [`../Artefatos/respostas_rqs.md`](../Artefatos/respostas_rqs.md), e a forma de ler cada tabela está em [`docs/analise.md`](docs/analise.md). Para reproduzir só as métricas e a análise (etapas 10 e 11) não é preciso rede nem os arquivos de arestas: basta rodar `revarq-compute-metrics` e `revarq-analyze`. Os arquivos de arestas (ver "Dados") só são necessários para refazer as etapas 5 a 9. Ao rodar o pipeline de novo com outros repositórios, leia os arquivos em `logs/`.
 
 ## Requisitos
 
