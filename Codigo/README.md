@@ -259,3 +259,23 @@ Codigo/
 - [Análise](docs/analise.md): como rodar e interpretar as tabelas e os gráficos.
 - [Extratores](docs/extratores.md): instalação e uso do Depends, do dependency-cruiser e do grimp.
 - [Docker](docs/docker.md): contêiner opcional com todas as ferramentas.
+
+## Dados
+
+Os arquivos de arestas (`arestas_P*.csv` e `arestas_consolidado.csv`) são grandes
+demais para o GitHub e estão no Dropbox, compactados em `.csv.gz`:
+
+**Download:** https://www.dropbox.com/scl/fo/xdiinjznexdbueytou4x6/AFc6Y54xihlkGseMVa2oJbw?rlkey=rrgv204etenf9rija3mjzqkh7&st=74s5ez0n&dl=0
+
+### Como usar
+
+1. Baixe os arquivos do link acima para uma pasta local.
+2. Confira a integridade (opcional, dentro da pasta dos `.gz`):
+```bash
+   sha256sum -c SHA256SUMS.txt
+```
+3. Descompacte para `dados/dados/`:
+```bash
+   gunzip -k arestas_*.csv.gz
+   mv arestas_*.csv dados/dados/
+```
