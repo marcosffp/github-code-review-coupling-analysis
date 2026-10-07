@@ -205,3 +205,7 @@ O pipeline não trata `Ctrl+C` nem `SIGTERM` de forma especial: o processo para,
 - **Rate limit esgotado em todos os tokens.** O pipeline espera o reset sozinho. Se as esperas estourarem o limite (`github.max_rate_limit_waits`), a unidade falha com `TransientError` e basta rodar de novo mais tarde.
 - **Etapa abortada por `ContractViolation`.** Leia a mensagem (`<etapa> aborted: ...`). Ela aponta o arquivo ou a chave com problema. Corrija o dado e rode de novo.
 - **Erro de configuração (código 2).** Corrija o `revarq.toml`, a variável de ambiente ou a instalação da ferramenta que faltou e rode de novo. Nada foi perdido.
+
+### Configuração do git do usuário
+
+Os comandos `git` do pipeline rodam com `GIT_CONFIG_GLOBAL=/dev/null` e `GIT_CONFIG_NOSYSTEM=1`: a configuração global e a do sistema são ignoradas. Sem isso, um `url.git@github.com:.insteadOf https://github.com/` no `~/.gitconfig` troca o HTTPS por SSH, e o GitHub derruba conexões SSH simultâneas (`kex_exchange_identification: Connection reset`) quando se usa `--jobs` maior que 1. O pipeline só lê repositórios públicos, então não precisa de credenciais do git. Se um dia for necessário um proxy configurado no git, defina `HTTPS_PROXY` no ambiente.
