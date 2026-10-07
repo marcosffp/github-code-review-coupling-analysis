@@ -55,7 +55,7 @@ Seções de `revarq.example.toml`:
 
 | Seção | O que configura |
 |---|---|
-| `[run]` | Integrante (`member`), pasta de dados (`data_dir`), semente dos sorteios (`seed`, padrão 42) e, opcionalmente, o arquivo da tabela de `tipo_pr` (`pr_type_table`, ver `tipo_pr.example.toml`). |
+| `[run]` | Integrante (`member`), pasta de dados (`data_dir`), semente dos sorteios (`seed`, padrão 42), threads por etapa (`jobs`, de 1 a 32, padrão 1) e, opcionalmente, o arquivo da tabela de `tipo_pr` (`pr_type_table`, ver `tipo_pr.example.toml`). |
 | `[storage]` | Backend de armazenamento (`adapter`). Só existe `csv`. |
 | `[github]` | Variável dos tokens, URLs da API, piso de rate limit, tentativas, tempo limite, tamanho da página de PRs. Subseções `[github.strategies]` (qual API cada consulta usa) e `[github.manifest_files]` (arquivos de build do critério C2). |
 | `[extractors]` | Caminho do JAR do Depends, memória da JVM, versões do dependency-cruiser e do TypeScript, executáveis e tempos limite. |
@@ -69,7 +69,7 @@ Se o arquivo não existe, tem chave faltando ou valor inválido, o comando termi
 
 ## Mapa das 11 etapas
 
-`Pn` é o sufixo do integrante (`P1` a `P6`). Todas as etapas aceitam `--config`, `--only` e `--force`. As etapas 8 a 11 aceitam as opções mas as ignoram e avisam em stderr. Os detalhes de cada uma estão na página de etapas.
+`Pn` é o sufixo do integrante (`P1` a `P6`). Todas as etapas aceitam `--config`, `--only`, `--force` e `--jobs`. As etapas 8 a 11 aceitam as opções mas as ignoram; `--only` e `--force` avisam em stderr, e `--jobs` é ignorado em silêncio. Os detalhes de cada uma estão na página de etapas.
 
 | # | Script | Lê | Escreve |
 |---|---|---|---|
@@ -94,7 +94,8 @@ A etapa 1 roda uma vez para o grupo e grava os arquivos dos seis integrantes (o 
 A ordem das etapas (cada comando em um bloco, sempre dentro de `Codigo/`):
 
 Para executar o fluxo inteiro sem acompanhar cada comando, use o orquestrador. Ele roda as
-etapas na ordem correta, processa P1 a P6 em serie e grava o andamento em
+etapas na ordem correta, processa P1 a P6 em serie (ou em paralelo, com
+`REVARQ_MEMBER_JOBS`, veja "Desempenho e paralelismo") e grava o andamento em
 `<run.data_dir>/logs/orquestrador.log`:
 
 ```bash
@@ -198,7 +199,56 @@ uv run revarq-collect-releases --config revarq.toml --only apache__kafka
 | 1 | Alguma unidade falhou, a etapa abortou por dado inválido ou a validação reprovou. |
 | 2 | Erro de configuração (arquivo ou chave inválida, token ausente, executável ausente) ou argumento inválido. |
 
-Ao final, cada comando imprime uma linha de resumo (`<etapa>: N completed, N skipped, N failed`) e uma linha por unidade que falhou, com o motivo.
+Ao final, cada comando imprime uma linha de resumo (`<etapa>: N completed, N skipped, N failed`) e uma linha por unidade que falhou, com o motivo. As etapas que usaram o GitHub (1, 2 e 4) acrescentam uma linha de métricas HTTP, descrita abaixo.
+
+## Desempenho e paralelismo
+
+No piloto (46 repositórios), a execução levou 34,9 h de relógio, e a soma dos comandos concluídos foi de 19,0 h. A tabela mostra onde esse tempo foi gasto, somando os seis integrantes:
+
+| Etapa | Comando | Horas | % dos comandos |
+|---|---|---|---|
+| 1 | `revarq-select-repos` | 8,55 | 44,9 |
+| 2 | `revarq-collect-releases` | 0,25 | 1,3 |
+| 3 | `revarq-check-repo` | 1,57 | 8,2 |
+| 4 | `revarq-collect-prs` | 0,33 | 1,8 |
+| 5 | `revarq-extract-edges` | 7,04 | 37,0 |
+| 6 | `revarq-aggregate-coupling` | 0,38 | 2,0 |
+| 7 | `revarq-compute-delta` | 0,38 | 2,0 |
+| 8 | `revarq-validate` | 0,28 | 1,5 |
+| 9 | `revarq-consolidate` | 0,18 | 1,0 |
+| 10 | `revarq-compute-metrics` | 0,03 | 0,2 |
+| 11 | `revarq-analyze` | 0,03 | 0,2 |
+| | **Total dos comandos** | **19,04** | 100 |
+
+Fonte: `dados/logs/orquestrador.log`, do início de cada tentativa (`(attempt N)`) até a linha `completed:` do mesmo comando. A etapa 5 do P2 sozinha levou 5,44 h dos 7,04 h. O restante do relógio (15,9 h) é de execuções interrompidas e retomadas: o log tem 7 linhas `pipeline started`.
+
+Duas opções repartem esse trabalho em threads, e a saída é **idêntica byte a byte** com qualquer número de threads (um teste de ponta a ponta confere isso):
+
+- `--jobs N` (1 a 32) em qualquer comando, ou `jobs = N` em `[run]` do `revarq.toml`. A opção da linha de comando vale mais que o arquivo. O padrão é 1, o comportamento serial de sempre. Vale para as etapas 1 a 7; as etapas 8 a 11 não têm unidades por repositório e a ignoram.
+- `REVARQ_MEMBER_JOBS` (1 a 6, padrão 1) em `scripts/run_pipeline.sh` e `.fish`: quantos integrantes (cadeias das etapas 2 a 8) rodam ao mesmo tempo. `REVARQ_JOBS`, se definida, vira `--jobs` em cada comando. As duas se multiplicam: `REVARQ_MEMBER_JOBS=3` com `REVARQ_JOBS=4` pode ter 12 repositórios em andamento.
+
+```bash
+uv run revarq-extract-edges --config revarq.toml --jobs 4
+```
+
+```bash
+REVARQ_MEMBER_JOBS=3 REVARQ_JOBS=4 ./scripts/run_pipeline.sh revarq.toml
+```
+
+> **Mais threads não aumentam o orçamento da API.** O limite do GitHub é por token (5.000 por hora). Com **um** token, usar mais threads nas etapas 1, 2 e 4, que são limitadas pela API, só faz as threads esperarem o mesmo reset. O ganho está nas etapas que gastam CPU e disco: a extração de arestas (5), a checagem dos repositórios (3) e as etapas 6 e 7. Mais tokens em `GITHUB_TOKENS` aumentam o orçamento. Cada repositório em paralelo tem o seu próprio clone em `work/` e o seu próprio extrator; no Java, cada JVM pode usar até `extractors.depends_heap` de memória.
+
+Os comandos que usaram o GitHub imprimem, depois do resumo, uma linha de métricas, por exemplo:
+
+```
+http: 1280 requests (900 cache hits, 380 network), 4 retries (9.3s), 2 rate-limit waits (130.5s)
+```
+
+- `requests`: todos os pedidos feitos à cadeia HTTP, inclusive os respondidos por `brutos/`. `cache hits` são os que `brutos/` respondeu sem rede, e `network` são os que foram à rede (uma nova execução, sobre `brutos/` cheia, mostra quase só `cache hits`).
+- `retries`: quantas vezes o retry esperou depois de uma falha temporária (rede, tempo limite, 5xx), e o total de segundos pedidos nessas esperas. Muitas repetições indicam rede instável.
+- `rate-limit waits`: quantas vezes o pipeline esperou o rate limit (tokens abaixo do piso, `Retry-After` ou limite secundário), e o total de segundos. Se esse número domina, o gargalo é o orçamento da API, e mais threads não ajudam; só mais tokens.
+- Os segundos são somados por espera, então com várias threads esperando ao mesmo tempo o total pode passar do tempo de relógio.
+
+A linha não aparece nas etapas que não consultam o GitHub (3, 5 a 11). A página de [resiliência](docs/resiliencia.md) explica o que é compartilhado entre as threads e como a ordem dos resultados é mantida.
 
 ## Onde ficam os arquivos
 
