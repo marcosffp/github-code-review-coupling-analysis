@@ -168,5 +168,8 @@ def _run(args: CliArgs, pick: Callable[[Container], Stage], stage: str) -> int:
     with Container(config) as container:
         summary = pick(container).run(_effective_options(args, config.run.jobs))
         reasons = container.failure_reasons(stage) if summary.has_failures else {}
+        metrics = container.http_metrics()
     print(format_summary(stage, summary, reasons))
+    if metrics is not None:
+        print(metrics.render())
     return EXIT_FAILURE if summary.has_failures else EXIT_OK

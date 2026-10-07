@@ -7,6 +7,7 @@ from typing import Any, Final, Self
 
 import pytest
 
+from revarq.adapters.github.http.http_metrics import HttpMetricsSnapshot
 from revarq.application.stage_options import StageOptions
 from revarq.application.unit_of_work import RunSummary
 
@@ -52,7 +53,12 @@ class FakeStage:
 
 class FakeContainer:
     def __init__(
-        self, stage: FakeStage, reasons: Mapping[str, str] | None = None, *, config: object = None
+        self,
+        stage: FakeStage,
+        reasons: Mapping[str, str] | None = None,
+        *,
+        config: object = None,
+        metrics: HttpMetricsSnapshot | None = None,
     ) -> None:
         self.config = config
         self.stage = stage
@@ -60,6 +66,7 @@ class FakeContainer:
         self.requested: list[str] = []
         self.reasons_asked_for: list[str] = []
         self.closed = False
+        self.metrics = metrics
 
     def __enter__(self) -> Self:
         return self
@@ -71,6 +78,9 @@ class FakeContainer:
         trace: TracebackType | None,
     ) -> None:
         self.closed = True
+
+    def http_metrics(self) -> HttpMetricsSnapshot | None:
+        return self.metrics
 
     def failure_reasons(self, stage: str) -> dict[str, str]:
         self.reasons_asked_for.append(stage)
@@ -87,19 +97,20 @@ class FakeContainer:
         return request
 
 
-def install_fake_container(
+def install_fake_container(  # noqa: PLR0913 - opções só por nome, todas opcionais
     monkeypatch: pytest.MonkeyPatch,
     stage: FakeStage,
     reasons: Mapping[str, str] | None = None,
     *,
     config_error: Exception | None = None,
     jobs: int = 1,
+    metrics: HttpMetricsSnapshot | None = None,
 ) -> FakeContainer:
     """Troca ``load_config`` e ``Container`` de ``revarq.cli.common`` pelos falsos.
 
     ``jobs`` é o valor de ``[run] jobs`` que a configuração falsa devolve.
     """
-    container = FakeContainer(stage, reasons)
+    container = FakeContainer(stage, reasons, metrics=metrics)
 
     def load(path: Path) -> SimpleNamespace:
         if config_error is not None:

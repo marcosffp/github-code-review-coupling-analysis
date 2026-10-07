@@ -11,6 +11,7 @@ import httpx
 from revarq.adapters.analysis.analysis_statistics import AnalysisStatistics
 from revarq.adapters.analysis.csv_analysis_sink import CsvAnalysisSink
 from revarq.adapters.analysis.matplotlib_renderer import MatplotlibChartRenderer
+from revarq.adapters.github.http.http_metrics import HttpMetrics, HttpMetricsSnapshot
 from revarq.adapters.progress.record_progress_store import RecordProgressStore
 from revarq.adapters.run_logging.file_run_logger import FileRunLogger
 from revarq.adapters.runner.subprocess_runner import SubprocessRunner
@@ -30,6 +31,12 @@ from revarq.adapters.storage.schemas.pull_requests import PULL_REQUESTS_SCHEMA
 from revarq.adapters.storage.schemas.release_metrics import RELEASE_METRICS_SCHEMA
 from revarq.adapters.storage.schemas.releases import RELEASES_SCHEMA
 from revarq.adapters.storage.schemas.repos import REPOS_SCHEMA
+from revarq.adapters.synchronized import (
+    SynchronizedProgressStore,
+    SynchronizedRecordReader,
+    SynchronizedRecordWriter,
+    SynchronizedRunLogger,
+)
 from revarq.adapters.system.system_clock import SystemClock
 from revarq.adapters.system.system_sleeper import SystemSleeper
 from revarq.adapters.vcs.git.git_cli_checkout import GitCliCheckout
@@ -87,6 +94,7 @@ from revarq.ports.repository_checkout import RepositoryCheckout
 from revarq.ports.repository_info import RepositoryInfoSource
 from revarq.ports.repository_search import RepositorySearch
 from revarq.ports.run_logger import RunLogger
+from revarq.ports.storage import RecordReader, RecordWriter
 
 __all__ = ["CONSOLIDATED_SUFFIX", "FINAL_SUFFIX", "Container", "ContainerOverrides"]
 
@@ -121,6 +129,14 @@ class ContainerOverrides:
     detectors: _LanguageChoice[ModuleLayoutDetector] | None = None
 
 
+def _synchronized_reader[R](reader: RecordReader[R]) -> RecordReader[R]:
+    return SynchronizedRecordReader(reader)
+
+
+def _synchronized_writer[R](writer: RecordWriter[R]) -> RecordWriter[R]:
+    return SynchronizedRecordWriter(writer)
+
+
 def _chosen[T](override: T | None, build: Callable[[], T]) -> T:
     return override if override is not None else build()
 
@@ -132,6 +148,11 @@ class Container:
     cliente e os tokens só existem quando uma etapa que usa o GitHub é pedida. Cada método de
     etapa lê os arquivos de entrada no momento da chamada, então uma etapa criada depois de
     outra rodar enxerga o que a anterior gravou.
+
+    Tudo o que as etapas dividem entre threads (progresso, log, leitores e escritores) sai em
+    decoradores com trava (``adapters.synchronized``). Nada é criado pela primeira vez dentro de
+    uma thread de trabalho: as peças preguiçosas (``cached_property``) são montadas antes do
+    despacho (ver ``_evidence_factory``).
     """
 
     def __init__(
@@ -144,6 +165,7 @@ class Container:
         self._environ = environ
         self._overrides = overrides or ContainerOverrides()
         self._http: httpx.Client | None = None
+        self._metrics: HttpMetrics | None = None
 
     def __enter__(self) -> Self:
         return self
@@ -171,24 +193,38 @@ class Container:
 
     @cached_property
     def logger(self) -> RunLogger:
-        return FileRunLogger(self.paths.log_file(self._config.run.member), self.clock)
+        return SynchronizedRunLogger(
+            FileRunLogger(self.paths.log_file(self._config.run.member), self.clock)
+        )
 
     @cached_property
     def progress(self) -> ProgressStore:
         files = self._files
-        return RecordProgressStore(
+        store = RecordProgressStore(
             files.reader(PROGRESS_SCHEMA), files.writer(PROGRESS_SCHEMA), self.clock
         )
+        return SynchronizedProgressStore(store)
 
     @cached_property
     def github(self) -> GitHubSourceFactory:
         """As fontes do GitHub; só aqui os tokens são lidos e o cliente HTTP é aberto."""
         github = self._config.github
         tokens = read_tokens(self._environ, github.tokens_env)
+        self._metrics = HttpMetrics()
         client = build_http_client(
-            github, tokens, self.paths.raw, self.clock, self._sleeper, client=self._open_http()
+            github,
+            tokens,
+            self.paths.raw,
+            self.clock,
+            self._sleeper,
+            client=self._open_http(),
+            metrics=self._metrics,
         )
         return GitHubSourceFactory(github, client, self.logger)
+
+    def http_metrics(self) -> HttpMetricsSnapshot | None:
+        """Contadores do cliente HTTP até agora; ``None`` se o GitHub não foi usado."""
+        return None if self._metrics is None else self._metrics.snapshot()
 
     @cached_property
     def checkout(self) -> RepositoryCheckout:
@@ -231,20 +267,20 @@ class Container:
     def collect_releases(self) -> CollectReleases:
         count = self._config.selection.releases_per_repo
         return CollectReleases(
-            roster_reader=self._files.reader(REPOS_SCHEMA),
+            roster_reader=self._reader(REPOS_SCHEMA),
             release_source=self._release_source,
             selector=ReleaseSelector(StableTagPolicy(), count),
             release_count=count,
-            writer=self._files.writer(RELEASES_SCHEMA),
+            writer=self._writer(RELEASES_SCHEMA),
             progress=self.progress,
             logger=self.logger,
         )
 
     def check_repository(self) -> CheckRepository:
         return CheckRepository(
-            roster_reader=self._files.reader(REPOS_SCHEMA),
-            roster_writer=self._files.writer(REPOS_SCHEMA),
-            release_reader=self._files.reader(RELEASES_SCHEMA),
+            roster_reader=self._reader(REPOS_SCHEMA),
+            roster_writer=self._writer(REPOS_SCHEMA),
+            release_reader=self._reader(RELEASES_SCHEMA),
             checkout=self.checkout,
             detector_for=self.detectors,
             extractor_for=self.extractors,
@@ -270,18 +306,18 @@ class Container:
             sampler=SeededSampler(self._config.run.seed),
             prs_per_repo=selection.prs_per_repo,
             delta_sample_size=selection.delta_sample_size,
-            records=self._files.writer(PULL_REQUESTS_SCHEMA),
+            records=self._writer(PULL_REQUESTS_SCHEMA),
             progress=self.progress,
             logger=self.logger,
         )
 
     def extract_edges(self) -> ExtractEdges:
         inputs = EdgeInputs(
-            self._roster(), self._release_lookup(), self._files.reader(PULL_REQUESTS_SCHEMA)
+            self._roster(), self._release_lookup(), self._reader(PULL_REQUESTS_SCHEMA)
         )
         return ExtractEdges(
             inputs,
-            self._files.writer(EDGES_SCHEMA),
+            self._writer(EDGES_SCHEMA),
             self._snapshots(),
             self.extractors,
             progress=self.progress,
@@ -289,12 +325,10 @@ class Container:
         )
 
     def aggregate_coupling(self) -> AggregateCoupling:
-        inputs = CouplingInputs(
-            self._roster(), self._release_lookup(), self._files.reader(EDGES_SCHEMA)
-        )
+        inputs = CouplingInputs(self._roster(), self._release_lookup(), self._reader(EDGES_SCHEMA))
         return AggregateCoupling(
             inputs,
-            self._files.writer(COUPLING_SCHEMA),
+            self._writer(COUPLING_SCHEMA),
             self._snapshots(),
             progress=self.progress,
             logger=self.logger,
@@ -303,12 +337,12 @@ class Container:
     def compute_delta(self) -> ComputeDelta:
         inputs = DeltaInputs(
             self._roster(),
-            self._files.reader(PULL_REQUESTS_SCHEMA),
-            self._files.reader(EDGES_SCHEMA),
+            self._reader(PULL_REQUESTS_SCHEMA),
+            self._reader(EDGES_SCHEMA),
         )
         return ComputeDelta(
             inputs,
-            self._files.writer(DELTAS_SCHEMA),
+            self._writer(DELTAS_SCHEMA),
             self._snapshots(),
             progress=self.progress,
             logger=self.logger,
@@ -334,14 +368,20 @@ class Container:
     def compute_metrics(self) -> ComputeMetrics:
         storage = self.storage
         inputs = MetricsInputs(
-            pull_requests=storage.reader(PULL_REQUESTS_SCHEMA, CONSOLIDATED_SUFFIX),
-            deltas=storage.reader(DELTAS_SCHEMA, CONSOLIDATED_SUFFIX),
-            couplings=storage.reader(COUPLING_SCHEMA, CONSOLIDATED_SUFFIX),
-            releases=storage.reader(RELEASES_SCHEMA, CONSOLIDATED_SUFFIX),
+            pull_requests=_synchronized_reader(
+                storage.reader(PULL_REQUESTS_SCHEMA, CONSOLIDATED_SUFFIX)
+            ),
+            deltas=_synchronized_reader(storage.reader(DELTAS_SCHEMA, CONSOLIDATED_SUFFIX)),
+            couplings=_synchronized_reader(storage.reader(COUPLING_SCHEMA, CONSOLIDATED_SUFFIX)),
+            releases=_synchronized_reader(storage.reader(RELEASES_SCHEMA, CONSOLIDATED_SUFFIX)),
         )
         outputs = MetricsOutputs(
-            pull_request_metrics=storage.writer(PULL_REQUEST_METRICS_SCHEMA, CONSOLIDATED_SUFFIX),
-            release_metrics=storage.writer(RELEASE_METRICS_SCHEMA, CONSOLIDATED_SUFFIX),
+            pull_request_metrics=_synchronized_writer(
+                storage.writer(PULL_REQUEST_METRICS_SCHEMA, CONSOLIDATED_SUFFIX)
+            ),
+            release_metrics=_synchronized_writer(
+                storage.writer(RELEASE_METRICS_SCHEMA, CONSOLIDATED_SUFFIX)
+            ),
         )
         return ComputeMetrics(inputs, outputs)
 
@@ -397,11 +437,19 @@ class Container:
             self._http = httpx.Client(timeout=timeout, transport=self._overrides.transport)
         return self._http
 
+    def _reader[R](self, schema: Schema[R]) -> RecordReader[R]:
+        """Leitor do arquivo do integrante, com trava; um novo a cada chamada."""
+        return _synchronized_reader(self._files.reader(schema))
+
+    def _writer[R](self, schema: Schema[R]) -> RecordWriter[R]:
+        """Escritor do arquivo do integrante, com trava; um novo a cada chamada."""
+        return _synchronized_writer(self._files.writer(schema))
+
     def _roster(self) -> RepositoryRoster:
-        return RepositoryRoster(self._files.reader(REPOS_SCHEMA).read_all())
+        return RepositoryRoster(self._reader(REPOS_SCHEMA).read_all())
 
     def _release_lookup(self) -> ReleaseLookup:
-        return ReleaseLookup(self._files.reader(RELEASES_SCHEMA).read_all())
+        return ReleaseLookup(self._reader(RELEASES_SCHEMA).read_all())
 
     def _snapshots(self) -> SnapshotSource:
         return SnapshotSource(self.checkout, self.detectors)
@@ -409,9 +457,9 @@ class Container:
     def _evaluate_candidates(self) -> EvaluateCandidates:
         return EvaluateCandidates(
             self._search_source,
-            self._evidence_of,
+            self._evidence_factory(),
             self._criteria_of,
-            self._files.writer(CANDIDATES_SCHEMA),
+            self._writer(CANDIDATES_SCHEMA),
             self.progress,
             self.logger,
             self._config.criteria.min_stars,
@@ -419,14 +467,17 @@ class Container:
             self._config.selection.starters_per_language,
             self._config.selection.reserves_per_language,
             self._config.selection.stop_when_ready,
-            self._files.reader(CANDIDATES_SCHEMA),
+            self._reader(CANDIDATES_SCHEMA),
         )
 
     def draw_repositories(self) -> DrawRepositories:
         selection = self._config.selection
         return DrawRepositories(
-            self._files.reader(CANDIDATES_SCHEMA),
-            {member: self.storage.writer(REPOS_SCHEMA, member.value) for member in Member},
+            self._reader(CANDIDATES_SCHEMA),
+            {
+                member: _synchronized_writer(self.storage.writer(REPOS_SCHEMA, member.value))
+                for member in Member
+            },
             SeededSampler(self._config.run.seed),
             self.progress,
             self.logger,
@@ -434,20 +485,33 @@ class Container:
             selection.reserves_per_language,
         )
 
-    def _evidence_of(self, repo: RepoId, language: Language) -> RepositoryEvidence:
-        branch = self._info_source.metadata(repo).default_branch
-        return GitHubEvidence(
-            repo=repo,
-            info=self._info_source,
-            releases=self._release_source,
-            pull_requests=self._pull_request_source,
-            clock=self.clock,
-            bots=self._bots,
-            tag_policy=StableTagPolicy(),
-            release_count=self._config.selection.releases_per_repo,
-            eligibility=eligibility_chain(branch, self._bots, production_files_for(language)),
-            thresholds=self._config.criteria,
-        )
+    def _evidence_factory(self) -> Callable[[RepoId, Language], RepositoryEvidence]:
+        """Fábrica de evidências de um candidato.
+
+        As peças preguiçosas (fontes do GitHub, detector de bots) são resolvidas aqui, antes do
+        despacho às threads, e não na primeira avaliação, que já rodaria dentro de uma thread.
+        """
+        info = self._info_source
+        releases = self._release_source
+        pull_requests = self._pull_request_source
+        bots = self._bots
+
+        def evidence_of(repo: RepoId, language: Language) -> RepositoryEvidence:
+            branch = info.metadata(repo).default_branch
+            return GitHubEvidence(
+                repo=repo,
+                info=info,
+                releases=releases,
+                pull_requests=pull_requests,
+                clock=self.clock,
+                bots=bots,
+                tag_policy=StableTagPolicy(),
+                release_count=self._config.selection.releases_per_repo,
+                eligibility=eligibility_chain(branch, bots, production_files_for(language)),
+                thresholds=self._config.criteria,
+            )
+
+        return evidence_of
 
     def _criteria_of(self, language: Language) -> tuple[RepositoryCriterion, ...]:
         return selection_criteria(self._config.criteria, language)

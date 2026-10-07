@@ -4,8 +4,15 @@ from pathlib import Path
 import httpx
 import pytest
 
+from revarq.adapters.github.http.http_types import HttpRequest
 from revarq.adapters.storage.schemas.candidates import CANDIDATES_SCHEMA
 from revarq.adapters.storage.schemas.repos import REPOS_SCHEMA
+from revarq.adapters.synchronized import (
+    SynchronizedProgressStore,
+    SynchronizedRecordReader,
+    SynchronizedRecordWriter,
+    SynchronizedRunLogger,
+)
 from revarq.application.stage_options import StageOptions
 from revarq.application.stages.aggregate_coupling import AggregateCoupling
 from revarq.application.stages.analyze import Analyze
@@ -29,7 +36,7 @@ from revarq.domain.models.repository_record import RepositoryRecord
 from revarq.domain.models.repository_status import RepositoryStatus
 from revarq.factories.container import Container, ContainerOverrides
 from tests.fakes.app_config_builders import build_app_config
-from tests.fakes.fake_clock import FakeClock
+from tests.fakes.fake_clock import FakeClock, FakeSleeper
 from tests.fakes.scenario import Scenario
 
 _MEMBER = Member.P5
@@ -223,3 +230,97 @@ def test_analyze_reads_and_writes_inside_the_data_directory(tmp_path: Path) -> N
             stage.run()
         assert container.paths.analysis == container.paths.root / "analise"
         assert container.paths.charts == container.paths.root / "graficos"
+
+
+def test_progress_and_logger_are_the_synchronized_decorators(tmp_path: Path) -> None:
+    with _container(tmp_path) as container:
+        assert isinstance(container.progress, SynchronizedProgressStore)
+        assert isinstance(container.logger, SynchronizedRunLogger)
+        assert hasattr(container.logger, "timing")
+
+
+def test_stages_receive_synchronized_readers_and_writers(tmp_path: Path) -> None:
+    with _container(tmp_path) as container:
+        releases = container.collect_releases()
+        edges = container.extract_edges()
+        draw = container.draw_repositories()
+
+    assert isinstance(releases._roster_reader, SynchronizedRecordReader)
+    assert isinstance(releases._writer, SynchronizedRecordWriter)
+    assert hasattr(edges._edges, "replace_matching_many")
+    assert isinstance(edges._inputs.pull_requests, SynchronizedRecordReader)
+    assert all(isinstance(writer, SynchronizedRecordWriter) for writer in draw._writers.values())
+
+
+def test_stages_that_run_before_the_first_worker_build_the_github_sources_up_front(
+    tmp_path: Path,
+) -> None:
+    transport = _RecordingTransport()
+    config = build_app_config(tmp_path, _MEMBER)
+    overrides = ContainerOverrides(clock=FakeClock(), transport=transport)
+
+    with Container(config, {"GITHUB_TOKENS": "token-1"}, overrides) as container:
+        container.select_repositories()
+
+        for name in ("_info_source", "_release_source", "_pull_request_source"):
+            assert name in vars(container), name
+
+
+def _request(scope: str = "acme__widgets") -> HttpRequest:
+    return HttpRequest(
+        method="POST",
+        url="https://api.github.com/graphql",
+        scope=scope,
+        json_body={"query": "{a}"},
+    )
+
+
+def test_metrics_are_none_when_github_was_not_used(tmp_path: Path) -> None:
+    with _container(tmp_path) as container:
+        assert container.http_metrics() is None
+
+
+def test_metrics_count_a_real_request_then_a_cache_hit(tmp_path: Path) -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={"data": {"ok": True}})
+
+    config = build_app_config(tmp_path, _MEMBER)
+    overrides = ContainerOverrides(
+        clock=FakeClock(), transport=httpx.MockTransport(handler), sleeper=None
+    )
+    with Container(config, {"GITHUB_TOKENS": "token-1"}, overrides) as container:
+        client = container.github._context.http
+        client.send(_request())
+        first = container.http_metrics()
+        client.send(_request())
+        second = container.http_metrics()
+
+    assert len(seen) == 1
+    assert first is not None
+    assert (first.requests, first.network_requests, first.cache_hits) == (1, 1, 0)
+    assert second is not None
+    assert (second.requests, second.network_requests, second.cache_hits) == (2, 1, 1)
+
+
+def test_waits_are_counted_by_the_metered_sleepers(tmp_path: Path) -> None:
+    calls = {"count": 0}
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        calls["count"] += 1
+        return httpx.Response(503) if calls["count"] == 1 else httpx.Response(200, json={})
+
+    clock = FakeClock()
+    config = build_app_config(tmp_path, _MEMBER)
+    overrides = ContainerOverrides(
+        clock=clock, sleeper=FakeSleeper(clock), transport=httpx.MockTransport(handler)
+    )
+    with Container(config, {"GITHUB_TOKENS": "token-1"}, overrides) as container:
+        container.github._context.http.send(_request())
+        snapshot = container.http_metrics()
+
+    assert snapshot is not None
+    assert snapshot.retry_waits == 1
+    assert snapshot.rate_limit_waits == 0

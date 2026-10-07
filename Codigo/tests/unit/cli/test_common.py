@@ -2,6 +2,7 @@ from pathlib import Path
 
 import pytest
 
+from revarq.adapters.github.http.http_metrics import HttpMetricsSnapshot
 from revarq.application.stage_options import StageOptions
 from revarq.application.unit_of_work import RunSummary
 from revarq.cli.common import format_summary, parse_options, run_stage, single_step
@@ -119,6 +120,30 @@ def test_a_clean_run_exits_zero_and_prints_the_summary(
     assert container.closed
     assert container.reasons_asked_for == []
     assert capsys.readouterr().out.strip() == "demo-stage: 1 completed, 0 skipped, 0 failed"
+
+
+def test_the_http_metrics_line_follows_the_summary(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    snapshot = HttpMetricsSnapshot(10, 4, 1, 2.0, 0, 0.0)
+    install_fake_container(monkeypatch, FakeStage(), metrics=snapshot)
+
+    assert _run([]) == 0
+
+    assert capsys.readouterr().out.splitlines() == [
+        "demo-stage: 1 completed, 0 skipped, 0 failed",
+        snapshot.render(),
+    ]
+
+
+def test_no_metrics_line_without_github(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    install_fake_container(monkeypatch, FakeStage(), metrics=None)
+
+    assert _run([]) == 0
+
+    assert "http:" not in capsys.readouterr().out
 
 
 def test_failed_units_exit_one_with_their_reasons(
