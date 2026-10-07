@@ -88,6 +88,15 @@ O `SubprocessRunner` é o único ponto que cria processos (`git`, `java`, `npx` 
 
 O git roda sem perguntas (`GIT_TERMINAL_PROMPT=0`), e o ambiente herdado perde as variáveis que prendem o git a outro repositório (`GIT_DIR`, `GIT_WORK_TREE` e semelhantes). Os clones ficam em `work/owner__name` e são reaproveitados entre as etapas.
 
+### Portão e repetição do git
+
+Só o `checkout` usa a rede (clone parcial, `fetch` do SHA e blobs buscados sob demanda). O decorator `ResilientCheckout` (`adapters/vcs/git/resilient_checkout.py`) envolve o `GitCliCheckout` e faz duas coisas, sem mexer em `tracked_files` nem nos extratores, que seguem em paralelo:
+
+- **Portão.** Um semáforo deixa no máximo `extractors.git_concurrency` checkouts (de 1 a 16, padrão 2) em andamento ao mesmo tempo. Com `--jobs 4` ou mais, isso evita dezenas de conexões simultâneas.
+- **Repetição.** O git falha com `PermanentError` ("git exited with 128: ..."), e a mensagem decide: se descreve uma falha passageira de rede (`Connection reset`, `kex_exchange_identification`, `Could not read from remote repository`, `early EOF`, `RPC failed`, `Connection timed out`, `the remote end hung up unexpectedly`, 5xx ou 429), o checkout é repetido até `extractors.git_retries` tentativas no total (de 1 a 10, padrão 3; 1 não repete). A espera dobra a cada tentativa (1 s, 2 s, ... até 30 s, com jitter) e acontece fora do portão. Repositório inexistente, falha de autenticação, SHA inválido e tempo limite não são repetidos. Esgotadas as tentativas, o último erro sobe sem alteração.
+
+Reescrever `https://github.com/` para SSH com `url.<base>.insteadOf` no `~/.gitconfig` torna mais provável o GitHub resetar muitas conexões SSH simultâneas, o que aparece como `kex_exchange_identification: Connection reset by peer`. Se acontecer, reduza `git_concurrency`.
+
 ## Checkpoint por unidade
 
 Cada etapa divide o trabalho em unidades (veja a tabela de unidades na página de [etapas](etapas.md)) e registra o resultado de cada uma em `logs/progresso_Pn.csv`:

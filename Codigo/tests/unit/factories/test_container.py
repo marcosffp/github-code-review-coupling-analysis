@@ -13,6 +13,8 @@ from revarq.adapters.synchronized import (
     SynchronizedRecordWriter,
     SynchronizedRunLogger,
 )
+from revarq.adapters.vcs.git.git_cli_checkout import GitCliCheckout
+from revarq.adapters.vcs.git.resilient_checkout import ResilientCheckout
 from revarq.application.stage_options import StageOptions
 from revarq.application.stages.aggregate_coupling import AggregateCoupling
 from revarq.application.stages.analyze import Analyze
@@ -130,6 +132,32 @@ def test_close_is_safe_when_no_client_was_opened(tmp_path: Path) -> None:
 
     container.close()
     container.close()
+
+
+def test_default_checkout_is_gated_with_the_configured_limits(tmp_path: Path) -> None:
+    config = build_app_config(tmp_path, _MEMBER)
+    extractors = replace(config.extractors, git_concurrency=3, git_retries=4)
+    config = replace(config, extractors=extractors)
+    sleeper = FakeSleeper(FakeClock())
+
+    with Container(config, {}, ContainerOverrides(sleeper=sleeper)) as container:
+        checkout = container.checkout
+
+        assert isinstance(checkout, ResilientCheckout)
+        assert checkout._max_attempts == 4
+        assert [checkout._gate.acquire(blocking=False) for _ in range(4)] == [
+            True,
+            True,
+            True,
+            False,
+        ]
+        assert isinstance(checkout._inner, GitCliCheckout)
+        assert checkout._sleeper is sleeper
+
+
+def test_an_overridden_checkout_is_used_as_is(tmp_path: Path) -> None:
+    with _container(tmp_path) as container:
+        assert not isinstance(container.checkout, ResilientCheckout)
 
 
 def test_unknown_storage_adapter_is_a_configuration_error(tmp_path: Path) -> None:

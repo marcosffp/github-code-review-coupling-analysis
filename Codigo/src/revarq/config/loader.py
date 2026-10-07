@@ -6,7 +6,11 @@ from typing import Any
 
 from revarq.config.app_config import AppConfig, RunConfig, StorageConfig
 from revarq.config.bots_config import BotsConfig
-from revarq.config.extractors_config import ExtractorsConfig
+from revarq.config.extractors_config import (
+    DEFAULT_GIT_CONCURRENCY,
+    DEFAULT_GIT_RETRIES,
+    ExtractorsConfig,
+)
 from revarq.config.github_config import GitHubConfig, GitHubStrategies, GitHubStrategy
 from revarq.config.pr_type_table_loader import load_pr_type_table
 from revarq.config.selection_config import SelectionConfig
@@ -97,7 +101,13 @@ def _parse_extractors(section: TomlSection, base_dir: Path) -> ExtractorsConfig:
         git_executable=section.string("git_executable"),
         command_timeout_seconds=section.number("command_timeout_seconds"),
         clone_timeout_seconds=section.number("clone_timeout_seconds"),
+        git_concurrency=_optional_integer(section, "git_concurrency", DEFAULT_GIT_CONCURRENCY),
+        git_retries=_optional_integer(section, "git_retries", DEFAULT_GIT_RETRIES),
     )
+
+
+def _optional_integer(section: TomlSection, key: str, default: int) -> int:
+    return section.integer(key) if section.has(key) else default
 
 
 def _parse_selection(section: TomlSection) -> SelectionConfig:

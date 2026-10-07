@@ -209,6 +209,25 @@ def test_missing_extractors_key_names_the_key(tmp_path: Path) -> None:
         load_config(_write(tmp_path, content))
 
 
+def test_git_gate_options_are_read_from_the_extractors_section(tmp_path: Path) -> None:
+    content = _VALID.replace(
+        'git_executable = "git"', 'git_executable = "git"\ngit_concurrency = 4\ngit_retries = 5'
+    )
+
+    extractors = load_config(_write(tmp_path, content)).extractors
+
+    assert (extractors.git_concurrency, extractors.git_retries) == (4, 5)
+
+
+@pytest.mark.parametrize("key", ["git_concurrency", "git_retries"])
+@pytest.mark.parametrize("value", ["0", "99", "true", '"2"', "2.5"])
+def test_invalid_git_gate_option_names_the_key(tmp_path: Path, key: str, value: str) -> None:
+    content = _VALID.replace('git_executable = "git"', f'git_executable = "git"\n{key} = {value}')
+
+    with pytest.raises(ConfigurationError, match=rf"extractors\.{key}"):
+        load_config(_write(tmp_path, content))
+
+
 def test_invalid_extractors_value_is_reported(tmp_path: Path) -> None:
     content = _VALID.replace('depends_heap = "4g"', 'depends_heap = "lots"')
 

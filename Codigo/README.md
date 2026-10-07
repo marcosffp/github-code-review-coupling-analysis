@@ -237,6 +237,8 @@ REVARQ_MEMBER_JOBS=3 REVARQ_JOBS=4 ./scripts/run_pipeline.sh revarq.toml
 
 > **Mais threads não aumentam o orçamento da API.** O limite do GitHub é por token (5.000 por hora). Com **um** token, usar mais threads nas etapas 1, 2 e 4, que são limitadas pela API, só faz as threads esperarem o mesmo reset. O ganho está nas etapas que gastam CPU e disco: a extração de arestas (5), a checagem dos repositórios (3) e as etapas 6 e 7. Mais tokens em `GITHUB_TOKENS` aumentam o orçamento. Cada repositório em paralelo tem o seu próprio clone em `work/` e o seu próprio extrator; no Java, cada JVM pode usar até `extractors.depends_heap` de memória.
 
+> **Git com `--jobs` alto.** O `checkout` (clone, fetch e busca sob demanda dos blobs) é a parte que usa a rede, e passa por um portão: no máximo `extractors.git_concurrency` checkouts ao mesmo tempo (de 1 a 16, padrão 2). A extração em si continua toda em paralelo. Se o checkout falha por um erro passageiro de rede (conexão resetada, `kex_exchange_identification`, `early EOF`, `RPC failed`, 5xx ou 429), ele é repetido com espera crescente, até `extractors.git_retries` tentativas no total (de 1 a 10, padrão 3; 1 desliga a repetição). Erros permanentes (repositório inexistente, autenticação, SHA inválido) não são repetidos. Reescrever `https://github.com/` para SSH com `url.<base>.insteadOf` no `~/.gitconfig` torna mais provável o GitHub resetar muitas conexões simultâneas; se isso ainda ocorrer, reduza `git_concurrency` para 1.
+
 Os comandos que usaram o GitHub imprimem, depois do resumo, uma linha de métricas, por exemplo:
 
 ```

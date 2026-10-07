@@ -41,6 +41,8 @@ npx_executable = "npx"
 git_executable = "git"
 command_timeout_seconds = 1800
 clone_timeout_seconds = 1800
+git_concurrency = 2   # checkouts (rede) ao mesmo tempo, de 1 a 16; o GitHub derruba muitas conexões SSH simultâneas
+git_retries = 3       # tentativas por checkout com falha de rede passageira (1 = sem repetir), de 1 a 10
 
 [selection]
 search_limit = 1000         # repositórios mais estrelados avaliados por linguagem (máx. 1000)

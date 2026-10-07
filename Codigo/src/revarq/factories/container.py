@@ -40,6 +40,7 @@ from revarq.adapters.synchronized import (
 from revarq.adapters.system.system_clock import SystemClock
 from revarq.adapters.system.system_sleeper import SystemSleeper
 from revarq.adapters.vcs.git.git_cli_checkout import GitCliCheckout
+from revarq.adapters.vcs.git.resilient_checkout import ResilientCheckout
 from revarq.application.eligibility_chain import eligibility_chain
 from revarq.application.release_lookup import ReleaseLookup
 from revarq.application.roster import RepositoryRoster
@@ -231,11 +232,16 @@ class Container:
         extractors = self._config.extractors
         return _chosen(
             self._overrides.checkout,
-            lambda: GitCliCheckout(
-                self._runner,
-                self.paths.work,
-                extractors.git_executable,
-                extractors.clone_timeout_seconds,
+            lambda: ResilientCheckout(
+                GitCliCheckout(
+                    self._runner,
+                    self.paths.work,
+                    extractors.git_executable,
+                    extractors.clone_timeout_seconds,
+                ),
+                self._sleeper,
+                concurrency=extractors.git_concurrency,
+                max_attempts=extractors.git_retries,
             ),
         )
 
