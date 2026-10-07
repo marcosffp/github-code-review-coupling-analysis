@@ -24,6 +24,47 @@ def test_defaults_are_the_local_config_and_no_selection() -> None:
     assert args.options == StageOptions()
 
 
+def test_jobs_option_sets_the_worker_count() -> None:
+    assert parse_options(["--jobs", "4"], _DESCRIPTION).options.jobs == 4
+
+
+@pytest.mark.parametrize("value", ["0", "33", "abc", "-2", "1.5"])
+def test_invalid_jobs_exits_with_the_argparse_code(
+    value: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as raised:
+        parse_options(["--jobs", value], _DESCRIPTION)
+
+    assert raised.value.code == 2
+    assert "jobs" in capsys.readouterr().err
+
+
+def test_the_toml_jobs_is_used_when_the_option_is_absent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stage = FakeStage()
+    install_fake_container(monkeypatch, stage, jobs=6)
+
+    assert _run([]) == 0
+    assert stage.options.jobs == 6
+
+
+def test_the_jobs_option_overrides_the_toml(monkeypatch: pytest.MonkeyPatch) -> None:
+    stage = FakeStage()
+    install_fake_container(monkeypatch, stage, jobs=6)
+
+    assert _run(["--jobs", "2"]) == 0
+    assert stage.options.jobs == 2
+
+
+def test_explicit_jobs_one_still_overrides_the_toml(monkeypatch: pytest.MonkeyPatch) -> None:
+    stage = FakeStage()
+    install_fake_container(monkeypatch, stage, jobs=6)
+
+    assert _run(["--jobs", "1"]) == 0
+    assert stage.options.jobs == 1
+
+
 def test_config_option_sets_the_path() -> None:
     assert parse_options(["--config", "x/a.toml"], _DESCRIPTION).config_path == Path("x/a.toml")
 

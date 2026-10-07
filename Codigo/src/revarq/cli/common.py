@@ -3,7 +3,7 @@
 import argparse
 import sys
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Final, Protocol
 
@@ -11,6 +11,7 @@ from revarq.application.stage_options import StageOptions
 from revarq.application.unit_of_work import RunSummary
 from revarq.config.loader import load_config
 from revarq.domain.errors import ConfigurationError, ContractViolation, RevarqError
+from revarq.domain.models.invariants import MAX_JOBS, MIN_JOBS, require_jobs
 from revarq.domain.models.repo_id import RepoId
 from revarq.factories.container import Container
 
@@ -39,6 +40,7 @@ _IGNORED_OPTIONS_NOTE: Final = "note: --only/--force have no effect on this stag
 class CliArgs:
     config_path: Path
     options: StageOptions
+    jobs_given: bool = False
 
 
 class Stage(Protocol):
@@ -78,8 +80,21 @@ def _repo_id(value: str) -> RepoId:
         raise argparse.ArgumentTypeError(str(error)) from error
 
 
+def _jobs(value: str) -> int:
+    try:
+        jobs = int(value)
+        require_jobs(jobs, "--jobs")
+    except (ValueError, ContractViolation) as error:
+        raise argparse.ArgumentTypeError(
+            f"--jobs must be an integer from {MIN_JOBS} to {MAX_JOBS}, got {value!r}"
+        ) from error
+    return jobs
+
+
 def parse_options(argv: Sequence[str] | None, description: str) -> CliArgs:
-    """Lê ``--config``, ``--only`` (repetível, ``owner__name``) e ``--force``.
+    """Lê ``--config``, ``--only`` (repetível, ``owner__name``), ``--force`` e ``--jobs``.
+
+    Sem ``--jobs``, ``jobs_given`` fica falso e o valor de ``[run] jobs`` vale (ver ``run_stage``).
 
     Argumento inválido termina o programa com o código 2, como faz o ``argparse``.
     """
@@ -94,8 +109,16 @@ def parse_options(argv: Sequence[str] | None, description: str) -> CliArgs:
         help="processa só este repositório (pode repetir)",
     )
     parser.add_argument("--force", action="store_true", help="refaz também as unidades concluídas")
+    parser.add_argument(
+        "--jobs",
+        type=_jobs,
+        default=None,
+        metavar="N",
+        help=f"threads por etapa, de {MIN_JOBS} a {MAX_JOBS} (padrão: [run] jobs)",
+    )
     parsed = parser.parse_args(argv)
-    return CliArgs(parsed.config, StageOptions(frozenset(parsed.only), parsed.force))
+    options = StageOptions(frozenset(parsed.only), parsed.force, parsed.jobs or 1)
+    return CliArgs(parsed.config, options, jobs_given=parsed.jobs is not None)
 
 
 def format_summary(stage: str, summary: RunSummary, reasons: Mapping[str, str]) -> str:
@@ -135,10 +158,15 @@ def run_stage(
         return EXIT_FAILURE
 
 
+def _effective_options(args: CliArgs, configured_jobs: int) -> StageOptions:
+    """``--jobs`` vence o ``[run] jobs`` do arquivo de configuração."""
+    return args.options if args.jobs_given else replace(args.options, jobs=configured_jobs)
+
+
 def _run(args: CliArgs, pick: Callable[[Container], Stage], stage: str) -> int:
     config = load_config(args.config_path)
     with Container(config) as container:
-        summary = pick(container).run(args.options)
+        summary = pick(container).run(_effective_options(args, config.run.jobs))
         reasons = container.failure_reasons(stage) if summary.has_failures else {}
     print(format_summary(stage, summary, reasons))
     return EXIT_FAILURE if summary.has_failures else EXIT_OK

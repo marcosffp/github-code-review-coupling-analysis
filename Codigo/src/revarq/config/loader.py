@@ -50,6 +50,7 @@ def _parse_run(section: TomlSection, base_dir: Path) -> RunConfig:
         member=section.choice("member", Member),
         data_dir=(base_dir / section.string("data_dir")).resolve(),
         seed=section.integer("seed"),
+        jobs=section.integer("jobs") if section.has("jobs") else 1,
     )
 
 

@@ -1,6 +1,9 @@
+import pytest
+
 from revarq.adapters.progress.record_progress_store import RecordProgressStore
 from revarq.application.skip_policy import SkipCompletedUnits, SkipNothing
 from revarq.application.stage_options import StageOptions
+from revarq.domain.errors import ContractViolation
 from revarq.domain.models.progress_record import ProgressRecord
 from revarq.domain.models.progress_status import ProgressStatus
 from revarq.domain.models.repo_id import RepoId
@@ -21,6 +24,7 @@ def test_defaults_select_everything_without_force() -> None:
 
     assert options.only == frozenset()
     assert options.force is False
+    assert options.jobs == 1
     assert options.selects(_A) is True
 
 
@@ -49,3 +53,14 @@ def test_skip_policy_with_force_never_skips() -> None:
 
     assert isinstance(policy, SkipNothing)
     assert policy.should_skip("stage", "unit") is False
+
+
+@pytest.mark.parametrize("jobs", [1, 4, 32])
+def test_jobs_accepts_the_valid_range(jobs: int) -> None:
+    assert StageOptions(jobs=jobs).jobs == jobs
+
+
+@pytest.mark.parametrize("jobs", [0, -1, 33, True])
+def test_jobs_outside_the_range_is_rejected(jobs: int) -> None:
+    with pytest.raises(ContractViolation, match=r"jobs"):
+        StageOptions(jobs=jobs)

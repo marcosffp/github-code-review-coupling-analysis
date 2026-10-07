@@ -8,6 +8,8 @@ from revarq.config.extractors_config import ExtractorsConfig
 from revarq.config.github_config import GitHubConfig
 from revarq.config.selection_config import SelectionConfig
 from revarq.domain.criteria.acceptance_thresholds import AcceptanceThresholds
+from revarq.domain.errors import ConfigurationError, ContractViolation
+from revarq.domain.models.invariants import require_jobs
 from revarq.domain.models.member import Member
 from revarq.domain.rules.pull_request_type_table import PullRequestTypeTable
 
@@ -19,6 +21,13 @@ class RunConfig:
     member: Member
     data_dir: Path
     seed: int
+    jobs: int = 1
+
+    def __post_init__(self) -> None:
+        try:
+            require_jobs(self.jobs, "run.jobs")
+        except ContractViolation as error:
+            raise ConfigurationError(str(error)) from error
 
 
 @dataclass(frozen=True, slots=True)

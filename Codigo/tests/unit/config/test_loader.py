@@ -60,6 +60,24 @@ def test_loads_all_sections(tmp_path: Path) -> None:
     )
 
 
+def test_jobs_defaults_to_one_when_the_key_is_absent(tmp_path: Path) -> None:
+    assert load_config(_write(tmp_path, _VALID)).run.jobs == 1
+
+
+def test_jobs_is_read_from_the_run_section(tmp_path: Path) -> None:
+    content = _VALID.replace("seed = 42", "seed = 42\njobs = 4")
+
+    assert load_config(_write(tmp_path, content)).run.jobs == 4
+
+
+@pytest.mark.parametrize("value", ["0", "33", "-1", "true", '"4"', "2.5"])
+def test_invalid_jobs_names_the_key(tmp_path: Path, value: str) -> None:
+    content = _VALID.replace("seed = 42", f"seed = 42\njobs = {value}")
+
+    with pytest.raises(ConfigurationError, match=r"run\.jobs"):
+        load_config(_write(tmp_path, content))
+
+
 def test_bots_extra_logins_are_loaded(tmp_path: Path) -> None:
     content = _VALID.replace("extra_logins = []", 'extra_logins = ["acme-bot", "ci"]')
 

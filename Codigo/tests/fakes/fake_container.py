@@ -2,7 +2,7 @@
 
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from types import TracebackType
+from types import SimpleNamespace, TracebackType
 from typing import Any, Final, Self
 
 import pytest
@@ -93,14 +93,18 @@ def install_fake_container(
     reasons: Mapping[str, str] | None = None,
     *,
     config_error: Exception | None = None,
+    jobs: int = 1,
 ) -> FakeContainer:
-    """Troca ``load_config`` e ``Container`` de ``revarq.cli.common`` pelos falsos."""
+    """Troca ``load_config`` e ``Container`` de ``revarq.cli.common`` pelos falsos.
+
+    ``jobs`` é o valor de ``[run] jobs`` que a configuração falsa devolve.
+    """
     container = FakeContainer(stage, reasons)
 
-    def load(path: Path) -> object:
+    def load(path: Path) -> SimpleNamespace:
         if config_error is not None:
             raise config_error
-        return {"path": path}
+        return SimpleNamespace(path=path, run=SimpleNamespace(jobs=jobs))
 
     monkeypatch.setattr("revarq.cli.common.load_config", load)
     monkeypatch.setattr("revarq.cli.common.Container", lambda _config: container)

@@ -55,3 +55,7 @@ def test_example_pins_the_typescript_version_and_the_versioned_depends_jar() -> 
 
     assert extractors.typescript_version == "5.9.3"
     assert extractors.depends_jar.name == "depends-0.9.7.jar"
+
+
+def test_example_run_section_documents_jobs() -> None:
+    assert load_config(_EXAMPLE).run.jobs == 1
