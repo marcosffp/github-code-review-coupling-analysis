@@ -21,6 +21,9 @@ def _is_retryable_status(status: int) -> bool:
 
 
 class RetryingClient:
+    """Seguro para várias threads: só guarda configuração imutável, e a tentativa
+    corrente fica em variável local (o ``jitter`` padrão, ``random.random``, é seguro)."""
+
     def __init__(  # noqa: PLR0913, PLR0917 - assinatura definida pelo plano
         self,
         inner: HttpClient,
