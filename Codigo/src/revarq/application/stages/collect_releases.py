@@ -48,8 +48,13 @@ class CollectReleases:
             record.repo_id.value for record in roster.accepted() if options.selects(record.repo_id)
         ]
         runner = UnitOfWorkRunner(
-            STAGE, self._progress, options.skip_policy(self._progress), self._logger
+            STAGE,
+            self._progress,
+            options.skip_policy(self._progress),
+            self._logger,
+            max_workers=options.jobs,
         )
+        # a unidade é o repositório, então cada repositório é o seu próprio grupo
         return runner.run(units, self._collect)
 
     def _collect(self, unit: str) -> None:

@@ -99,8 +99,13 @@ class EvaluateCandidates:
 
     def _evaluate_all(self, chosen: Mapping[str, _Unit], options: StageOptions) -> RunSummary:
         runner = UnitOfWorkRunner(
-            self.STAGE, self._progress, options.skip_policy(self._progress), self._logger
+            self.STAGE,
+            self._progress,
+            options.skip_policy(self._progress),
+            self._logger,
+            max_workers=options.jobs,
         )
+        # cada candidato é o seu próprio grupo: nenhum recurso local é dividido entre eles
         return runner.run(chosen, lambda name: self._evaluate(name, chosen[name]))
 
     def _evaluate_in_batches(
