@@ -57,6 +57,9 @@ class _WaitBudget:
 
 
 class RateLimitedClient:
+    """Seguro para várias threads: o estado mutável compartilhado vive no ``TokenPool``
+    (com trava); cada ``send`` mantém só estado local e dorme fora de qualquer trava."""
+
     def __init__(  # noqa: PLR0913, PLR0917 - assinatura definida pelo plano
         self,
         inner: HttpClient,

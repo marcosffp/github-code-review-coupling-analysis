@@ -11,6 +11,10 @@ _DEFAULT_MODE = 0o644
 
 
 class AtomicFileWriter:
+    """Sem estado, logo seguro para várias threads: ``mkstemp`` cria um temporário de
+    nome único a cada chamada, então duas escritas no mesmo destino não colidem e
+    ``os.replace`` deixa o conteúdo de uma delas, inteiro."""
+
     def write_text(self, path: Path, content: str) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         descriptor, temporary_name = tempfile.mkstemp(

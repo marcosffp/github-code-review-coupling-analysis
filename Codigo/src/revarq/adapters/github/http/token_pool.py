@@ -1,5 +1,6 @@
 """Pool de tokens com o orçamento de rate limit de cada token e recurso."""
 
+import threading
 from collections.abc import Sequence
 from datetime import datetime
 from typing import Final, NamedTuple
@@ -32,10 +33,18 @@ def _effective_floor(floor: int, limit: int | None) -> int:
 
 
 class TokenPool:
+    """Tokens e orçamentos de rate limit, seguros para várias threads.
+
+    Uma única trava protege ``_budgets``; as seções críticas só leem e gravam
+    memória, nunca dormem nem fazem E/S (quem espera o reset é o chamador, fora
+    da trava).
+    """
+
     def __init__(self, tokens: Sequence[str]) -> None:
         _validate_tokens(tokens)
         self._tokens: tuple[str, ...] = tuple(tokens)
         self._budgets: dict[tuple[str, str], _Budget] = {}
+        self._lock = threading.Lock()
 
     def __len__(self) -> int:
         return len(self._tokens)
@@ -46,9 +55,10 @@ class TokenPool:
     def usable(self, floor: int, now: datetime, resource: str) -> str | None:
         if floor < 0:
             raise ContractViolation(f"floor must be >= 0, got {floor}")
-        for token in self._tokens:
-            if self._is_usable(token, resource, floor, now):
-                return token
+        with self._lock:
+            for token in self._tokens:
+                if self._is_usable(token, resource, floor, now):
+                    return token
         return None
 
     def record(
@@ -61,10 +71,12 @@ class TokenPool:
     ) -> None:
         if token not in self._tokens:
             raise ContractViolation("cannot record a budget for a token outside the pool")
-        self._budgets[(token, resource)] = _Budget(remaining, reset_at, limit)
+        with self._lock:
+            self._budgets[(token, resource)] = _Budget(remaining, reset_at, limit)
 
     def earliest_reset(self, resource: str) -> datetime | None:
-        resets = [b.reset_at for (_, name), b in self._budgets.items() if name == resource]
+        with self._lock:
+            resets = [b.reset_at for (_, name), b in self._budgets.items() if name == resource]
         return min(resets) if resets else None
 
     def _is_usable(self, token: str, resource: str, floor: int, now: datetime) -> bool:

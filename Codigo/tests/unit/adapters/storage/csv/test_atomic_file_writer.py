@@ -1,10 +1,12 @@
 import os
 import stat
+import threading
 from pathlib import Path
 
 import pytest
 
 from revarq.adapters.storage.csv.atomic_file_writer import AtomicFileWriter
+from tests.fakes.threads import run_in_threads
 
 
 def test_writes_content_creating_parent_directories(tmp_path: Path) -> None:
@@ -70,3 +72,27 @@ def test_content_is_fsynced_before_replace(tmp_path: Path, monkeypatch: pytest.M
     AtomicFileWriter().write_text(tmp_path / "x.csv", "1\n")
 
     assert len(calls) == 1
+
+
+def test_concurrent_writes_to_the_same_destination_use_distinct_temporary_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = tmp_path / "shared.json"
+    temporaries: list[Path] = []
+    # as duas threads só passam do replace se ambas já tiverem criado o temporário
+    both_written = threading.Barrier(2, timeout=5)
+    real_replace = os.replace
+
+    def _meeting_replace(source: Path, destination: Path) -> None:
+        temporaries.append(Path(source))
+        both_written.wait()
+        real_replace(source, destination)
+
+    monkeypatch.setattr(os, "replace", _meeting_replace)
+    contents = {0: "from-zero\n", 1: "from-one\n"}
+
+    run_in_threads(2, lambda index: AtomicFileWriter().write_text(target, contents[index]))
+
+    assert len(set(temporaries)) == 2
+    assert target.read_text(encoding="utf-8") in contents.values()
+    assert sorted(tmp_path.iterdir()) == [target]
