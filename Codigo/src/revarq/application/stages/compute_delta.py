@@ -6,12 +6,14 @@ from dataclasses import dataclass, field
 
 from revarq.application.checked_selection import select_checked_starters
 from revarq.application.extracted_edges import ExtractedEdges
+from revarq.application.parallel_groups import merge_summaries, run_groups
 from revarq.application.pull_request_delta import (
     missing_modules,
     pull_request_delta,
     touched_instability,
 )
 from revarq.application.roster import RepositoryRoster
+from revarq.application.skip_policy import SkipPolicy
 from revarq.application.snapshot_source import SnapshotSource
 from revarq.application.stage_options import StageOptions
 from revarq.application.unit_error import as_unit_error
@@ -85,16 +87,26 @@ class ComputeDelta:
         self._logger = logger
 
     def run(self, options: StageOptions) -> RunSummary:
-        """Processa os PRs da amostra dos titulares selecionados por ``options``."""
+        """Processa os PRs da amostra dos titulares selecionados por ``options``.
+
+        Com ``jobs`` > 1, os repositórios rodam em paralelo e os PRs de um mesmo repositório
+        seguem em série, na ordem do plano. O resumo sai na ordem do plano.
+        """
         plan = self._plan(options)
         extracted = self._load_edges(options)
         batch_writer = getattr(self._deltas, "replace_matching_many", None)
         if callable(batch_writer) and not plan.broken:
             return self._run_batched(plan, options, extracted, batch_writer)
         runner = UnitOfWorkRunner(
-            self.STAGE, self._progress, options.skip_policy(self._progress), self._logger
+            self.STAGE,
+            self._progress,
+            options.skip_policy(self._progress),
+            self._logger,
+            max_workers=options.jobs,
         )
-        return runner.run(plan.units(), lambda unit: self._work(unit, plan, extracted))
+        return runner.run(
+            plan.units(), lambda unit: self._work(unit, plan, extracted), group_of=_repo_of
+        )
 
     def _run_batched(
         self,
@@ -104,40 +116,56 @@ class ComputeDelta:
         batch_writer: Callable[..., None],
     ) -> RunSummary:
         policy = options.skip_policy(self._progress)
-        grouped: defaultdict[RepoId, list[tuple[str, PullRequestRecord]]] = defaultdict(list)
-        for unit, pr in plan.pull_requests.items():
-            grouped[pr.repo_id].append((unit, pr))
-        completed: list[str] = []
-        skipped: list[str] = []
+        outcomes = run_groups(
+            _pull_requests_by_repo(plan),
+            lambda items: self._run_repository(items, policy, extracted, batch_writer),
+            options.jobs,
+            name=f"revarq-{self.STAGE}",
+        )
+        return merge_summaries(outcomes)
+
+    def _run_repository(
+        self,
+        items: list[tuple[str, PullRequestRecord]],
+        policy: SkipPolicy,
+        extracted: ExtractedEdges,
+        batch_writer: Callable[..., None],
+    ) -> RunSummary:
+        """Calcula o ΔI dos PRs pendentes do repositório e grava tudo de uma vez ao terminar."""
+        skipped = {unit for unit, _ in items if policy.should_skip(self.STAGE, unit)}
+        records: list[DeltaRecord] = []
+        successful: list[tuple[str, PullRequestRecord]] = []
         failed: list[str] = []
-        for items in grouped.values():
-            skipped_units = {unit for unit, _ in items if policy.should_skip(self.STAGE, unit)}
-            skipped.extend(skipped_units)
-            pending = [(unit, pr) for unit, pr in items if unit not in skipped_units]
-            records: list[DeltaRecord] = []
-            successful: list[tuple[str, PullRequestRecord]] = []
-            for unit, pr in pending:
-                try:
-                    with as_unit_error(unit):
-                        records.append(self._delta(unit, pr, extracted))
-                    successful.append((unit, pr))
-                except PermanentError as error:
-                    self._logger.failure(unit, str(error))
-                    self._progress.mark(self.STAGE, unit, ProgressStatus.FAILURE, str(error))
-                    failed.append(unit)
-            if successful:
-                repo = successful[0][1].repo_id
-                prs = {pr.pr_id for _, pr in successful}
-                batch_writer(
-                    lambda record, repo=repo, prs=prs: (
-                        record.repo_id == repo and record.pr_id in prs
-                    ),
-                    records,
-                )
-                for unit, _ in successful:
-                    self._progress.mark(self.STAGE, unit, ProgressStatus.OK)
-                    completed.append(unit)
-        return RunSummary(tuple(completed), tuple(skipped), tuple(failed))
+        for unit, pr in items:
+            if unit in skipped:
+                continue
+            try:
+                with as_unit_error(unit):
+                    records.append(self._delta(unit, pr, extracted))
+                successful.append((unit, pr))
+            except PermanentError as error:
+                self._logger.failure(unit, str(error))
+                self._progress.mark(self.STAGE, unit, ProgressStatus.FAILURE, str(error))
+                failed.append(unit)
+        if successful:
+            self._write_batch(successful, records, batch_writer)
+        return RunSummary(
+            tuple(unit for unit, _ in successful),
+            tuple(unit for unit, _ in items if unit in skipped),
+            tuple(failed),
+        )
+
+    def _write_batch(
+        self,
+        successful: list[tuple[str, PullRequestRecord]],
+        records: list[DeltaRecord],
+        batch_writer: Callable[..., None],
+    ) -> None:
+        repo = successful[0][1].repo_id
+        prs = {pr.pr_id for _, pr in successful}
+        batch_writer(lambda record: record.repo_id == repo and record.pr_id in prs, records)
+        for unit, _ in successful:
+            self._progress.mark(self.STAGE, unit, ProgressStatus.OK)
 
     def _load_edges(self, options: StageOptions) -> ExtractedEdges:
         selected = [e for e in self._inputs.edges.read_all() if options.selects(e.repo_id)]
@@ -199,6 +227,19 @@ class ComputeDelta:
             lambda existing: existing.repo_id == pr.repo_id and existing.pr_id == pr.pr_id,
             [record],
         )
+
+
+def _repo_of(unit: str) -> str:
+    """Repositório de uma unidade ``repo#pr_id``: o grupo que nunca roda ao mesmo tempo."""
+    return unit.split("#", 1)[0]
+
+
+def _pull_requests_by_repo(plan: _Plan) -> list[list[tuple[str, PullRequestRecord]]]:
+    """Os PRs do plano agrupados por repositório, na ordem do plano."""
+    grouped: defaultdict[RepoId, list[tuple[str, PullRequestRecord]]] = defaultdict(list)
+    for unit, pr in plan.pull_requests.items():
+        grouped[pr.repo_id].append((unit, pr))
+    return list(grouped.values())
 
 
 def _add(plan: _Plan, pr: PullRequestRecord) -> None:
