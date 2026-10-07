@@ -18,8 +18,10 @@ _MAX_CACHED_BYTES = 64 * 1024 * 1024
 
 
 class CsvRecordWriter[R]:
-    """Assume um único escritor por arquivo (sem lock: read-modify-write concorrente perde
-    atualizações). As linhas são ordenadas pela chave codificada (ordem textual)."""
+    """Assume um único escritor por arquivo e não é seguro para várias threads: o
+    read-modify-write concorrente perderia atualizações. Quem divide o escritor entre threads
+    o envolve em ``SynchronizedRecordWriter`` (o ``Container`` faz isso). As linhas são
+    ordenadas pela chave codificada (ordem textual)."""
 
     def __init__(self, path: Path, schema: Schema[R], file_writer: AtomicFileWriter) -> None:
         self._path = path

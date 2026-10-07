@@ -4,6 +4,7 @@
 member = "P1"            # P1 a P6
 data_dir = "../dados"    # relativo a este arquivo
 seed = 42                # semente de todos os sorteios
+jobs = 1                 # threads por etapa (1 a 32); --jobs N na linha de comando sobrepõe
 # pr_type_table = "tipo_pr.toml"  # opcional: tabela de tipos de PR (ver tipo_pr.example.toml)
 
 [storage]
@@ -40,6 +41,8 @@ npx_executable = "npx"
 git_executable = "git"
 command_timeout_seconds = 1800
 clone_timeout_seconds = 1800
+git_concurrency = 2   # checkouts (rede) ao mesmo tempo, de 1 a 16; o GitHub derruba muitas conexões SSH simultâneas
+git_retries = 3       # tentativas por checkout com falha de rede passageira (1 = sem repetir), de 1 a 10
 
 [selection]
 search_limit = 1000         # repositórios mais estrelados avaliados por linguagem (máx. 1000)

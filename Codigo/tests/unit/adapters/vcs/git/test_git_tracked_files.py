@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 import pytest
@@ -8,7 +9,12 @@ from revarq.ports.command_runner import CommandResult
 from tests.fakes.fake_command_runner import FakeCommandRunner
 
 _TIMEOUT = 30.0
-_NON_INTERACTIVE = {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
+_NON_INTERACTIVE = {
+    "GIT_TERMINAL_PROMPT": "0",
+    "GCM_INTERACTIVE": "never",
+    "GIT_CONFIG_GLOBAL": os.devnull,
+    "GIT_CONFIG_NOSYSTEM": "1",
+}
 
 
 def _checkout(runner: FakeCommandRunner, tmp_path: Path) -> GitCliCheckout:
@@ -32,7 +38,7 @@ def test_runs_the_exact_ls_files_command(tmp_path: Path) -> None:
 def test_git_runs_non_interactively(tmp_path: Path) -> None:
     runner = FakeCommandRunner([_listing("a.py")])
     _checkout(runner, tmp_path).tracked_files(tmp_path)
-    assert runner.calls[0][3] == {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
+    assert runner.calls[0][3] == _NON_INTERACTIVE
 
 
 def test_splits_on_nul_without_empties_and_sorts(tmp_path: Path) -> None:

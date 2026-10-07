@@ -1,5 +1,6 @@
 """Acesso local ao código de um SHA usando a CLI do git."""
 
+import os
 import shutil
 from collections.abc import Callable
 from pathlib import Path
@@ -12,7 +13,14 @@ from revarq.ports.command_runner import CommandRunner
 
 __all__ = ["GitCliCheckout"]
 
-_NON_INTERACTIVE_ENV = {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
+# O pipeline só lê repositórios públicos por HTTPS. Ignorar a configuração do usuário evita que
+# ``url.<base>.insteadOf`` troque HTTPS por SSH, pois o GitHub derruba conexões SSH simultâneas.
+_NON_INTERACTIVE_ENV = {
+    "GIT_TERMINAL_PROMPT": "0",
+    "GCM_INTERACTIVE": "never",
+    "GIT_CONFIG_GLOBAL": os.devnull,
+    "GIT_CONFIG_NOSYSTEM": "1",
+}
 
 
 def _github_clone_url(repo: RepoId) -> str:

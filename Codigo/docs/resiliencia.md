@@ -88,6 +88,15 @@ O `SubprocessRunner` é o único ponto que cria processos (`git`, `java`, `npx` 
 
 O git roda sem perguntas (`GIT_TERMINAL_PROMPT=0`), e o ambiente herdado perde as variáveis que prendem o git a outro repositório (`GIT_DIR`, `GIT_WORK_TREE` e semelhantes). Os clones ficam em `work/owner__name` e são reaproveitados entre as etapas.
 
+### Portão e repetição do git
+
+Só o `checkout` usa a rede (clone parcial, `fetch` do SHA e blobs buscados sob demanda). O decorator `ResilientCheckout` (`adapters/vcs/git/resilient_checkout.py`) envolve o `GitCliCheckout` e faz duas coisas, sem mexer em `tracked_files` nem nos extratores, que seguem em paralelo:
+
+- **Portão.** Um semáforo deixa no máximo `extractors.git_concurrency` checkouts (de 1 a 16, padrão 2) em andamento ao mesmo tempo. Com `--jobs 4` ou mais, isso evita dezenas de conexões simultâneas.
+- **Repetição.** O git falha com `PermanentError` ("git exited with 128: ..."), e a mensagem decide: se descreve uma falha passageira de rede (`Connection reset`, `kex_exchange_identification`, `Could not read from remote repository`, `early EOF`, `RPC failed`, `Connection timed out`, `the remote end hung up unexpectedly`, 5xx ou 429), o checkout é repetido até `extractors.git_retries` tentativas no total (de 1 a 10, padrão 3; 1 não repete). A espera dobra a cada tentativa (1 s, 2 s, ... até 30 s, com jitter) e acontece fora do portão. Repositório inexistente, falha de autenticação, SHA inválido e tempo limite não são repetidos. Esgotadas as tentativas, o último erro sobe sem alteração.
+
+Reescrever `https://github.com/` para SSH com `url.<base>.insteadOf` no `~/.gitconfig` torna mais provável o GitHub resetar muitas conexões SSH simultâneas, o que aparece como `kex_exchange_identification: Connection reset by peer`. Se acontecer, reduza `git_concurrency`.
+
 ## Checkpoint por unidade
 
 Cada etapa divide o trabalho em unidades (veja a tabela de unidades na página de [etapas](etapas.md)) e registra o resultado de cada uma em `logs/progresso_Pn.csv`:
@@ -112,7 +121,40 @@ Rodar uma etapa de novo é seguro por três motivos:
 
 O que não é atômico: gravar os registros e gravar o checkpoint são duas operações. Se o processo morrer entre elas, a unidade fica sem `ok` e será refeita, e como a gravação é por chave, o resultado é o mesmo.
 
-> **Um escritor por arquivo.** O código não usa travas. Rodar dois comandos ao mesmo tempo com o mesmo `run.member` e a mesma pasta de dados pode perder atualizações em `logs/progresso_Pn.csv` e nos CSVs. Rode uma etapa de cada vez por integrante.
+> **Um processo por pasta de dados.** As travas descritas em "Threads dentro de um comando" valem só dentro de um processo. Rodar dois comandos ao mesmo tempo com o mesmo `run.member` e a mesma pasta de dados pode perder atualizações em `logs/progresso_Pn.csv` e nos CSVs. Rode uma etapa de cada vez por integrante. Integrantes diferentes têm arquivos `_Pn` diferentes e podem rodar ao mesmo tempo (`REVARQ_MEMBER_JOBS`), porque os repositórios sorteados de um integrante não são os de outro.
+
+## Threads dentro de um comando (`--jobs`)
+
+Com `--jobs N` (ou `jobs` em `[run]`), as etapas 1 a 7 usam até `N` threads. A regra de ouro: com a mesma entrada, a saída é idêntica byte a byte, qualquer que seja `N`. Os mecanismos:
+
+- **Grupos.** O executor de unidades (`UnitOfWorkRunner`) recebe uma função de grupo, que é o repositório. Unidades do mesmo grupo rodam em série, na ordem de entrada; grupos diferentes rodam em paralelo. Isso respeita a regra de uma única escrita por pasta de clone. As etapas 5 a 7 gravam uma vez por repositório, ao terminar o grupo, como na execução serial.
+- **Travas.** Tudo o que as threads dividem passa por decoradores com trava: o checkpoint, o log, e cada leitor e escritor de CSV (`adapters/synchronized.py`). O pool de tokens e os contadores de métricas têm travas próprias. Nada mais é compartilhado: o que cada unidade calcula fica em variáveis locais.
+- **Atualização do roster na etapa 3.** Ler o `repos_Pn.csv`, aplicar o resultado de um repositório, promover a reserva e regravar o arquivo é uma região crítica (uma trava do caso de uso): duas reprovações ao mesmo tempo promovem duas reservas diferentes, sempre na ordem do sorteio. O trabalho caro (checkout e extrator) fica fora da trava.
+- **Ordem.** Os arquivos saem ordenados pela chave, e o resumo sai na ordem das unidades, não na ordem de término. A única coisa que depende de quem terminou primeiro é a ordem das linhas de `logs/execucao_Pn.log`, que por isso é a única parte da saída fora da garantia.
+- **Erros.** Uma falha de unidade (`TransientError`, `PermanentError`) continua isolada: as outras unidades seguem. Um erro inesperado (um bug, ou a falha ao gravar o checkpoint) aborta a etapa: nenhuma unidade nova começa, as que estão rodando terminam, e o primeiro erro, na ordem de entrada, sobe como na execução serial.
+- **Tokens.** Todas as threads usam o mesmo `TokenPool`, que escolhe o token e registra o orçamento sob uma trava. As esperas por rate limit e por retry acontecem fora da trava.
+
+> **Com um só token, mais threads não aumentam o orçamento da API** (5.000 por hora por token). O ganho está nas etapas de extração e de verificação (3, 5, 6 e 7), que gastam CPU e disco, e não nas de busca (1, 2 e 4).
+
+### Métricas HTTP
+
+Os comandos que consultam o GitHub imprimem, depois do resumo, uma linha como esta:
+
+```
+http: 1280 requests (900 cache hits, 380 network), 4 retries (9.3s), 2 rate-limit waits (130.5s)
+```
+
+Ela vem de contadores no topo da cadeia HTTP, logo abaixo do `CachingClient` e nos dois `Sleeper` (o do retry e o do rate limit):
+
+| Campo | Contador |
+|---|---|
+| `requests` | Pedidos que entraram na cadeia, atendidos ou não por `brutos/` |
+| `cache hits` | `requests` menos `network`: pedidos respondidos por `brutos/` |
+| `network` | Pedidos que passaram do `CachingClient` (cada um pode virar várias tentativas) |
+| `retries` (segundos) | Esperas do `RetryingClient` e o total de segundos pedidos |
+| `rate-limit waits` (segundos) | Esperas do `RateLimitedClient` (token abaixo do piso, `Retry-After`, limite secundário) e o total de segundos pedidos |
+
+Como ler: numa execução nova, `network` é próximo de `requests`; numa repetição sobre `brutos/` cheia, `cache hits` é próximo de `requests` e quase não há esperas. Muitos `retries` apontam rede instável ou erros 5xx. Muitos `rate-limit waits` apontam que o orçamento dos tokens é o gargalo: aí o que ajuda é ter mais tokens, e não mais threads. Os segundos são somados por espera, então com várias threads esperando juntas o total pode passar do tempo de relógio. A linha não aparece nas etapas que não usam o GitHub.
 
 ## Como forçar uma etapa que falhou ou refazer o trabalho
 
@@ -163,3 +205,7 @@ O pipeline não trata `Ctrl+C` nem `SIGTERM` de forma especial: o processo para,
 - **Rate limit esgotado em todos os tokens.** O pipeline espera o reset sozinho. Se as esperas estourarem o limite (`github.max_rate_limit_waits`), a unidade falha com `TransientError` e basta rodar de novo mais tarde.
 - **Etapa abortada por `ContractViolation`.** Leia a mensagem (`<etapa> aborted: ...`). Ela aponta o arquivo ou a chave com problema. Corrija o dado e rode de novo.
 - **Erro de configuração (código 2).** Corrija o `revarq.toml`, a variável de ambiente ou a instalação da ferramenta que faltou e rode de novo. Nada foi perdido.
+
+### Configuração do git do usuário
+
+Os comandos `git` do pipeline rodam com `GIT_CONFIG_GLOBAL=/dev/null` e `GIT_CONFIG_NOSYSTEM=1`: a configuração global e a do sistema são ignoradas. Sem isso, um `url.git@github.com:.insteadOf https://github.com/` no `~/.gitconfig` troca o HTTPS por SSH, e o GitHub derruba conexões SSH simultâneas (`kex_exchange_identification: Connection reset`) quando se usa `--jobs` maior que 1. O pipeline só lê repositórios públicos, então não precisa de credenciais do git. Se um dia for necessário um proxy configurado no git, defina `HTTPS_PROXY` no ambiente.

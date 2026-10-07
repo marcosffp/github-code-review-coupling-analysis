@@ -19,7 +19,12 @@ _REPO = RepoId("acme", "widgets")
 _SHA = Sha("a" * 40)
 _VERBS = {"clone", "cat-file", "checkout", "clean", "fetch"}
 _OK = CommandResult(stdout="", stderr="")
-_NON_INTERACTIVE = {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
+_NON_INTERACTIVE = {
+    "GIT_TERMINAL_PROMPT": "0",
+    "GCM_INTERACTIVE": "never",
+    "GIT_CONFIG_GLOBAL": os.devnull,
+    "GIT_CONFIG_NOSYSTEM": "1",
+}
 
 
 def _make_clone(args: Sequence[str], cwd: Path) -> CommandResult:

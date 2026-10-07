@@ -7,7 +7,10 @@ from pathlib import Path
 
 from revarq.domain.errors import ConfigurationError
 
-__all__ = ["ExtractorsConfig"]
+__all__ = ["DEFAULT_GIT_CONCURRENCY", "DEFAULT_GIT_RETRIES", "ExtractorsConfig"]
+
+DEFAULT_GIT_CONCURRENCY = 2
+DEFAULT_GIT_RETRIES = 3
 
 _HEAP_PATTERN = re.compile(r"[0-9]+[mMgG]")
 _VERSION_PATTERN = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
@@ -24,6 +27,8 @@ class ExtractorsConfig:
     git_executable: str
     command_timeout_seconds: float
     clone_timeout_seconds: float
+    git_concurrency: int = DEFAULT_GIT_CONCURRENCY
+    git_retries: int = DEFAULT_GIT_RETRIES
 
     def __post_init__(self) -> None:
         _require_matching(
@@ -48,6 +53,13 @@ class ExtractorsConfig:
             "extractors.command_timeout_seconds", self.command_timeout_seconds
         )
         _require_positive_timeout("extractors.clone_timeout_seconds", self.clone_timeout_seconds)
+        _require_int_between("extractors.git_concurrency", self.git_concurrency, 1, 16)
+        _require_int_between("extractors.git_retries", self.git_retries, 1, 10)
+
+
+def _require_int_between(key: str, value: int, low: int, high: int) -> None:
+    if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+        raise ConfigurationError(f"{key} must be an integer from {low} to {high}, got {value!r}")
 
 
 def _require_matching(key: str, value: str, pattern: re.Pattern[str], expected: str) -> None:

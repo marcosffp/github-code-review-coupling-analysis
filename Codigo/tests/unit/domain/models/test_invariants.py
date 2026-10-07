@@ -5,6 +5,7 @@ import pytest
 from revarq.domain.errors import ContractViolation
 from revarq.domain.models.invariants import (
     require_finite,
+    require_jobs,
     require_non_blank,
     require_non_negative,
     require_relative_path,
@@ -82,3 +83,14 @@ def test_require_relative_path_accepts_canonical_paths(value: str) -> None:
 def test_require_relative_path_rejects_non_canonical_paths(value: str) -> None:
     with pytest.raises(ContractViolation, match="path"):
         require_relative_path(value, "path")
+
+
+@pytest.mark.parametrize("value", [1, 8, 32])
+def test_require_jobs_accepts_the_range(value: int) -> None:
+    require_jobs(value, "jobs")
+
+
+@pytest.mark.parametrize("value", [0, -3, 33, True])
+def test_require_jobs_rejects_outside_the_range_and_bool(value: int) -> None:
+    with pytest.raises(ContractViolation, match=r"jobs must be an integer from 1 to 32"):
+        require_jobs(value, "jobs")

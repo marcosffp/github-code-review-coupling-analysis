@@ -1,23 +1,37 @@
 """Invariantes numéricas reutilizadas pelos registros do contrato."""
 
 import math
+from typing import Final
 
 from revarq.domain.errors import ContractViolation
 
 __all__ = [
+    "MAX_JOBS",
+    "MIN_JOBS",
     "require_finite",
+    "require_jobs",
     "require_non_blank",
     "require_non_negative",
     "require_relative_path",
     "require_unit_interval",
 ]
 
+MIN_JOBS: Final = 1
+MAX_JOBS: Final = 32
 _NON_CANONICAL_SEGMENTS = frozenset({"", ".", ".."})
 
 
 def require_finite(value: float, field_name: str) -> None:
     if not math.isfinite(value):
         raise ContractViolation(f"{field_name} must be finite, got {value}")
+
+
+def require_jobs(value: int, field_name: str) -> None:
+    """Exige um inteiro de ``MIN_JOBS`` a ``MAX_JOBS``; ``bool`` não vale como número."""
+    if isinstance(value, bool) or not isinstance(value, int) or not MIN_JOBS <= value <= MAX_JOBS:
+        raise ContractViolation(
+            f"{field_name} must be an integer from {MIN_JOBS} to {MAX_JOBS}, got {value!r}"
+        )
 
 
 def require_non_blank(value: str, field_name: str) -> None:

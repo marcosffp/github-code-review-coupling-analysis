@@ -6,8 +6,10 @@ from dataclasses import dataclass, field
 
 from revarq.application.checked_selection import select_checked_starters
 from revarq.application.extracted_edges import ExtractedEdges
+from revarq.application.parallel_groups import merge_summaries, run_groups
 from revarq.application.release_lookup import ReleaseLookup
 from revarq.application.roster import RepositoryRoster
+from revarq.application.skip_policy import SkipPolicy
 from revarq.application.snapshot_coupling import module_coupling
 from revarq.application.snapshot_source import SnapshotSource
 from revarq.application.stage_options import StageOptions
@@ -77,16 +79,26 @@ class AggregateCoupling:
         self._logger = logger
 
     def run(self, options: StageOptions) -> RunSummary:
-        """Processa as releases dos titulares selecionados por ``options``."""
+        """Processa as releases dos titulares selecionados por ``options``.
+
+        Com ``jobs`` > 1, os repositórios rodam em paralelo e as releases de um mesmo repositório
+        seguem em série, na ordem do plano. O resumo sai na ordem do plano.
+        """
         plan = self._plan(options)
         extracted = self._load_edges(options)
         batch_writer = getattr(self._coupling, "replace_matching_many", None)
         if callable(batch_writer) and not plan.broken:
             return self._run_batched(plan, options, extracted, batch_writer)
         runner = UnitOfWorkRunner(
-            self.STAGE, self._progress, options.skip_policy(self._progress), self._logger
+            self.STAGE,
+            self._progress,
+            options.skip_policy(self._progress),
+            self._logger,
+            max_workers=options.jobs,
         )
-        return runner.run(plan.units(), lambda unit: self._work(unit, plan, extracted))
+        return runner.run(
+            plan.units(), lambda unit: self._work(unit, plan, extracted), group_of=_repo_of
+        )
 
     def _run_batched(
         self,
@@ -96,40 +108,59 @@ class AggregateCoupling:
         batch_writer: Callable[..., None],
     ) -> RunSummary:
         policy = options.skip_policy(self._progress)
-        grouped: defaultdict[RepoId, list[tuple[str, ReleaseRecord]]] = defaultdict(list)
-        for unit, release in plan.releases.items():
-            grouped[release.repo_id].append((unit, release))
-        completed: list[str] = []
-        skipped: list[str] = []
+        outcomes = run_groups(
+            _releases_by_repo(plan),
+            lambda items: self._run_repository(items, policy, extracted, batch_writer),
+            options.jobs,
+            name=f"revarq-{self.STAGE}",
+        )
+        return merge_summaries(outcomes)
+
+    def _run_repository(
+        self,
+        items: list[tuple[str, ReleaseRecord]],
+        policy: SkipPolicy,
+        extracted: ExtractedEdges,
+        batch_writer: Callable[..., None],
+    ) -> RunSummary:
+        """Agrega as releases pendentes do repositório e grava tudo de uma vez ao terminar."""
+        skipped = {unit for unit, _ in items if policy.should_skip(self.STAGE, unit)}
+        records: list[CouplingRecord] = []
+        successful: list[tuple[str, ReleaseRecord]] = []
         failed: list[str] = []
-        for items in grouped.values():
-            skipped_units = {unit for unit, _ in items if policy.should_skip(self.STAGE, unit)}
-            skipped.extend(skipped_units)
-            pending = [(unit, release) for unit, release in items if unit not in skipped_units]
-            records: list[CouplingRecord] = []
-            successful: list[tuple[str, ReleaseRecord]] = []
-            for unit, release in pending:
-                try:
-                    with as_unit_error(unit):
-                        records.extend(self._records_for(unit, release, extracted))
-                    successful.append((unit, release))
-                except (PermanentError, ContractViolation) as error:
-                    self._logger.failure(unit, str(error))
-                    self._progress.mark(self.STAGE, unit, ProgressStatus.FAILURE, str(error))
-                    failed.append(unit)
-            if successful:
-                repo = successful[0][1].repo_id
-                releases = {release.release_index for _, release in successful}
-                batch_writer(
-                    lambda record, repo=repo, releases=releases: (
-                        record.repo_id == repo and record.release_index in releases
-                    ),
-                    records,
-                )
-                for unit, _ in successful:
-                    self._progress.mark(self.STAGE, unit, ProgressStatus.OK)
-                    completed.append(unit)
-        return RunSummary(tuple(completed), tuple(skipped), tuple(failed))
+        for unit, release in items:
+            if unit in skipped:
+                continue
+            try:
+                with as_unit_error(unit):
+                    records.extend(self._records_for(unit, release, extracted))
+                successful.append((unit, release))
+            except (PermanentError, ContractViolation) as error:
+                self._logger.failure(unit, str(error))
+                self._progress.mark(self.STAGE, unit, ProgressStatus.FAILURE, str(error))
+                failed.append(unit)
+        if successful:
+            self._write_batch(successful, records, batch_writer)
+        return RunSummary(
+            tuple(unit for unit, _ in successful),
+            tuple(unit for unit, _ in items if unit in skipped),
+            tuple(failed),
+        )
+
+    def _write_batch(
+        self,
+        successful: list[tuple[str, ReleaseRecord]],
+        records: list[CouplingRecord],
+        batch_writer: Callable[..., None],
+    ) -> None:
+        repo = successful[0][1].repo_id
+        releases = {release.release_index for _, release in successful}
+        batch_writer(
+            lambda record: record.repo_id == repo and record.release_index in releases,
+            records,
+        )
+        for unit, _ in successful:
+            self._progress.mark(self.STAGE, unit, ProgressStatus.OK)
 
     def _load_edges(self, options: StageOptions) -> ExtractedEdges:
         selected = [e for e in self._inputs.edges.read_all() if options.selects(e.repo_id)]
@@ -180,6 +211,19 @@ class AggregateCoupling:
             ),
             records,
         )
+
+
+def _repo_of(unit: str) -> str:
+    """Repositório de uma unidade ``repo@Rn``: o grupo que nunca roda ao mesmo tempo."""
+    return unit.split("@", 1)[0]
+
+
+def _releases_by_repo(plan: _Plan) -> list[list[tuple[str, ReleaseRecord]]]:
+    """As releases do plano agrupadas por repositório, na ordem do plano."""
+    grouped: defaultdict[RepoId, list[tuple[str, ReleaseRecord]]] = defaultdict(list)
+    for unit, release in plan.releases.items():
+        grouped[release.repo_id].append((unit, release))
+    return list(grouped.values())
 
 
 def _extractor_name(repo: RepoId, found: tuple[EdgeRecord, ...], extracted: ExtractedEdges) -> str:

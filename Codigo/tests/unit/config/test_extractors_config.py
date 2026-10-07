@@ -57,3 +57,32 @@ def test_invalid_typescript_version_is_reported(version: str) -> None:
 
 def test_valid_typescript_version_is_accepted() -> None:
     assert build_extractors_config(typescript_version="5.8.3").typescript_version == "5.8.3"
+
+
+def test_git_gate_defaults() -> None:
+    config = build_extractors_config()
+
+    assert config.git_concurrency == 2
+    assert config.git_retries == 3
+
+
+@pytest.mark.parametrize("value", [1, 16])
+def test_git_concurrency_bounds_are_accepted(value: int) -> None:
+    assert build_extractors_config(git_concurrency=value).git_concurrency == value
+
+
+@pytest.mark.parametrize("value", [1, 10])
+def test_git_retries_bounds_are_accepted(value: int) -> None:
+    assert build_extractors_config(git_retries=value).git_retries == value
+
+
+@pytest.mark.parametrize("value", [0, -1, 17, True, 2.5])
+def test_invalid_git_concurrency_names_the_key(value: object) -> None:
+    with pytest.raises(ConfigurationError, match=r"extractors\.git_concurrency"):
+        build_extractors_config(git_concurrency=value)
+
+
+@pytest.mark.parametrize("value", [0, -1, 11, True, 2.5])
+def test_invalid_git_retries_names_the_key(value: object) -> None:
+    with pytest.raises(ConfigurationError, match=r"extractors\.git_retries"):
+        build_extractors_config(git_retries=value)

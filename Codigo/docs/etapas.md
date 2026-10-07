@@ -4,15 +4,28 @@ Esta página descreve cada uma das 11 etapas: o que faz, o comando, o que lê e 
 
 ## Opções e comportamento comum
 
-Todo comando aceita as mesmas três opções:
+Todo comando aceita as mesmas quatro opções:
 
 | Opção | Efeito |
 |---|---|
 | `--config CAMINHO` | Arquivo TOML de configuração. Padrão: `revarq.toml` no diretório atual. |
 | `--only OWNER__NAME` | Processa só este repositório (minúsculas, `owner__name`). Pode repetir. Um identificador inválido encerra o comando com código 2. |
 | `--force` | Refaz também as unidades já concluídas. |
+| `--jobs N` | Quantas threads a etapa usa, de 1 a 32. Sem a opção, vale `jobs` de `[run]` no `revarq.toml` (padrão 1, que é o comportamento serial). Um valor fora da faixa encerra o comando com código 2. |
 
-As etapas 8 a 11 (validar, consolidar, métricas e análise) não têm unidades por repositório: elas aceitam `--only` e `--force`, mas ignoram as duas. Se você passar alguma, o comando escreve `note: --only/--force have no effect on this stage` em stderr.
+As etapas 8 a 11 (validar, consolidar, métricas e análise) não têm unidades por repositório: elas aceitam `--only` e `--force`, mas ignoram as duas. Se você passar alguma, o comando escreve `note: --only/--force have no effect on this stage` em stderr. Elas também aceitam `--jobs` e o ignoram, sem aviso.
+
+**Paralelismo (`--jobs`).** Com `--jobs` maior que 1, as etapas 1 a 7 processam unidades ao mesmo tempo, e a saída é idêntica à da execução serial. O que roda junto em cada etapa:
+
+| Etapa | O que roda em paralelo | O que segue em série |
+|---|---|---|
+| 1 (avaliação) | candidatos diferentes | o sorteio, que é uma unidade só |
+| 2 | repositórios diferentes | |
+| 3 | os titulares pendentes de cada passada; o checkout e o extrator rodam em paralelo | a atualização do `repos_Pn.csv` (ler, aplicar o resultado, promover a reserva e regravar) e as passadas, uma depois da outra |
+| 4 | repositórios diferentes | |
+| 5 a 7 | repositórios diferentes | as unidades de um mesmo repositório (commits, releases ou PRs), na ordem do plano |
+
+Unidades de um mesmo repositório nunca rodam ao mesmo tempo, porque o clone em `work/owner__name` tem uma única pasta. O resumo sai na ordem das unidades, e não na ordem em que elas terminaram. Mais detalhes, e o aviso sobre o orçamento da API com um só token, estão em [resiliência](resiliencia.md) e no [README](../README.md).
 
 **Resumo e códigos de saída.** Ao terminar, o comando imprime `<etapa>: N completed, N skipped, N failed` e uma linha `  failed <unidade>: <motivo>` para cada unidade que falhou. Código 0: sem falhas. Código 1: alguma unidade falhou ou a etapa abortou (a mensagem sai em stderr como `<etapa> aborted: ...`). Código 2: erro de configuração (`configuration error: ...`) ou argumento inválido.
 

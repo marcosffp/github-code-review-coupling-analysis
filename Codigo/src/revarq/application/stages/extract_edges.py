@@ -6,8 +6,10 @@ from dataclasses import dataclass, field
 
 from revarq.application.checked_selection import select_checked_starters
 from revarq.application.commits_to_extract import commits_to_extract
+from revarq.application.parallel_groups import merge_summaries, run_groups
 from revarq.application.release_lookup import ReleaseLookup
 from revarq.application.roster import RepositoryRoster
+from revarq.application.skip_policy import SkipPolicy
 from revarq.application.snapshot_coupling import production_edges
 from revarq.application.snapshot_source import SnapshotSource
 from revarq.application.stage_options import StageOptions
@@ -85,59 +87,83 @@ class ExtractEdges:
         self._logger = logger
 
     def run(self, options: StageOptions) -> RunSummary:
-        """Processa os commits dos titulares selecionados por ``options``."""
+        """Processa os commits dos titulares selecionados por ``options``.
+
+        Com ``jobs`` > 1, os repositórios rodam em paralelo e os commits de um mesmo repositório
+        seguem em série, na ordem do plano. O resumo sai na ordem do plano.
+        """
         plan = self._plan(options)
         batch_writer = getattr(self._edges, "replace_matching_many", None)
-        if callable(batch_writer):
+        if callable(batch_writer) and not plan.broken:
             return self._run_batched(plan, options, batch_writer)
+        return self._run_units(plan, options)
+
+    def _run_units(self, plan: _Plan, options: StageOptions) -> RunSummary:
         runner = UnitOfWorkRunner(
-            self.STAGE, self._progress, options.skip_policy(self._progress), self._logger
+            self.STAGE,
+            self._progress,
+            options.skip_policy(self._progress),
+            self._logger,
+            max_workers=options.jobs,
         )
-        return runner.run(plan.units(), lambda unit: self._work(unit, plan))
+        return runner.run(plan.units(), lambda unit: self._work(unit, plan), group_of=_repo_of)
 
     def _run_batched(
         self, plan: _Plan, options: StageOptions, batch_writer: Callable[..., None]
     ) -> RunSummary:
-        if plan.broken:
-            runner = UnitOfWorkRunner(
-                self.STAGE, self._progress, options.skip_policy(self._progress), self._logger
-            )
-            return runner.run(plan.units(), lambda unit: self._work(unit, plan))
         policy = options.skip_policy(self._progress)
-        grouped: defaultdict[RepoId, list[tuple[str, _Target]]] = defaultdict(list)
-        for unit, target in plan.targets.items():
-            grouped[target.repo].append((unit, target))
-        completed: list[str] = []
-        skipped: list[str] = []
+        outcomes = run_groups(
+            _targets_by_repo(plan),
+            lambda items: self._run_repository(items, policy, batch_writer),
+            options.jobs,
+            name=f"revarq-{self.STAGE}",
+        )
+        return merge_summaries(outcomes)
+
+    def _run_repository(
+        self,
+        items: list[tuple[str, _Target]],
+        policy: SkipPolicy,
+        batch_writer: Callable[..., None],
+    ) -> RunSummary:
+        """Extrai os commits pendentes do repositório e grava tudo de uma vez ao terminar."""
+        skipped = {unit for unit, _ in items if policy.should_skip(self.STAGE, unit)}
+        records: list[EdgeRecord] = []
+        successful: list[tuple[str, _Target]] = []
         failed: list[str] = []
-        for items in grouped.values():
-            skipped_units = {unit for unit, _ in items if policy.should_skip(self.STAGE, unit)}
-            skipped.extend(skipped_units)
-            pending = [(unit, target) for unit, target in items if unit not in skipped_units]
-            records: list[EdgeRecord] = []
-            successful: list[tuple[str, _Target]] = []
-            for unit, target in pending:
-                try:
-                    with as_unit_error(unit):
-                        records.extend(self._records_for(unit, target))
-                    successful.append((unit, target))
-                except (PermanentError, ContractViolation) as error:
-                    self._logger.failure(unit, str(error))
-                    self._progress.mark(self.STAGE, unit, ProgressStatus.FAILURE, str(error))
-                    failed.append(unit)
-            if successful:
-                shas = {target.sha for _, target in successful}
-                repo = successful[0][1].repo
-                batch_writer(
-                    lambda record, repo=repo, shas=shas: (
-                        record.repo_id == repo and record.commit_sha in shas
-                    ),
-                    records,
-                )
-                for unit, _ in successful:
-                    self._progress.mark(self.STAGE, unit, ProgressStatus.OK)
-                    completed.append(unit)
-        return RunSummary(tuple(completed), tuple(skipped), tuple(failed))
+        for unit, target in items:
+            if unit in skipped:
+                continue
+            try:
+                with as_unit_error(unit):
+                    records.extend(self._records_for(unit, target))
+                successful.append((unit, target))
+            except (PermanentError, ContractViolation) as error:
+                self._logger.failure(unit, str(error))
+                self._progress.mark(self.STAGE, unit, ProgressStatus.FAILURE, str(error))
+                failed.append(unit)
+        if successful:
+            self._write_batch(successful, records, batch_writer)
+        return RunSummary(
+            tuple(unit for unit, _ in successful),
+            tuple(unit for unit, _ in items if unit in skipped),
+            tuple(failed),
+        )
+
+    def _write_batch(
+        self,
+        successful: list[tuple[str, _Target]],
+        records: list[EdgeRecord],
+        batch_writer: Callable[..., None],
+    ) -> None:
+        shas = {target.sha for _, target in successful}
+        repo = successful[0][1].repo
+        batch_writer(
+            lambda record: record.repo_id == repo and record.commit_sha in shas,
+            records,
+        )
+        for unit, _ in successful:
+            self._progress.mark(self.STAGE, unit, ProgressStatus.OK)
 
     def _plan(self, options: StageOptions) -> _Plan:
         plan = _Plan()
@@ -180,6 +206,19 @@ class ExtractEdges:
             lambda record: record.repo_id == target.repo and record.commit_sha == target.sha,
             records,
         )
+
+
+def _repo_of(unit: str) -> str:
+    """Repositório de uma unidade ``repo@commit``: o grupo que nunca roda ao mesmo tempo."""
+    return unit.split("@", 1)[0]
+
+
+def _targets_by_repo(plan: _Plan) -> list[list[tuple[str, _Target]]]:
+    """Os commits do plano agrupados por repositório, na ordem do plano."""
+    grouped: defaultdict[RepoId, list[tuple[str, _Target]]] = defaultdict(list)
+    for unit, target in plan.targets.items():
+        grouped[target.repo].append((unit, target))
+    return list(grouped.values())
 
 
 def _records(target: _Target, extraction: Extraction) -> Iterable[EdgeRecord]:
