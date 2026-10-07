@@ -1,3 +1,4 @@
+import threading
 from collections.abc import Sequence
 from datetime import UTC, datetime
 
@@ -299,6 +300,32 @@ def test_token_never_appears_in_implausible_wait_error() -> None:
         rig.client.send(_REQUEST)
 
     assert "secret-token-value" not in str(info.value)
+
+
+def test_waiting_for_the_reset_does_not_hold_the_pool_lock() -> None:
+    clock = FakeClock()
+    pool = TokenPool(["tok-1"])
+    reached_pool: list[bool] = []
+
+    class _ProbingSleeper:
+        def sleep(self, seconds: float) -> None:
+            clock.advance(seconds)
+
+            def _use_pool() -> None:
+                pool.usable(0, clock.now(), "graphql")
+                reached_pool.append(True)
+
+            other = threading.Thread(target=_use_pool, daemon=True)
+            other.start()
+            other.join(timeout=5)
+
+    client = RateLimitedClient(
+        FakeHttpClient([_limited(600), _ok()]), pool, clock, _ProbingSleeper(), 0, 3
+    )
+
+    client.send(_REQUEST)
+
+    assert reached_pool == [True]
 
 
 def test_negative_limits_are_contract_violations() -> None:
