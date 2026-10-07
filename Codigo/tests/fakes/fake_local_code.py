@@ -1,5 +1,6 @@
 """Checkout, extrator e detector de módulos em memória, que registram as chamadas."""
 
+import threading
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
@@ -23,22 +24,26 @@ def _require_known_root[T](source: Mapping[Path, T], root: Path) -> T:
 
 
 class FakeCheckout:
+    """Seguro para várias threads (uma trava), como o real é para repositórios distintos."""
+
     def __init__(self, files: Mapping[tuple[RepoId, Sha], Sequence[str]]) -> None:
         for paths in files.values():
             for path in paths:
                 require_relative_path(path, "tracked file")
         self._files = files
         self._checked_out: dict[Path, tuple[str, ...]] = {}
+        self._lock = threading.Lock()
         self.calls: list[tuple[RepoId, Sha]] = []
 
     def checkout(self, repo: RepoId, sha: Sha) -> Path:
-        self.calls.append((repo, sha))
-        if (repo, sha) not in self._files:
-            raise PermanentError(f"unknown commit {sha} in {repo}")
-        self._invalidate_earlier_paths(repo)
-        path = Path(f"/fake/{repo}/{sha}")
-        self._checked_out[path] = tuple(sorted(self._files[(repo, sha)]))
-        return path
+        with self._lock:
+            self.calls.append((repo, sha))
+            if (repo, sha) not in self._files:
+                raise PermanentError(f"unknown commit {sha} in {repo}")
+            self._invalidate_earlier_paths(repo)
+            path = Path(f"/fake/{repo}/{sha}")
+            self._checked_out[path] = tuple(sorted(self._files[(repo, sha)]))
+            return path
 
     def _invalidate_earlier_paths(self, repo: RepoId) -> None:
         """Como o adaptador real, mantém uma única pasta por repositório."""
@@ -47,7 +52,8 @@ class FakeCheckout:
             del self._checked_out[path]
 
     def tracked_files(self, path: Path) -> tuple[str, ...]:
-        return _require_known_root(self._checked_out, path)
+        with self._lock:
+            return _require_known_root(self._checked_out, path)
 
 
 class FakeExtractor:

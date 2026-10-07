@@ -86,8 +86,13 @@ class CollectPullRequests:
             for starter in select_checked_starters(self._roster, options, self._logger)
         }
         runner = UnitOfWorkRunner(
-            self.STAGE, self._progress, options.skip_policy(self._progress), self._logger
+            self.STAGE,
+            self._progress,
+            options.skip_policy(self._progress),
+            self._logger,
+            max_workers=options.jobs,
         )
+        # a unidade é o repositório, então cada repositório é o seu próprio grupo
         return runner.run(starters, lambda unit: self._collect(unit, starters[unit]))
 
     def _collect(self, unit: str, starter: RepositoryRecord) -> None:

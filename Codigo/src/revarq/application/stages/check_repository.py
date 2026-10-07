@@ -1,5 +1,6 @@
 """Checagem de um repositório na última release: módulos (C11) e extrator (C12)."""
 
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 
@@ -126,6 +127,13 @@ class CheckRepository:
 
     A próxima reserva é a de menor ``draw_position`` do integrante, a ordem do sorteio; reserva
     sem posição é ``ContractViolation``, sem recorrer à ordem do arquivo.
+
+    Com ``jobs`` > 1 as verificações pendentes de cada passada rodam em paralelo (o checkout e o
+    extrator, que são o trabalho caro, ficam fora de qualquer trava). A atualização do roster
+    (ler, aplicar o resultado, promover a reserva e regravar) é uma região crítica própria da
+    etapa, de modo que duas reprovações simultâneas promovem duas reservas distintas. A reserva
+    promovida é sempre a de menor posição no sorteio, qualquer que seja a ordem de término, e
+    por isso o roster final não depende de ``jobs``.
     """
 
     def __init__(  # noqa: PLR0913 - uma porta ou regra por dependência da etapa
@@ -154,13 +162,16 @@ class CheckRepository:
         self._member = member
         self._logger = logger
         self._progress = progress
+        self._roster_lock = threading.Lock()
 
     def run(self, options: StageOptions) -> RunSummary:
         """Checa os titulares do integrante até não restar nenhum sem checagem.
 
         Com ``force``, a primeira rodada refaz também os já checados.
         """
-        runner = UnitOfWorkRunner(STAGE, self._progress, SkipNothing(), self._logger)
+        runner = UnitOfWorkRunner(
+            STAGE, self._progress, SkipNothing(), self._logger, max_workers=options.jobs
+        )
         attempted: set[str] = set()
         followed: set[str] = set()
         summary = RunSummary((), (), ())
@@ -195,15 +206,26 @@ class CheckRepository:
 
     def _check_unit(self, unit: str) -> None:
         """Checa um repositório, grava o resultado, promove se reprovou e regrava o roster."""
-        records = self._roster_reader.read_all()
         with as_unit_error(unit):
             repo = RepoId.parse(unit)
-            record = RepositoryRoster(records).get(repo)
+            record = RepositoryRoster(self._roster_reader.read_all()).get(repo)
             result = self._run_check(record)
-        updated = _with_result(records, _apply_result(record, result))
-        if result.failed is not None:
-            updated = self._replace_failed(unit, result, updated)
-        self._roster_writer.overwrite(updated)
+        self._record_result(unit, repo, result)
+
+    def _record_result(self, unit: str, repo: RepoId, result: RepositoryCheck) -> None:
+        """Lê o roster atual, aplica o resultado e regrava, tudo sob a trava do roster.
+
+        O roster é lido de novo aqui, e não antes da checagem, porque outra unidade pode tê-lo
+        mudado enquanto esta checava (por exemplo, promovendo uma reserva).
+        """
+        with self._roster_lock:
+            records = self._roster_reader.read_all()
+            with as_unit_error(unit):
+                current = RepositoryRoster(records).get(repo)
+            updated = _with_result(records, _apply_result(current, result))
+            if result.failed is not None:
+                updated = self._replace_failed(unit, result, updated)
+            self._roster_writer.overwrite(updated)
 
     def _run_check(self, record: RepositoryRecord) -> RepositoryCheck:
         releases = _require_releases(self._release_reader.read_all(), record.repo_id)
