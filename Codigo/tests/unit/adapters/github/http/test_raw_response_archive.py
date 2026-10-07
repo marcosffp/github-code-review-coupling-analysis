@@ -1,4 +1,6 @@
 import json
+import os
+import threading
 from pathlib import Path
 from types import MappingProxyType
 
@@ -9,6 +11,7 @@ from revarq.adapters.github.http.http_types import HttpRequest, HttpResponse
 from revarq.adapters.github.http.raw_response_archive import RawResponseArchive
 from revarq.adapters.github.http.request_fingerprint import request_fingerprint
 from tests.fakes.fake_http_client import FakeHttpClient, json_response
+from tests.fakes.threads import run_in_threads
 
 _URL = "https://api.github.com/graphql"
 _REQUEST = HttpRequest("POST", _URL, "repo-1", json_body={"query": "{ a }"})
@@ -121,3 +124,27 @@ def test_archive_path_is_shared_with_the_caching_client(tmp_path: Path) -> None:
     assert archive_path(tmp_path, _REQUEST) == RawResponseArchive(
         FakeHttpClient([]), tmp_path
     ).path_for(_REQUEST)
+
+
+def test_two_threads_archiving_the_same_key_leave_a_valid_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class _Client:
+        def send(self, request: HttpRequest) -> HttpResponse:
+            return json_response({"data": {"x": 1}})
+
+    archive = RawResponseArchive(_Client(), tmp_path)
+    both_written = threading.Barrier(2, timeout=5)
+    real_replace = os.replace
+
+    def _meeting_replace(source: Path, destination: Path) -> None:
+        both_written.wait()
+        real_replace(source, destination)
+
+    monkeypatch.setattr(os, "replace", _meeting_replace)
+
+    run_in_threads(2, lambda index: archive.send(_REQUEST))
+
+    stored_path = archive.path_for(_REQUEST)
+    assert json.loads(stored_path.read_text(encoding="utf-8"))["body"] == {"data": {"x": 1}}
+    assert [path.name for path in stored_path.parent.iterdir()] == [stored_path.name]

@@ -33,6 +33,10 @@ def _archived_headers(response: HttpResponse) -> dict[str, str]:
 
 
 class RawResponseArchive:
+    """Seguro para várias threads: não tem estado mutável (o ``AtomicFileWriter`` é
+    sem estado e usa um temporário único por chamada). Duas threads gravando a mesma
+    chave gravam o mesmo conteúdo, e o arquivo final é o de uma delas, inteiro."""
+
     def __init__(self, inner: HttpClient, root: Path) -> None:
         self._inner = inner
         self._root = root

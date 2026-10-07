@@ -48,6 +48,9 @@ def _to_headers(path: Path, stored: object) -> dict[str, str]:
 
 
 class CachingClient:
+    """Seguro para várias threads: não tem estado mutável; só lê arquivos, que a
+    ``RawResponseArchive`` troca de forma atômica (nunca se vê um arquivo pela metade)."""
+
     def __init__(self, inner: HttpClient, archive_root: Path) -> None:
         self._inner = inner
         self._archive_root = archive_root

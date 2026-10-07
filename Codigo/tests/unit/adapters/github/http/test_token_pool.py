@@ -4,6 +4,10 @@ import pytest
 
 from revarq.adapters.github.http.token_pool import TokenPool
 from revarq.domain.errors import ConfigurationError, ContractViolation
+from tests.fakes.threads import run_in_threads
+
+_THREADS = 8
+_ROUNDS = 200
 
 _NOW = datetime(2026, 1, 1, tzinfo=UTC)
 _LATER = _NOW + timedelta(minutes=10)
@@ -131,3 +135,50 @@ def test_record_for_unknown_token_is_contract_violation_without_leak() -> None:
 def test_negative_floor_is_contract_violation() -> None:
     with pytest.raises(ContractViolation):
         TokenPool(["a"]).usable(-1, _NOW, _CORE)
+
+
+def test_concurrent_records_for_new_resources_never_break_readers() -> None:
+    pool = TokenPool(["a", "b"])
+
+    def _hammer(index: int) -> None:
+        for round_number in range(_ROUNDS):
+            resource = f"r{index}-{round_number}"
+            pool.record("a", resource, remaining=1, reset_at=_LATER)
+            pool.earliest_reset(f"r{(index + 1) % _THREADS}-{round_number}")
+            pool.usable(0, _NOW, resource)
+
+    run_in_threads(_THREADS, _hammer)
+
+    for index in range(_THREADS):
+        assert pool.earliest_reset(f"r{index}-{_ROUNDS - 1}") == _LATER
+
+
+def test_concurrent_records_lose_no_update() -> None:
+    pool = TokenPool(["a", "b"])
+
+    def _record(index: int) -> None:
+        for round_number in range(_ROUNDS):
+            pool.record("a", f"r{index}", remaining=round_number, reset_at=_LATER)
+
+    run_in_threads(_THREADS, _record)
+
+    # a última atualização de cada thread vale: remaining = _ROUNDS - 1
+    for index in range(_THREADS):
+        assert pool.usable(_ROUNDS - 2, _NOW, f"r{index}") == "a"
+        assert pool.usable(_ROUNDS - 1, _NOW, f"r{index}") == "b"
+
+
+def test_usable_never_returns_a_token_below_the_floor_under_concurrency() -> None:
+    pool = TokenPool(["a", "b"])
+    pool.record("a", _CORE, remaining=0, reset_at=_LATER)
+    pool.record("b", _CORE, remaining=100, reset_at=_LATER)
+    picked: list[str | None] = []
+
+    def _pick(index: int) -> None:
+        for _ in range(_ROUNDS):
+            picked.append(pool.usable(10, _NOW, _CORE))
+
+    run_in_threads(_THREADS, _pick)
+
+    assert len(picked) == _THREADS * _ROUNDS
+    assert set(picked) == {"b"}
