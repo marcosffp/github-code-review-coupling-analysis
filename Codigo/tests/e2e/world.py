@@ -22,7 +22,9 @@ from tests.fakes.scenario import NOW, Scenario
 __all__ = ["World", "build_world"]
 
 _OWNER = "acme"
-_NAMES = ("widgets", "gadgets", "gizmos")
+_NAMES = ("widgets", "gadgets", "gizmos", "doodads", "thingies", "whatsits")
+_DEFAULT_COUNT = 3
+_THIN_MODULES = 2
 _MERGED_PRS_24M = 200
 
 
@@ -35,8 +37,11 @@ class World:
     overrides: ContainerOverrides
 
 
-def build_world(count: int = len(_NAMES)) -> World:
-    """O repositório do ``Scenario`` e mais ``count - 1`` cópias dele, com outro nome."""
+def build_world(count: int = _DEFAULT_COUNT, thin: frozenset[str] = frozenset()) -> World:
+    """O repositório do ``Scenario`` e mais ``count - 1`` cópias dele, com outro nome.
+
+    Os repositórios de ``thin`` (por nome) têm só dois módulos de produção e reprovam em C11.
+    """
     base = Scenario()
     repos = (base.repo_id, *(RepoId(_OWNER, name) for name in _NAMES if name != "widgets"))
     repos = repos[:count]
@@ -46,7 +51,7 @@ def build_world(count: int = len(_NAMES)) -> World:
     for repo in repos:
         for sha, sha_edges in base.edges_by_sha.items():
             root = Path(f"/fake/{repo}/{sha}")
-            layouts[root] = base.layout
+            layouts[root] = _layout_of(base, repo, thin)
             edges[root] = sha_edges
             files[(repo, sha)] = _tracked_files(base, sha)
     extractor = FakeExtractor(edges)
@@ -70,3 +75,9 @@ def build_world(count: int = len(_NAMES)) -> World:
 def _tracked_files(base: Scenario, sha: Sha) -> tuple[str, ...]:
     path = base.checkout.checkout(base.repo_id, sha)
     return base.checkout.tracked_files(path)
+
+
+def _layout_of(base: Scenario, repo: RepoId, thin: frozenset[str]) -> ModuleLayout:
+    if repo.name not in thin:
+        return base.layout
+    return ModuleLayout(dict(list(base.layout.roots.items())[:_THIN_MODULES]))
