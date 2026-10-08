@@ -427,13 +427,13 @@ uv run revarq-compute-delta --config revarq.toml --force
 
 ## Etapa 8: validar os arquivos do integrante
 
-**O que faz.** Confere os doze arquivos `_Pn` do integrante (os seis do contrato, `snapshots` e as cinco tabelas de detalhe do PR) contra as regras da seção 3.9 do plano piloto e as do censo, e grava o relatório. Cada integrante roda antes de entregar os arquivos.
+**O que faz.** Confere os catorze arquivos `_Pn` do integrante (os seis do contrato, `snapshots`, as cinco tabelas de detalhe do PR e as duas do layout de módulos) contra as regras da seção 3.9 do plano piloto e as do censo, e grava o relatório. Cada integrante roda antes de entregar os arquivos.
 
 ```bash
 uv run revarq-validate --config revarq.toml
 ```
 
-**Lê.** `repos_Pn.csv`, `releases_Pn.csv`, `pr_dados_Pn.csv`, `pr_arquivos_Pn`, `reviews_Pn`, `comentarios_inline_Pn`, `comentarios_conversa_Pn`, `commits_pr_Pn`, `arestas_Pn.csv`, `acoplamento_Pn.csv`, `delta_pr_Pn.csv` e `logs/justificativas_Pn.txt`. Funciona com os dois backends de armazenamento (`csv` e `sqlite`): lê pela mesma porta de armazenamento. Um arquivo (ou tabela) que não existe é lido como vazio, e as regras reportam o que faltar. A validação não usa a rede e ignora `--only` e `--force`.
+**Lê.** `repos_Pn.csv`, `releases_Pn.csv`, `pr_dados_Pn.csv`, `pr_arquivos_Pn`, `reviews_Pn`, `comentarios_inline_Pn`, `comentarios_conversa_Pn`, `commits_pr_Pn`, `arestas_Pn.csv`, `acoplamento_Pn.csv`, `delta_pr_Pn.csv`, `modulos_Pn`, `modulos_resumo_Pn` e `logs/justificativas_Pn.txt`. Funciona com os dois backends de armazenamento (`csv` e `sqlite`): lê pela mesma porta de armazenamento. Um arquivo (ou tabela) que não existe é lido como vazio, e as regras reportam o que faltar. A validação não usa a rede e ignora `--only` e `--force`.
 
 **Escreve.** `logs/validacao_Pn.txt`, sempre por cima do anterior. Com tudo certo, o arquivo tem só a palavra `OK`. Com problemas, tem uma linha por violação, no formato `[regra] arquivo chave: mensagem`, por exemplo:
 
@@ -445,7 +445,7 @@ O comando também mostra as violações como unidades que falharam e termina com
 
 Além das regras abaixo, a validação confere o controle de qualidade da coleta de PRs (`logs/qc_coleta_Pn.csv`, descrito na etapa 4): para cada repositório em que `ok` é falso, ou que tem PRs e não tem linha de controle, o relatório traz `[collection_qc_failed] qc_coleta.csv <repo_id>: <motivo>`. A validação regrava o arquivo com a contagem atual do armazenamento.
 
-**As regras.** São catorze regras, e cada uma é uma classe de `domain/validation/`:
+**As regras.** São dezesseis regras, e cada uma é uma classe de `domain/validation/`:
 
 | Regra (código) | O que confere |
 |---|---|
@@ -462,6 +462,8 @@ Além das regras abaixo, a validação confere o controle de qualidade da coleta
 | `fixed_window_matches_merge_date` | `janela_fixa` de cada PR é a janela da grade que contém `merged_at` (vazia fora dela); só confere com `study.window_end` configurado, e então um PR sem `janela` nem `janela_fixa` também é violação. |
 | `snapshots_cover_the_grid` | Cobertura e coerência de `snapshots` (veja a etapa de snapshots): uma linha por janela e repositório do roster quando `[study]` tem `window_end`, datas de commit que não recuam e SHA que só se repete em janelas seguidas. |
 | `truncated_pull_request_unmarked` | Nenhum PR tem menos linhas de arquivo ou de commit do que `arquivos_alterados_total` ou `n_commits` sem estar marcado `truncado`. |
+| `modules_cover_the_layout` | Para cada repositório com `modulos_resumo`: nenhum arquivo de produção do escopo das regras de módulo fica sem dono (`n_arquivos_sem_dono = 0`), os `n_arquivos` dos módulos somam `n_arquivos_producao` e `n_modulos` é o número de linhas de `modulos`. Linhas de `modulos` sem resumo também são violação. |
+| `no_container_module` | A `raiz` de um módulo não contém a `raiz` de outro, salvo no módulo `core` (regras `python_core` e `ts_src_core`), que só possui o que os submódulos não possuem. |
 | `delta_sample_consistency` | `amostra_delta = 1` se e somente se há linha em `delta_pr`, não há `delta_pr` sem PR e cada titular tem exatamente 3 PRs na amostra, e cada PR da amostra cumpre a regra de elegibilidade (autor que não é bot nem `ghost`, revisão humana e arquivo de produção). |
 
 Os limites das regras (6 releases, 20 PRs e 3 PRs de ΔI) são os padrões do código e não mudam com `[selection]`.
@@ -469,7 +471,7 @@ Os limites das regras (6 releases, 20 PRs e 3 PRs de ΔI) são os padrões do c�
 Duas violações vêm da leitura, não de regras:
 
 - `format`: o arquivo não pôde ser lido (cabeçalho com colunas faltando, sobrando ou fora de ordem; número de células errado; valor fora do formato, como SHA que não tem 40 caracteres, data fora de UTC, `NA` ou `-` no lugar de vazio; ou registro que quebra uma invariante, como `merged_at` antes de `created_at`, `arquivos_discutidos` maior que `n_arquivos_producao`, ou este maior que `arquivos_alterados` ou `i` fora de [0, 1]). A leitura descarta o arquivo inteiro, então as regras seguintes o veem vazio. Corrija o `format` primeiro.
-- `duplicate_key`: a mesma chave aparece mais de uma vez no arquivo (vale para as doze tabelas).
+- `duplicate_key`: a mesma chave aparece mais de uma vez no arquivo (vale para as catorze tabelas).
 
 **Justificativas.** Um titular com menos de 20 PRs coletados só passa se estiver em `logs/justificativas_Pn.txt`, uma linha por repositório no formato `<repo_id>: <motivo>`. Linhas vazias e linhas que começam com `#` são ignoradas. A justificativa vale só para a regra `minimum_pull_requests`. Uma linha mal formada (sem `:`, motivo vazio ou `repo_id` inválido) é erro de configuração, com o número da linha, e o comando termina com código 2. Exemplo do arquivo:
 
@@ -486,13 +488,13 @@ apache__kafka: só 18 PRs integrados nas cinco janelas
 uv run revarq-consolidate --config revarq.toml
 ```
 
-**Lê.** Os arquivos `_P1` a `_P6` de `releases`, `pr_dados`, `pr_arquivos`, `reviews`, `comentarios_inline`, `comentarios_conversa`, `commits_pr`, `arestas`, `acoplamento`, `delta_pr` e `repos`, todos em `dados/`. Arquivo de integrante ausente conta como vazio. A consolidação não valida; rode a etapa 8 de cada integrante antes.
+**Lê.** Os arquivos `_P1` a `_P6` de `releases`, `pr_dados`, `pr_arquivos`, `reviews`, `comentarios_inline`, `comentarios_conversa`, `commits_pr`, `arestas`, `acoplamento`, `delta_pr`, `modulos`, `modulos_resumo` e `repos`, todos em `dados/`. Arquivo de integrante ausente conta como vazio. A consolidação não valida; rode a etapa 8 de cada integrante antes.
 
 **Escreve.**
 
 - `dados/repos_consolidado.csv`: todas as linhas de `repos` dos seis integrantes (titulares, reservas e rejeitados).
 - `dados/repos_final.csv`: só os repositórios `titular`. É a lista congelada do estudo.
-- `dados/releases_consolidado.csv`, `pr_dados_consolidado.csv`, `pr_arquivos_consolidado.csv`, `reviews_consolidado.csv`, `comentarios_inline_consolidado.csv`, `comentarios_conversa_consolidado.csv`, `commits_pr_consolidado.csv`, `arestas_consolidado.csv`, `acoplamento_consolidado.csv` e `delta_pr_consolidado.csv`: só as linhas dos repositórios de `repos_final.csv`.
+- `dados/releases_consolidado.csv`, `pr_dados_consolidado.csv`, `pr_arquivos_consolidado.csv`, `reviews_consolidado.csv`, `comentarios_inline_consolidado.csv`, `comentarios_conversa_consolidado.csv`, `commits_pr_consolidado.csv`, `arestas_consolidado.csv`, `acoplamento_consolidado.csv`, `delta_pr_consolidado.csv`, `modulos_consolidado.csv` e `modulos_resumo_consolidado.csv`: só as linhas dos repositórios de `repos_final.csv`.
 
 As colunas são as dos arquivos `_Pn`.
 
@@ -564,7 +566,7 @@ uv run revarq-export-csv --config revarq.toml
 uv run revarq-export-csv --config revarq.toml --only reviews --only comentarios_conversa
 ```
 
-**Lê.** Pelo armazenamento configurado, todos os esquemas coletados: `selecao_candidatos`, `repos`, `releases`, `pr_dados`, `pr_arquivos`, `reviews`, `comentarios_inline`, `comentarios_conversa`, `commits_pr`, `arestas`, `acoplamento` e `delta_pr` de cada integrante (`_P1` a `_P6`), os mesmos consolidados (`_consolidado`), `metricas_pr_consolidado`, `metricas_release_consolidado` e `repos_final`. O checkpoint (`progresso`) não é dado coletado e não entra.
+**Lê.** Pelo armazenamento configurado, todos os esquemas coletados: `selecao_candidatos`, `repos`, `releases`, `pr_dados`, `pr_arquivos`, `reviews`, `comentarios_inline`, `comentarios_conversa`, `commits_pr`, `arestas`, `acoplamento`, `delta_pr`, `modulos` e `modulos_resumo` de cada integrante (`_P1` a `_P6`), os mesmos consolidados (`_consolidado`), `metricas_pr_consolidado`, `metricas_release_consolidado` e `repos_final`. O checkpoint (`progresso`) não é dado coletado e não entra.
 
 **Escreve.** `exportacao/<esquema>_<sufixo>.csv`, com os mesmos cabeçalhos em português do contrato. Os arquivos do integrante configurado (`[run] member`) saem sempre, só com o cabeçalho se a tabela estiver vazia. Os dos outros integrantes, os consolidados e `repos_final` só saem quando têm linhas.
 
@@ -575,6 +577,39 @@ uv run revarq-export-csv --config revarq.toml --only reviews --only comentarios_
 **Memória.** Cada tabela é lida uma vez; as linhas são codificadas e gravadas em lotes de 500, sem montar o arquivo inteiro como texto, e só a ordem das chaves é guardada à parte. Uma tabela de PRs com texto grande não existe duas vezes na memória.
 
 **Opções e saída.** `--config` e `--only ESQUEMA` (repetível; aqui `--only` é o nome de um esquema, como `reviews`, e não um repositório). Código 0 sem falhas; 1 se algum arquivo falhou (por exemplo, um arquivo de origem com o cabeçalho trocado: o arquivo é listado como `failed <arquivo>: <motivo>` e os outros continuam) ou a etapa abortou; 2 para configuração inválida ou nome de esquema desconhecido (`configuration error: unknown schema 'x'; available: ...`), sem gravar nada.
+
+## Definir os módulos (`define-modules`)
+
+**O que faz.** Congela o layout de módulos de cada repositório no **último snapshot** (protocolo 6.1, D4) e o grava. Cada arquivo de produção tem um único módulo dono, e o mesmo layout vale, por caminho, para todos os commits anteriores. Não faz parte das 11 etapas do piloto: roda depois da etapa `collect-snapshots` (Plano 10, tarefa 402) e antes de qualquer etapa que atribua arestas a módulos.
+
+```bash
+uv run revarq-define-modules --config revarq.toml
+uv run revarq-define-modules --config revarq.toml --only apache__kafka --force --jobs 4
+```
+
+**Lê.** `repos_Pn.csv` (titulares e reservas), a tabela `snapshots` (`repo_id`, `janela`, `data_fim`, `sha`; vale a maior janela de cada repositório) e o checkout desse commit em `work/`. Do checkout só entram os caminhos rastreados e os manifestos (`package.json`, `pnpm-workspace.yaml`, `lerna.json`).
+
+**Regras dos módulos.** Só conta arquivo de produção (`classify_file`: teste, documentação, exemplo, CI, script, vendorizado e gerado ficam sem módulo e fora das arestas).
+
+| Linguagem | Módulo | Regra gravada |
+|---|---|---|
+| Python | cada subpacote direto do pacote raiz, nomeado `pacote.sub` (`src/pacote/sub/` ou `pacote/sub/`); um subpacote aninhado pertence ao de primeiro nível | `python_subpacote` |
+| Python | `core`: os arquivos do pacote raiz fora dos subpacotes (com vários pacotes raiz, o módulo desses arquivos tem o nome do pacote) | `python_core` |
+| TypeScript | cada pacote de workspace de primeiro nível (`package.json`, `pnpm-workspace.yaml`, `lerna.json`), nomeado pelo caminho; pacote aninhado pertence ao externo | `ts_pacote_workspace` |
+| TypeScript, pacote único | cada pasta de primeiro nível sob `src/`, nomeada `src/pasta` | `ts_diretorio_src` |
+| TypeScript, pacote único | `core`: os arquivos soltos de `src/` | `ts_src_core` |
+
+Sem o módulo único `<root>` do piloto: um repositório TypeScript sem workspace e sem `src/` fica com zero módulos (aparece em `modulos_resumo` com `n_modulos = 0`). Módulo sem nenhum arquivo de produção não existe. O dono é sempre o módulo de raiz mais específica, então `core` só possui o que os submódulos não possuem.
+
+**Escreve.**
+
+- `dados/modulos_Pn`. Colunas: `repo_id`, `modulo`, `raiz`, `n_arquivos`, `regra`. Chave: `repo_id`, `modulo`.
+- `dados/modulos_resumo_Pn`. Colunas: `repo_id`, `janela`, `sha`, `n_modulos`, `n_arquivos_producao`, `n_arquivos_sem_dono`, `fracao_maior_modulo`. Uma linha por repositório. `n_arquivos_producao` conta os arquivos de produção dentro do escopo das regras (pacotes raiz, pacotes de workspace ou `src/`), e `fracao_maior_modulo` é a fração deles que está no maior módulo (vazia sem arquivos). Servem à seleção futura (número de módulos e concentração).
+- `modulos/<owner__name>/modules.json`, no `run.data_dir`, versionável: `repositorio`, `linguagem`, `snapshot` (`janela`, `sha`), `modulos` (ordenados por nome, com `modulo`, `raiz`, `regra`, `n_arquivos`) e `estatisticas`. O conteúdo é determinístico: as mesmas entradas geram os mesmos bytes, com `--jobs` 1 ou 4 e com `csv` ou `sqlite`.
+
+**Unidade: um repositório** (`owner__name`, checkpoint `define-modules`). Substitui as linhas do repositório nas duas tabelas e regrava o `modules.json`. Repositório sem snapshot, ou com `package.json` inválido, falha só a sua unidade. `--only`, `--force` e `--jobs` funcionam como nas demais etapas.
+
+**Detecção de PR que cria ou remove módulo.** `creates_or_removes_modules(layout, arquivos_antes, arquivos_depois)` (em `domain/rules/module_set_change.py`) compara os módulos com ao menos um arquivo de produção nas árvores do commit pai e do commit de merge, sempre com o layout congelado. Hoje nenhuma etapa a usa; ela é a base da marca `cria_ou_remove_modulo` das tarefas seguintes.
 
 ## O que mudou em relação ao piloto
 

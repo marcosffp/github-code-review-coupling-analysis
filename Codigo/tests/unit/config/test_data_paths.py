@@ -18,6 +18,7 @@ _ROOT = Path("/projeto/dados")
         ("charts", "graficos"),
         ("logs", "logs"),
         ("work", "work"),
+        ("modules", "modulos"),
     ],
 )
 def test_folders_live_under_the_root(name: str, folder: str) -> None:

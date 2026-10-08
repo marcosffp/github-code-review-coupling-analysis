@@ -11,6 +11,7 @@ import pytest
 from revarq.adapters.storage.backend import StorageBackend
 from revarq.adapters.storage.csv.csv_storage_backend import CsvStorageBackend
 from revarq.adapters.storage.schema import Schema
+from revarq.adapters.storage.schemas.modules import MODULE_SUMMARIES_SCHEMA, MODULES_SCHEMA
 from revarq.adapters.storage.schemas.progress import PROGRESS_SCHEMA
 from revarq.adapters.storage.schemas.pull_request_commits import PULL_REQUEST_COMMITS_SCHEMA
 from revarq.adapters.storage.schemas.pull_request_conversation_comments import (
@@ -36,6 +37,7 @@ from tests.fakes.detail_builders import (
     inline_row,
     review_row,
 )
+from tests.fakes.module_builders import module_row, module_summary
 
 type _Factory = Callable[[Path], StorageBackend]
 
@@ -327,3 +329,44 @@ def test_the_fixed_window_and_an_empty_release_window_round_trip(backend: Storag
         2: (None, 1),
         3: (only_releases.window, None),
     }
+
+
+@pytest.mark.parametrize(
+    ("schema", "records"),
+    [
+        (
+            MODULES_SCHEMA,
+            [module_row("core"), module_row("pkg.\u00e7\u00e3o", root="src/pkg/\u00e7\u00e3o")],
+        ),
+        (MODULE_SUMMARIES_SCHEMA, [module_summary("o/r"), module_summary("a/b")]),
+        (
+            MODULE_SUMMARIES_SCHEMA,
+            [module_summary("o/r", production_files=0, module_count=0, largest_share=None)],
+        ),
+    ],
+)
+def test_the_module_tables_round_trip(
+    backend: StorageBackend, schema: Schema[Any], records: list[Any]
+) -> None:
+    backend.writer(schema, "P1").overwrite(records)
+
+    assert sorted(backend.reader(schema, "P1").read_all(), key=repr) == sorted(records, key=repr)
+
+
+def test_a_repository_layout_is_replaced_as_a_unit(backend: StorageBackend) -> None:
+    writer = backend.writer(MODULES_SCHEMA, "P1")
+    writer.overwrite(
+        [
+            module_row("core", "a/a"),
+            module_row("x", "a/a", root="x"),
+            module_row("y", "b/b", root="y"),
+        ]
+    )
+
+    writer.replace_matching(
+        lambda record: record.repo_id == RepoId.from_full_name("a/a"),
+        [module_row("z", "a/a", root="z")],
+    )
+
+    read = backend.reader(MODULES_SCHEMA, "P1").read_all()
+    assert sorted((r.repo_id.value, r.module) for r in read) == [("a__a", "z"), ("b__b", "y")]

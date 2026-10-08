@@ -11,6 +11,7 @@ from revarq.adapters.storage.schemas.candidates import CANDIDATES_SCHEMA
 from revarq.adapters.storage.schemas.coupling import COUPLING_SCHEMA
 from revarq.adapters.storage.schemas.deltas import DELTAS_SCHEMA
 from revarq.adapters.storage.schemas.edges import EDGES_SCHEMA
+from revarq.adapters.storage.schemas.modules import MODULE_SUMMARIES_SCHEMA, MODULES_SCHEMA
 from revarq.adapters.storage.schemas.pull_request_commits import PULL_REQUEST_COMMITS_SCHEMA
 from revarq.adapters.storage.schemas.pull_request_conversation_comments import (
     CONVERSATION_COMMENTS_SCHEMA,
@@ -43,6 +44,8 @@ _MEMBER_SCHEMAS: Final[tuple[Schema[Any], ...]] = (
     EDGES_SCHEMA,
     COUPLING_SCHEMA,
     DELTAS_SCHEMA,
+    MODULES_SCHEMA,
+    MODULE_SUMMARIES_SCHEMA,
 )
 _CONSOLIDATED_SCHEMAS: Final[tuple[Schema[Any], ...]] = (
     *_MEMBER_SCHEMAS[1:],

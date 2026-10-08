@@ -14,6 +14,9 @@ from revarq.adapters.analysis.csv_analysis_sink import CsvAnalysisSink
 from revarq.adapters.analysis.matplotlib_renderer import MatplotlibChartRenderer
 from revarq.adapters.github.graphql.in_memory_search_tally import InMemorySearchTally
 from revarq.adapters.github.http.http_metrics import HttpMetrics, HttpMetricsSnapshot
+from revarq.adapters.modules.checkout_snapshot_tree import CheckoutSnapshotTree
+from revarq.adapters.modules.json_modules_file_store import JsonModulesFileStore
+from revarq.adapters.modules.storage_snapshot_index import StorageSnapshotIndex
 from revarq.adapters.progress.record_progress_store import RecordProgressStore
 from revarq.adapters.qc.csv_collection_qc_store import CsvCollectionQcStore
 from revarq.adapters.qc.json_run_metadata_store import JsonRunMetadataStore
@@ -29,6 +32,7 @@ from revarq.adapters.storage.schemas.candidates import CANDIDATES_SCHEMA
 from revarq.adapters.storage.schemas.coupling import COUPLING_SCHEMA
 from revarq.adapters.storage.schemas.deltas import DELTAS_SCHEMA
 from revarq.adapters.storage.schemas.edges import EDGES_SCHEMA
+from revarq.adapters.storage.schemas.modules import MODULE_SUMMARIES_SCHEMA, MODULES_SCHEMA
 from revarq.adapters.storage.schemas.progress import PROGRESS_SCHEMA
 from revarq.adapters.storage.schemas.pull_request_commits import PULL_REQUEST_COMMITS_SCHEMA
 from revarq.adapters.storage.schemas.pull_request_conversation_comments import (
@@ -71,6 +75,7 @@ from revarq.application.stages.collect_snapshots import CollectSnapshots
 from revarq.application.stages.compute_delta import ComputeDelta, DeltaInputs
 from revarq.application.stages.compute_metrics import ComputeMetrics, MetricsInputs, MetricsOutputs
 from revarq.application.stages.consolidate import Consolidate
+from revarq.application.stages.define_modules import DefineModules
 from revarq.application.stages.export_csv import ExportCsv
 from revarq.application.stages.extract_edges import EdgeInputs, ExtractEdges
 from revarq.application.stages.select_repositories import EvaluateCandidates, SelectRepositories
@@ -95,6 +100,7 @@ from revarq.domain.sampling.seeded_sampler import SeededSampler
 from revarq.domain.validation.default_rules import default_validation_rules
 from revarq.factories.export_files import export_files
 from revarq.factories.extractor_factory import ExtractorFactory
+from revarq.factories.frozen_layout_factory import FrozenLayoutFactory
 from revarq.factories.github_http_stack import build_http_client, read_tokens
 from revarq.factories.github_source_factory import GitHubSourceFactory
 from revarq.factories.member_files import MemberFiles
@@ -107,6 +113,7 @@ from revarq.ports.collection_qc_store import CollectionQcStore
 from revarq.ports.consolidation_file import ConsolidationFile
 from revarq.ports.contract_source import ContractSource
 from revarq.ports.dependency_extractor import DependencyExtractor
+from revarq.ports.last_snapshot_index import LastSnapshotIndex
 from revarq.ports.module_layout_detector import ModuleLayoutDetector
 from revarq.ports.progress_store import ProgressStore
 from revarq.ports.pull_request_source import PullRequestSource
@@ -137,6 +144,8 @@ _CONSOLIDATED_SCHEMAS: Final[tuple[Schema[Any], ...]] = (
     EDGES_SCHEMA,
     COUPLING_SCHEMA,
     DELTAS_SCHEMA,
+    MODULES_SCHEMA,
+    MODULE_SUMMARIES_SCHEMA,
 )
 _NO_REASON: Final = "no reason recorded"
 _ALREADY_CSV_NOTICE: Final = (
@@ -163,6 +172,7 @@ class ContainerOverrides:
     extractors: _LanguageChoice[DependencyExtractor] | None = None
     detectors: _LanguageChoice[ModuleLayoutDetector] | None = None
     search_tally: SearchTally | None = None
+    snapshot_index: LastSnapshotIndex | None = None
     environment: RunEnvironmentProbe | None = None
 
 
@@ -434,6 +444,18 @@ class Container:
             logger=self.logger,
         )
 
+    def define_modules(self) -> DefineModules:
+        return DefineModules(
+            roster_reader=self._reader(REPOS_SCHEMA),
+            snapshot_trees=CheckoutSnapshotTree(self._snapshot_index, self.checkout),
+            builder_for=FrozenLayoutFactory().for_language,
+            modules_writer=self._writer(MODULES_SCHEMA),
+            summary_writer=self._writer(MODULE_SUMMARIES_SCHEMA),
+            modules_files=JsonModulesFileStore(self.paths.modules),
+            progress=self.progress,
+            logger=self.logger,
+        )
+
     def validate_data(self) -> ValidateData:
         member = self._config.run.member
         return ValidateData(
@@ -518,6 +540,17 @@ class Container:
             snapshot.rate_limit_waits,
             snapshot.rate_limit_wait_seconds,
         )
+
+    @cached_property
+    def _snapshot_index(self) -> LastSnapshotIndex:
+        """Índice dos snapshots, lido da tabela ``snapshots`` da etapa ``collect-snapshots``.
+
+        O último snapshot de cada repositório é o da maior janela que tem commit.
+        """
+        override = self._overrides.snapshot_index
+        if override is not None:
+            return override
+        return StorageSnapshotIndex(self._reader(SNAPSHOTS_SCHEMA))
 
     @cached_property
     def _qc_store(self) -> CollectionQcStore:

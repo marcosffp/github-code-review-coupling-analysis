@@ -11,6 +11,8 @@ from revarq.domain.validation.file_count_matches_rows import FileCountMatchesRow
 from revarq.domain.validation.fixed_window_matches_merge_date import FixedWindowMatchesMergeDate
 from revarq.domain.validation.instability_matches_coupling import InstabilityMatchesCoupling
 from revarq.domain.validation.minimum_pull_requests import MinimumPullRequests
+from revarq.domain.validation.modules_cover_the_layout import ModulesCoverTheLayout
+from revarq.domain.validation.no_container_module import NoContainerModule
 from revarq.domain.validation.snapshots_cover_the_grid import SnapshotsCoverTheGrid
 from revarq.domain.validation.starter_has_all_releases import StarterHasAllReleases
 from revarq.domain.validation.truncation_is_marked import TruncationIsMarked
@@ -37,13 +39,15 @@ def test_there_are_fourteen_rules_in_task_order() -> None:
         TruncationIsMarked,
         SnapshotsCoverTheGrid,
         FixedWindowMatchesMergeDate,
+        ModulesCoverTheLayout,
+        NoContainerModule,
     ]
 
 
 def test_codes_are_unique() -> None:
     codes = [rule.code for rule in default_validation_rules()]
 
-    assert len(codes) == len(set(codes)) == 14
+    assert len(codes) == len(set(codes)) == 16
 
 
 def test_each_call_returns_a_tuple() -> None:

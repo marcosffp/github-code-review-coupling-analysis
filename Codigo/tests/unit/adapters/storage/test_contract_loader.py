@@ -3,6 +3,7 @@ from typing import Any
 
 from revarq.adapters.storage.contract_loader import CsvContractLoader
 from revarq.adapters.storage.csv.csv_storage_backend import CsvStorageBackend
+from revarq.adapters.storage.schemas.modules import MODULE_SUMMARIES_SCHEMA, MODULES_SCHEMA
 from revarq.adapters.storage.schemas.pull_request_commits import PULL_REQUEST_COMMITS_SCHEMA
 from revarq.adapters.storage.schemas.pull_request_conversation_comments import (
     CONVERSATION_COMMENTS_SCHEMA,
@@ -23,6 +24,7 @@ from tests.fakes.detail_builders import (
     inline_row,
     review_row,
 )
+from tests.fakes.module_builders import consistent_modules
 
 
 def _loader(tmp_path: Path) -> tuple[CsvStorageBackend, CsvContractLoader]:
@@ -105,6 +107,33 @@ def test_the_detail_tables_are_loaded_into_the_dataset(tmp_path: Path) -> None:
     assert loaded.dataset.inline_comments == (inline_row(1),)
     assert loaded.dataset.conversation_comments == (conversation_row(1),)
     assert loaded.dataset.commits == (commit_row(1),)
+
+
+def test_the_module_tables_are_loaded_into_the_dataset(tmp_path: Path) -> None:
+    backend, loader = _loader(tmp_path)
+    modules, summaries = consistent_modules()
+    backend.writer(MODULES_SCHEMA, "P1").overwrite(modules)
+    backend.writer(MODULE_SUMMARIES_SCHEMA, "P1").overwrite(summaries)
+
+    loaded = loader.load(Member.P1, frozenset())
+
+    assert loaded.violations == ()
+    assert loaded.dataset.modules == modules
+    assert loaded.dataset.module_summaries == summaries
+
+
+def test_a_duplicate_module_is_reported_under_its_file(tmp_path: Path) -> None:
+    backend, loader = _loader(tmp_path)
+    backend.writer(MODULES_SCHEMA, "P1").overwrite(consistent_modules()[0])
+    path = backend.path_for(MODULES_SCHEMA, "P1")
+    lines = path.read_text(encoding="utf-8").splitlines()
+    path.write_text("\n".join([*lines, lines[1]]) + "\n", encoding="utf-8")
+
+    loaded = loader.load(Member.P1, frozenset())
+
+    assert [(v.rule, v.file, v.key) for v in loaded.violations] == [
+        ("duplicate_key", "modulos.csv", "o__r,core")
+    ]
 
 
 def test_a_duplicate_key_in_a_detail_table_is_reported_under_its_file(tmp_path: Path) -> None:

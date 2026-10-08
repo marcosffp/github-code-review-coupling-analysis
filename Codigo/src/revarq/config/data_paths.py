@@ -44,6 +44,11 @@ class DataPaths:
     def work(self) -> Path:
         return self.root / "work"
 
+    @property
+    def modules(self) -> Path:
+        """Pasta do ``modules.json`` de cada repositório (``modulos/<owner__name>/``)."""
+        return self.root / "modulos"
+
     def log_file(self, member: Member) -> Path:
         return self.logs / f"execucao_{member.value}.log"
 

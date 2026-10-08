@@ -9,7 +9,9 @@ Itens da seção 3.9 que não viram regra aqui, e onde cada um é garantido:
   ``PullRequestRecord``;
 - ``i`` fora de [0, 1]: ``CouplingRecord``;
 - as tabelas de detalhe do PR (arquivos, reviews, comentários e commits) são conferidas pelas
-  quatro últimas regras: filho sem PR, contagens que não batem e truncamento sem marcação;
+  quatro regras seguintes: filho sem PR, contagens que não batem e truncamento sem marcação;
+- o layout de módulos congelado (``modulos`` e ``modulos_resumo``) é conferido pelas duas
+  últimas regras: arquivo de produção sem dono e módulo contêiner;
 - chave duplicada, e coluna ou formato inválido: o ``CsvContractLoader`` as reporta como
   as violações ``duplicate_key`` e ``format``, e o escritor CSV recusa chave repetida na escrita.
 """
@@ -25,6 +27,8 @@ from revarq.domain.validation.file_count_matches_rows import FileCountMatchesRow
 from revarq.domain.validation.fixed_window_matches_merge_date import FixedWindowMatchesMergeDate
 from revarq.domain.validation.instability_matches_coupling import InstabilityMatchesCoupling
 from revarq.domain.validation.minimum_pull_requests import MinimumPullRequests
+from revarq.domain.validation.modules_cover_the_layout import ModulesCoverTheLayout
+from revarq.domain.validation.no_container_module import NoContainerModule
 from revarq.domain.validation.snapshots_cover_the_grid import SnapshotsCoverTheGrid
 from revarq.domain.validation.starter_has_all_releases import StarterHasAllReleases
 from revarq.domain.validation.truncation_is_marked import TruncationIsMarked
@@ -51,4 +55,6 @@ def default_validation_rules(grid: FixedWindowGrid | None = None) -> tuple[Valid
         TruncationIsMarked(),
         SnapshotsCoverTheGrid(grid),
         FixedWindowMatchesMergeDate(grid),
+        ModulesCoverTheLayout(),
+        NoContainerModule(),
     )

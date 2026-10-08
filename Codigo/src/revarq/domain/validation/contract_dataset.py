@@ -7,6 +7,8 @@ from revarq.domain.models.coupling_record import CouplingRecord
 from revarq.domain.models.delta_record import DeltaRecord
 from revarq.domain.models.edge_record import EdgeRecord
 from revarq.domain.models.inline_comment_record import InlineCommentRecord
+from revarq.domain.models.module_record import ModuleRecord
+from revarq.domain.models.module_summary_record import ModuleSummaryRecord
 from revarq.domain.models.pull_request_commit_record import PullRequestCommitRecord
 from revarq.domain.models.pull_request_file_record import PullRequestFileRecord
 from revarq.domain.models.pull_request_record import PullRequestRecord
@@ -34,3 +36,5 @@ class ContractDataset:
     conversation_comments: tuple[ConversationCommentRecord, ...] = ()
     commits: tuple[PullRequestCommitRecord, ...] = ()
     snapshots: tuple[SnapshotRecord, ...] = ()
+    modules: tuple[ModuleRecord, ...] = ()
+    module_summaries: tuple[ModuleSummaryRecord, ...] = ()
