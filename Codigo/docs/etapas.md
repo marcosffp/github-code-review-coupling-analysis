@@ -253,6 +253,8 @@ uv run revarq-collect-prs --config revarq.toml --only apache__kafka --force
 ```
 
 > **Consumo:** todos os PRs integrados em 5 janelas, com reviews, comentários, commits e arquivos, para cada titular. É uma etapa cara em rate limit, mas as respostas ficam em `brutos/` e uma nova execução as reaproveita.
+>
+> **Consulta com o texto (Plano 9):** a consulta de PRs agora também pede o texto de reviews, comentários inline e de conversa, os ids, o estado dos reviews, o tipo de conta, `authorAssociation`, quem integrou, os pais e o assunto do merge commit, `additions`/`deletions`/`changedFiles`, o autor de cada commit, o status de cada arquivo e o instante de "pronto para revisão". Como a consulta mudou, a chave de `brutos/` também mudou: **a primeira execução refaz todas as requisições** e os arquivos antigos de `brutos/` deixam de ser usados (podem ser apagados). Custo por chamada, no pior caso (todas as conexões cheias): 1.473 nós por PR, ou 36.825 nós com a página padrão de 25 PRs e 147.300 com a página máxima de 100, contra o limite de 500.000 nós do GitHub. O GraphQL não informa o caminho anterior de um arquivo renomeado, então `previous_path` fica vazio. Um PR cuja conexão o GitHub não entrega por inteiro (mais de 250 commits ou 3.000 arquivos) é mantido e marcado com `truncated`.
 
 ## Etapa 5: extrair as arestas de dependência
 

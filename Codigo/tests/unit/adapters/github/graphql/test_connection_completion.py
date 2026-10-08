@@ -209,3 +209,43 @@ def test_null_connections_are_left_for_the_mapper() -> None:
 
     assert completed["labels"] is None
     assert fake.requests == []
+
+
+def test_completion_keeps_the_total_count_of_the_connection() -> None:
+    node = _truncated("commits", [])
+    connection = node["commits"]
+    assert isinstance(connection, dict)
+    connection["totalCount"] = 250
+    extra = [{"commit": {"oid": "a" * 40}}]
+
+    completed, _ = _run(node, _extra_page("commits", extra))
+
+    assert completed["commits"] == {
+        "totalCount": 250,
+        "pageInfo": {"hasNextPage": False, "endCursor": None},
+        "nodes": extra,
+    }
+
+
+def test_rich_fields_are_requested_when_completing() -> None:
+    _, fake = _run(_truncated("reviews", []), _extra_page("reviews", []))
+
+    body = fake.requests[0].json_body
+    assert body is not None
+    query = str(body["query"])
+    assert "state body submittedAt commit { oid }" in query
+    assert "authorAssociation" in query
+
+
+def test_thread_comment_completion_requests_text_and_ids() -> None:
+    node = _node()
+    thread = _nodes_of(node, "reviewThreads")[0]
+    assert isinstance(thread, dict)
+    thread["id"] = "THREAD_1"
+    thread["comments"] = {"pageInfo": _page_info(True, "t0"), "nodes": []}
+
+    _, fake = _run(node, _extra_page("comments", []))
+
+    body = fake.requests[0].json_body
+    assert body is not None
+    assert "body createdAt path line replyTo { id } pullRequestReview { id }" in str(body["query"])
