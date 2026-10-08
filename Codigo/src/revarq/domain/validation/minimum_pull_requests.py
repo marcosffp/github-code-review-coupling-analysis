@@ -1,4 +1,4 @@
-"""Regra 3.9: repositório titular tem o mínimo de PRs, salvo justificativa."""
+"""Regra 3.9: repositório titular tem o mínimo de PRs coletados (o censo), salvo justificativa."""
 
 from collections import Counter
 

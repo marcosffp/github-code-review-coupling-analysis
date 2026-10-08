@@ -178,3 +178,20 @@ def test_pull_request_without_metric_is_a_contract_violation() -> None:
 
     with pytest.raises(ContractViolation):
         _run(missing_metric)
+
+
+def test_pull_requests_without_production_files_have_no_metric_and_are_not_paired() -> None:
+    data = _data(_SARS, _REVIEWERS)
+    without_metric = pull_request_record(
+        99, "o/j", production_files=0, discussed_files=0, reviewer_count=0
+    )
+    with_extra = AnalysisInput(
+        data.language_of,
+        data.pr_metrics,
+        data.release_metrics,
+        (*data.pull_requests, without_metric),
+    )
+
+    _, _, sink = _run(with_extra)
+
+    assert sink.tables["rq1_descritivas"][1][0][2] == 3

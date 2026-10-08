@@ -12,6 +12,7 @@ __all__ = [
     "require_jobs",
     "require_non_blank",
     "require_non_negative",
+    "require_optional_non_blank",
     "require_relative_path",
     "require_unit_interval",
 ]
@@ -37,6 +38,12 @@ def require_jobs(value: int, field_name: str) -> None:
 def require_non_blank(value: str, field_name: str) -> None:
     if value.strip() == "":
         raise ContractViolation(f"{field_name} must be non-blank")
+
+
+def require_optional_non_blank(value: str | None, field_name: str) -> None:
+    """Aceita ``None``; um texto presente não pode ser vazio nem só espaços."""
+    if value is not None:
+        require_non_blank(value, field_name)
 
 
 def require_non_negative(value: float, field_name: str) -> None:

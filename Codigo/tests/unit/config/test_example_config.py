@@ -17,7 +17,11 @@ def test_example_config_is_valid() -> None:
 
     assert config.run.member is Member.P1
     assert config.run.seed == 42
-    assert config.storage.adapter == "csv"
+    assert config.storage.adapter == "sqlite"
+
+
+def test_example_does_not_point_at_the_pilot_data_directory() -> None:
+    assert load_config(_EXAMPLE).run.data_dir.name == "dados_coleta"
 
 
 def test_example_github_section_uses_the_documented_defaults() -> None:

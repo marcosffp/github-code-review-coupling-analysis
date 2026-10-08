@@ -111,12 +111,17 @@ def _optional_integer(section: TomlSection, key: str, default: int) -> int:
 
 
 def _parse_selection(section: TomlSection) -> SelectionConfig:
+    if section.has("prs_per_repo"):
+        raise ConfigurationError(
+            "selection.prs_per_repo was removed: the collection is now a census of every merged "
+            "pull request, with no per-repository sample (protocol L1/L6/D2); "
+            "delete the key from revarq.toml"
+        )
     return SelectionConfig(
         search_limit=section.integer("search_limit"),
         starters_per_language=section.integer("starters_per_language"),
         reserves_per_language=section.integer("reserves_per_language"),
         releases_per_repo=section.integer("releases_per_repo"),
-        prs_per_repo=section.integer("prs_per_repo"),
         delta_sample_size=section.integer("delta_sample_size"),
         stop_when_ready=(
             section.boolean("stop_when_ready") if section.has("stop_when_ready") else False
@@ -154,11 +159,6 @@ def _require_consistent(selection: SelectionConfig, criteria: AcceptanceThreshol
             "criteria.min_stable_releases must be at least selection.releases_per_repo: "
             f"{criteria.min_stable_releases} < {selection.releases_per_repo}"
         )
-    if selection.prs_per_repo > criteria.min_eligible_prs:
-        raise ConfigurationError(
-            "selection.prs_per_repo must not exceed criteria.min_eligible_prs: "
-            f"{selection.prs_per_repo} > {criteria.min_eligible_prs}"
-        )
 
 
 def _check_threshold(name: str, value: Any) -> None:
@@ -170,7 +170,12 @@ def _check_threshold(name: str, value: Any) -> None:
 
 
 def _parse_bots(section: TomlSection) -> BotsConfig:
-    return BotsConfig(extra_logins=section.string_list("extra_logins"))
+    return BotsConfig(
+        extra_logins=section.string_list("extra_logins"),
+        ai_agent_logins=(
+            section.string_list("ai_agent_logins") if section.has("ai_agent_logins") else ()
+        ),
+    )
 
 
 def _parse_pr_type_table(run: TomlSection, base_dir: Path) -> PullRequestTypeTable:

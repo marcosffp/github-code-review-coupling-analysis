@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 
 import pytest
 
+from revarq.adapters.github.graphql.in_memory_search_tally import InMemorySearchTally
 from revarq.adapters.github.graphql.pull_request_source import GraphQLPullRequestSource
 from revarq.adapters.github.graphql.release_source import GraphQLReleaseSource
 from revarq.adapters.github.graphql.repository_info import GraphQLRepositoryInfoSource
@@ -14,7 +15,7 @@ from revarq.domain.errors import ConfigurationError
 from revarq.domain.models.language import Language
 from revarq.domain.models.repo_id import RepoId
 from revarq.factories.github_source_factory import GitHubSourceFactory
-from tests.fakes.fake_http_client import FakeHttpClient
+from tests.fakes.fake_http_client import FakeHttpClient, json_response
 from tests.fakes.fake_run_logger import FakeRunLogger
 from tests.fakes.github_config_builders import build_github_config
 
@@ -23,6 +24,31 @@ def _factory(**strategies: GitHubStrategy) -> GitHubSourceFactory:
     config = build_github_config()
     config = replace(config, strategies=replace(config.strategies, **strategies))
     return GitHubSourceFactory(config, FakeHttpClient([]), FakeRunLogger())
+
+
+def test_the_pull_request_source_records_its_searches_in_the_given_tally() -> None:
+    tally = InMemorySearchTally()
+    empty = {"data": {"search": {"issueCount": 0}}}
+    page = {
+        "data": {
+            "search": {
+                "issueCount": 0,
+                "pageInfo": {"hasNextPage": False, "endCursor": None},
+                "nodes": [],
+            }
+        }
+    }
+    http = FakeHttpClient([json_response(empty), json_response(page)])
+    factory = GitHubSourceFactory(build_github_config(), http, FakeRunLogger(), tally)
+    repo = RepoId("acme", "widget")
+
+    factory.pull_requests().merged_between(
+        repo, "main", datetime(2025, 1, 1, tzinfo=UTC), datetime(2025, 2, 1, tzinfo=UTC)
+    )
+
+    totals = tally.totals(repo)
+    assert totals is not None
+    assert totals.issue_count_sum == 0
 
 
 def test_default_config_builds_the_expected_adapters() -> None:

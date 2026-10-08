@@ -13,6 +13,7 @@ from revarq.domain.models.conversation_comment import ConversationComment
 from revarq.domain.models.pull_request_commit import PullRequestCommit
 from revarq.domain.models.review import Review
 from revarq.domain.models.review_comment import ReviewComment
+from revarq.domain.models.review_state import ReviewState
 from revarq.domain.models.sha import Sha
 
 _FIXTURE = Path(__file__).parents[4] / "fixtures" / "github" / "pull_request_node.json"
@@ -45,22 +46,31 @@ def test_maps_the_full_fixture() -> None:
     assert pr.parent_sha == Sha("2" * 40)
     assert pr.labels == ("refactor",)
     assert pr.reviews == (
-        Review(Account("bob"), datetime(2025, 3, 2, 10, 0, tzinfo=UTC), "Looks good"),
+        Review(
+            Account("bob"),
+            datetime(2025, 3, 2, 10, 0, tzinfo=UTC),
+            "Looks good",
+            state=ReviewState.APPROVED,
+        ),
     )
     assert pr.review_comments == (
         ReviewComment(
             Account("bob"),
             "src/pay/gateway.py",
             datetime(2025, 3, 2, 9, 30, tzinfo=UTC),
+            resolved=True,
         ),
         ReviewComment(
             Account("alice"),
             "src/pay/gateway.py",
             datetime(2025, 3, 2, 9, 45, tzinfo=UTC),
+            resolved=True,
         ),
     )
     assert pr.conversation_comments == (
-        ConversationComment(Account("alice"), datetime(2025, 3, 1, 12, 0, tzinfo=UTC)),
+        ConversationComment(
+            Account("alice"), datetime(2025, 3, 1, 12, 0, tzinfo=UTC), body="Ready for review"
+        ),
     )
     assert pr.commits == (
         PullRequestCommit(Sha("a" * 40), datetime(2025, 2, 28, 18, 0, tzinfo=UTC)),

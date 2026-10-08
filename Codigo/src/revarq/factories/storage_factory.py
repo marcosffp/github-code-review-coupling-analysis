@@ -7,6 +7,7 @@ from typing import Final
 
 from revarq.adapters.storage.backend import StorageBackend
 from revarq.adapters.storage.csv.csv_storage_backend import CsvStorageBackend
+from revarq.adapters.storage.sqlite.sqlite_storage_backend import SqliteStorageBackend
 from revarq.domain.errors import ConfigurationError
 
 __all__ = ["BackendBuilder", "StorageFactory"]
@@ -14,7 +15,7 @@ __all__ = ["BackendBuilder", "StorageFactory"]
 type BackendBuilder = Callable[[Path], StorageBackend]
 
 _DEFAULT_BACKENDS: Final[Mapping[str, BackendBuilder]] = MappingProxyType(
-    {"csv": CsvStorageBackend}
+    {"csv": CsvStorageBackend, "sqlite": SqliteStorageBackend}
 )
 
 

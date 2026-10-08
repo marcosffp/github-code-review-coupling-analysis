@@ -9,7 +9,6 @@ _COUNT_FIELDS = [
     "starters_per_language",
     "reserves_per_language",
     "releases_per_repo",
-    "prs_per_repo",
     "delta_sample_size",
 ]
 
@@ -19,7 +18,7 @@ def test_defaults_match_the_pilot_plan() -> None:
 
     assert config.search_limit == 1000
     assert (config.starters_per_language, config.reserves_per_language) == (20, 4)
-    assert (config.releases_per_repo, config.prs_per_repo, config.delta_sample_size) == (6, 20, 3)
+    assert (config.releases_per_repo, config.delta_sample_size) == (6, 3)
 
 
 @pytest.mark.parametrize("field", _COUNT_FIELDS)
@@ -48,11 +47,6 @@ def test_starters_must_be_even() -> None:
 def test_releases_need_at_least_two() -> None:
     with pytest.raises(ConfigurationError, match=r"selection\.releases_per_repo"):
         build_selection_config(releases_per_repo=1)
-
-
-def test_delta_sample_cannot_exceed_the_prs_per_repo() -> None:
-    with pytest.raises(ConfigurationError, match=r"selection\.delta_sample_size"):
-        build_selection_config(prs_per_repo=5, delta_sample_size=6)
 
 
 def test_starters_and_reserves_must_fit_in_the_search() -> None:
