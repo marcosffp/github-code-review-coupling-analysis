@@ -11,7 +11,9 @@ Itens da seção 3.9 que não viram regra aqui, e onde cada um é garantido:
 - as tabelas de detalhe do PR (arquivos, reviews, comentários e commits) são conferidas pelas
   quatro regras seguintes: filho sem PR, contagens que não batem e truncamento sem marcação;
 - o layout de módulos congelado (``modulos`` e ``modulos_resumo``) é conferido pelas duas
-  últimas regras: arquivo de produção sem dono e módulo contêiner;
+  duas regras seguintes: arquivo de produção sem dono e módulo contêiner;
+- o grafo por snapshot (``arestas_snapshot``, ``nao_resolvidos`` e ``snapshot_modulos``) é
+  conferido pela última regra: registro de não resolvidos completo e razão dentro do corte;
 - chave duplicada, e coluna ou formato inválido: o ``CsvContractLoader`` as reporta como
   as violações ``duplicate_key`` e ``format``, e o escritor CSV recusa chave repetida na escrita.
 """
@@ -32,14 +34,21 @@ from revarq.domain.validation.no_container_module import NoContainerModule
 from revarq.domain.validation.snapshots_cover_the_grid import SnapshotsCoverTheGrid
 from revarq.domain.validation.starter_has_all_releases import StarterHasAllReleases
 from revarq.domain.validation.truncation_is_marked import TruncationIsMarked
+from revarq.domain.validation.unresolved_ratio_within_limit import UnresolvedRatioWithinLimit
 from revarq.domain.validation.validation_rule import ValidationRule
 from revarq.domain.validation.window_matches_releases import WindowMatchesReleases
 
 __all__ = ["default_validation_rules"]
 
 
-def default_validation_rules(grid: FixedWindowGrid | None = None) -> tuple[ValidationRule, ...]:
-    """As regras da 3.9; ``grid`` (``[study]``) liga a cobertura dos snapshots."""
+def default_validation_rules(
+    grid: FixedWindowGrid | None = None, unresolved_ratio_max: float = 0.3
+) -> tuple[ValidationRule, ...]:
+    """As regras da 3.9; ``grid`` (``[study]``) liga a cobertura dos snapshots.
+
+    ``unresolved_ratio_max`` é o corte de ``[study] unresolved_ratio_max`` da regra de
+    extratibilidade.
+    """
     return (
         WindowMatchesReleases(),
         InstabilityMatchesCoupling(),
@@ -57,4 +66,5 @@ def default_validation_rules(grid: FixedWindowGrid | None = None) -> tuple[Valid
         FixedWindowMatchesMergeDate(grid),
         ModulesCoverTheLayout(),
         NoContainerModule(),
+        UnresolvedRatioWithinLimit(unresolved_ratio_max),
     )

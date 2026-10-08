@@ -24,6 +24,11 @@ from revarq.adapters.storage.schemas.pull_requests import PULL_REQUESTS_SCHEMA
 from revarq.adapters.storage.schemas.release_metrics import RELEASE_METRICS_SCHEMA
 from revarq.adapters.storage.schemas.releases import RELEASES_SCHEMA
 from revarq.adapters.storage.schemas.repos import REPOS_SCHEMA
+from revarq.adapters.storage.schemas.snapshot_edges import (
+    SNAPSHOT_EDGES_SCHEMA,
+    SNAPSHOT_MODULES_SCHEMA,
+    UNRESOLVED_IMPORTS_SCHEMA,
+)
 from revarq.adapters.storage.schemas.snapshots import SNAPSHOTS_SCHEMA
 from revarq.domain.models.member import Member
 from revarq.ports.csv_export import ExportFile
@@ -46,6 +51,9 @@ _MEMBER_SCHEMAS: Final[tuple[Schema[Any], ...]] = (
     DELTAS_SCHEMA,
     MODULES_SCHEMA,
     MODULE_SUMMARIES_SCHEMA,
+    SNAPSHOT_EDGES_SCHEMA,
+    UNRESOLVED_IMPORTS_SCHEMA,
+    SNAPSHOT_MODULES_SCHEMA,
 )
 _CONSOLIDATED_SCHEMAS: Final[tuple[Schema[Any], ...]] = (
     *_MEMBER_SCHEMAS[1:],

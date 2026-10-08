@@ -37,6 +37,7 @@ revarq-compute-metrics = "revarq.cli.compute_metrics:main"
 revarq-analyze = "revarq.cli.analyze:main"
 revarq-export-csv = "revarq.cli.export_csv:main"
 revarq-define-modules = "revarq.cli.define_modules:main"
+revarq-extract-snapshot-edges = "revarq.cli.extract_snapshot_edges:main"
 
 [build-system]
 requires = ["hatchling"]

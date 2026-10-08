@@ -18,7 +18,14 @@ from revarq.domain.models.extraction import Extraction
 from revarq.domain.models.file_edge import FileEdge
 from revarq.ports.command_runner import CommandRunner
 
-__all__ = ["DEFAULT_TYPESCRIPT_VERSION", "DependencyCruiserExtractor"]
+__all__ = [
+    "DEFAULT_TYPESCRIPT_VERSION",
+    "DependencyCruiserExtractor",
+    "canonical_path",
+    "local_target",
+    "module_dependencies",
+    "module_source",
+]
 
 DEFAULT_TYPESCRIPT_VERSION = "5.9.3"
 _TSCONFIG = "tsconfig.json"
@@ -45,15 +52,28 @@ class DependencyCruiserExtractor:
         self._typescript_version = typescript_version
         self._packages = packages
 
+    @property
+    def tool(self) -> str:
+        """Nome e versões da ferramenta, como gravados no ``extrator`` das arestas."""
+        return f"dependency-cruiser {self._version} (typescript {self._typescript_version})"
+
     def extract(self, root: Path, files: tuple[str, ...]) -> Extraction:
         # Antes da ferramenta: um manifesto inválido não gasta a chamada ao npx.
         imports = WorkspaceImports(self._packages(root, files), files)
+        modules = self.cruise(root, files)
+        edges, unresolved = _edges(modules, imports)
+        return Extraction(self.tool, edges, unresolved)
+
+    def cruise(self, root: Path, files: tuple[str, ...]) -> list[Any]:
+        """Roda a ferramenta uma vez e devolve os ``modules`` da saída JSON, já validados.
+
+        É a mesma execução de ``extract`` (um ``--ts-config``, o da raiz); o extrator de snapshot
+        usa estes módulos e resolve por conta própria o que a ferramenta não resolveu.
+        """
         result = self._runner.run(self._command(files), root, self._timeout_seconds)
         modules = _modules(result.stdout)
-        edges, unresolved = _edges(modules, imports)
         _require_typescript_analysed(files, modules)
-        tool = f"dependency-cruiser {self._version} (typescript {self._typescript_version})"
-        return Extraction(tool, edges, unresolved)
+        return modules
 
     def _command(self, files: tuple[str, ...]) -> list[str]:
         ts_config = ["--ts-config", _TSCONFIG] if _TSCONFIG in files else []
@@ -98,8 +118,8 @@ def _edges(modules: list[Any], imports: WorkspaceImports) -> tuple[tuple[FileEdg
     edges: set[FileEdge] = set()
     unresolved: set[tuple[str, str]] = set()
     for module in modules:
-        source = _module_source(module)
-        for dependency in _dependencies(module):
+        source = module_source(module)
+        for dependency in module_dependencies(module):
             target, specifier = _dependency_target(dependency, imports)
             if target is None or source is None:
                 if specifier is not None:
@@ -114,7 +134,7 @@ def _dependency_target(
 ) -> tuple[str | None, str | None]:
     """Destino da dependência e, se era import de workspace, o especificador."""
     if not dependency.get("couldNotResolve"):
-        return _local_target(dependency), None
+        return local_target(dependency), None
     module = dependency.get("module")
     workspace = imports.resolve(module) if isinstance(module, str) else None
     if workspace is None:
@@ -122,20 +142,20 @@ def _dependency_target(
     return workspace.path, module
 
 
-def _module_source(module: object) -> str | None:
+def module_source(module: object) -> str | None:
     if not isinstance(module, dict) or not isinstance(module.get("source"), str):
         raise PermanentError("invalid dependency-cruiser output: module without a source")
-    return _canonical(module["source"])
+    return canonical_path(module["source"])
 
 
-def _dependencies(module: dict[str, Any]) -> list[dict[str, Any]]:
+def module_dependencies(module: dict[str, Any]) -> list[dict[str, Any]]:
     dependencies = module.get("dependencies", [])
     if not isinstance(dependencies, list) or not all(isinstance(d, dict) for d in dependencies):
         raise PermanentError("invalid dependency-cruiser output: bad 'dependencies'")
     return dependencies
 
 
-def _local_target(dependency: dict[str, Any]) -> str | None:
+def local_target(dependency: dict[str, Any]) -> str | None:
     resolved = dependency.get("resolved")
     types = dependency.get("dependencyTypes", [])
     if (
@@ -145,7 +165,7 @@ def _local_target(dependency: dict[str, Any]) -> str | None:
         or (isinstance(types, list) and any(_is_npm(kind) for kind in types))
     ):
         return None
-    return _canonical(resolved)
+    return canonical_path(resolved)
 
 
 def _is_npm(kind: object) -> bool:
@@ -163,7 +183,7 @@ def _require_typescript_analysed(files: tuple[str, ...], modules: list[Any]) -> 
         raise PermanentError("dependency-cruiser analysed no TypeScript files")
 
 
-def _canonical(raw: str) -> str | None:
+def canonical_path(raw: str) -> str | None:
     """Caminho canônico separado por ``/``; ``None`` se vazio ou fora da raiz (descartado)."""
     parts = PurePosixPath(raw.replace("\\", "/")).parts
     if not parts or parts[0] == "/" or ".." in parts:

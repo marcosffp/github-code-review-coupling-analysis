@@ -16,6 +16,7 @@ from revarq.adapters.github.graphql.in_memory_search_tally import InMemorySearch
 from revarq.adapters.github.http.http_metrics import HttpMetrics, HttpMetricsSnapshot
 from revarq.adapters.modules.checkout_snapshot_tree import CheckoutSnapshotTree
 from revarq.adapters.modules.json_modules_file_store import JsonModulesFileStore
+from revarq.adapters.modules.storage_frozen_layout_source import StorageFrozenLayoutSource
 from revarq.adapters.modules.storage_snapshot_index import StorageSnapshotIndex
 from revarq.adapters.progress.record_progress_store import RecordProgressStore
 from revarq.adapters.qc.csv_collection_qc_store import CsvCollectionQcStore
@@ -46,7 +47,13 @@ from revarq.adapters.storage.schemas.pull_requests import PULL_REQUESTS_SCHEMA
 from revarq.adapters.storage.schemas.release_metrics import RELEASE_METRICS_SCHEMA
 from revarq.adapters.storage.schemas.releases import RELEASES_SCHEMA
 from revarq.adapters.storage.schemas.repos import REPOS_SCHEMA
+from revarq.adapters.storage.schemas.snapshot_edges import (
+    SNAPSHOT_EDGES_SCHEMA,
+    SNAPSHOT_MODULES_SCHEMA,
+    UNRESOLVED_IMPORTS_SCHEMA,
+)
 from revarq.adapters.storage.schemas.snapshots import SNAPSHOTS_SCHEMA
+from revarq.adapters.storage.snapshot_graph_store import StorageSnapshotGraphStore
 from revarq.adapters.synchronized import (
     SynchronizedProgressStore,
     SynchronizedRecordReader,
@@ -78,8 +85,9 @@ from revarq.application.stages.consolidate import Consolidate
 from revarq.application.stages.define_modules import DefineModules
 from revarq.application.stages.export_csv import ExportCsv
 from revarq.application.stages.extract_edges import EdgeInputs, ExtractEdges
+from revarq.application.stages.extract_snapshot_edges import ExtractSnapshotEdges
 from revarq.application.stages.select_repositories import EvaluateCandidates, SelectRepositories
-from revarq.application.stages.validate_data import ValidateData
+from revarq.application.stages.validate_data import ExtractabilityOutput, ValidateData
 from revarq.application.unit_of_work import RunSummary
 from revarq.config.app_config import AppConfig
 from revarq.config.data_paths import DataPaths
@@ -107,7 +115,7 @@ from revarq.factories.member_files import MemberFiles
 from revarq.factories.module_layout_factory import ModuleLayoutFactory
 from revarq.factories.roster_layout_detector import RosterLayoutDetector
 from revarq.factories.storage_factory import StorageFactory
-from revarq.factories.validation_files import justifications_reader, report_writer
+from revarq.factories.validation_files import justifications_reader, report_writer, text_writer
 from revarq.ports.clock import Clock, Sleeper
 from revarq.ports.collection_qc_store import CollectionQcStore
 from revarq.ports.consolidation_file import ConsolidationFile
@@ -124,6 +132,7 @@ from revarq.ports.repository_search import RepositorySearch
 from revarq.ports.run_logger import RunLogger
 from revarq.ports.run_metadata_store import RunEnvironmentProbe
 from revarq.ports.search_tally import SearchTally
+from revarq.ports.snapshot_extractor import SnapshotExtractor
 from revarq.ports.snapshot_source import WindowCommitSource
 from revarq.ports.storage import RecordReader, RecordWriter
 
@@ -146,6 +155,9 @@ _CONSOLIDATED_SCHEMAS: Final[tuple[Schema[Any], ...]] = (
     DELTAS_SCHEMA,
     MODULES_SCHEMA,
     MODULE_SUMMARIES_SCHEMA,
+    SNAPSHOT_EDGES_SCHEMA,
+    UNRESOLVED_IMPORTS_SCHEMA,
+    SNAPSHOT_MODULES_SCHEMA,
 )
 _NO_REASON: Final = "no reason recorded"
 _ALREADY_CSV_NOTICE: Final = (
@@ -170,6 +182,7 @@ class ContainerOverrides:
     window_commits: WindowCommitSource | None = None
     checkout: RepositoryCheckout | None = None
     extractors: _LanguageChoice[DependencyExtractor] | None = None
+    snapshot_extractors: _LanguageChoice[SnapshotExtractor] | None = None
     detectors: _LanguageChoice[ModuleLayoutDetector] | None = None
     search_tally: SearchTally | None = None
     snapshot_index: LastSnapshotIndex | None = None
@@ -327,6 +340,13 @@ class Container:
         )
 
     @cached_property
+    def snapshot_extractors(self) -> _LanguageChoice[SnapshotExtractor]:
+        return _chosen(
+            self._overrides.snapshot_extractors,
+            lambda: ExtractorFactory(self._config.extractors, self._runner).snapshot_for_language,
+        )
+
+    @cached_property
     def detectors(self) -> _LanguageChoice[ModuleLayoutDetector]:
         return _chosen(self._overrides.detectors, lambda: ModuleLayoutFactory().for_language)
 
@@ -456,15 +476,33 @@ class Container:
             logger=self.logger,
         )
 
+    def extract_snapshot_edges(self) -> ExtractSnapshotEdges:
+        return ExtractSnapshotEdges(
+            roster_reader=self._reader(REPOS_SCHEMA),
+            snapshots_reader=self._reader(SNAPSHOTS_SCHEMA),
+            layouts=StorageFrozenLayoutSource(self._reader(MODULES_SCHEMA)),
+            checkout=self.checkout,
+            extractors=self.snapshot_extractors,
+            store=StorageSnapshotGraphStore(self.storage, self._config.run.member.value),
+            progress=self.progress,
+            logger=self.logger,
+        )
+
     def validate_data(self) -> ValidateData:
         member = self._config.run.member
         return ValidateData(
             self._contract_source(),
-            default_validation_rules(self._config.study.configured_grid()),
+            default_validation_rules(
+                self._config.study.configured_grid(), self._config.study.unresolved_ratio_max
+            ),
             report_writer(self.paths.validation_report(member)),
             justifications_reader(self.paths.justifications(member)),
             member,
             quality=self._qc_store,
+            extractability=ExtractabilityOutput(
+                text_writer(self.paths.extractability(member)),
+                self._config.study.unresolved_ratio_max,
+            ),
         )
 
     def consolidate(self) -> Consolidate:

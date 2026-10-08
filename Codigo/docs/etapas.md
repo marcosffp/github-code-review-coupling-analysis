@@ -427,7 +427,7 @@ uv run revarq-compute-delta --config revarq.toml --force
 
 ## Etapa 8: validar os arquivos do integrante
 
-**O que faz.** Confere os catorze arquivos `_Pn` do integrante (os seis do contrato, `snapshots`, as cinco tabelas de detalhe do PR e as duas do layout de módulos) contra as regras da seção 3.9 do plano piloto e as do censo, e grava o relatório. Cada integrante roda antes de entregar os arquivos.
+**O que faz.** Confere os dezessete arquivos `_Pn` do integrante (os seis do contrato, `snapshots`, as cinco tabelas de detalhe do PR, as duas do layout de módulos e as três do grafo por snapshot) contra as regras da seção 3.9 do plano piloto e as do censo, e grava o relatório. Cada integrante roda antes de entregar os arquivos.
 
 ```bash
 uv run revarq-validate --config revarq.toml
@@ -445,7 +445,7 @@ O comando também mostra as violações como unidades que falharam e termina com
 
 Além das regras abaixo, a validação confere o controle de qualidade da coleta de PRs (`logs/qc_coleta_Pn.csv`, descrito na etapa 4): para cada repositório em que `ok` é falso, ou que tem PRs e não tem linha de controle, o relatório traz `[collection_qc_failed] qc_coleta.csv <repo_id>: <motivo>`. A validação regrava o arquivo com a contagem atual do armazenamento.
 
-**As regras.** São dezesseis regras, e cada uma é uma classe de `domain/validation/`:
+**As regras.** São dezessete regras, e cada uma é uma classe de `domain/validation/`:
 
 | Regra (código) | O que confere |
 |---|---|
@@ -464,6 +464,7 @@ Além das regras abaixo, a validação confere o controle de qualidade da coleta
 | `truncated_pull_request_unmarked` | Nenhum PR tem menos linhas de arquivo ou de commit do que `arquivos_alterados_total` ou `n_commits` sem estar marcado `truncado`. |
 | `modules_cover_the_layout` | Para cada repositório com `modulos_resumo`: nenhum arquivo de produção do escopo das regras de módulo fica sem dono (`n_arquivos_sem_dono = 0`), os `n_arquivos` dos módulos somam `n_arquivos_producao` e `n_modulos` é o número de linhas de `modulos`. Linhas de `modulos` sem resumo também são violação. |
 | `no_container_module` | A `raiz` de um módulo não contém a `raiz` de outro, salvo no módulo `core` (regras `python_core` e `ts_src_core`), que só possui o que os submódulos não possuem. |
+| `unresolved_ratio_within_limit` | Para cada repositório com dados de snapshot: todo snapshot com arestas ou módulos tem o registro de `nao_resolvidos` completo (uma linha por tipo, L14) e a razão `(workspace + alias) / arestas medidas`, agregada nos snapshots, não passa de `[study] unresolved_ratio_max` (veja a etapa `extract-snapshot-edges`). Grava também `logs/extratibilidade_Pn.csv`. |
 | `delta_sample_consistency` | `amostra_delta = 1` se e somente se há linha em `delta_pr`, não há `delta_pr` sem PR e cada titular tem exatamente 3 PRs na amostra, e cada PR da amostra cumpre a regra de elegibilidade (autor que não é bot nem `ghost`, revisão humana e arquivo de produção). |
 
 Os limites das regras (6 releases, 20 PRs e 3 PRs de ΔI) são os padrões do código e não mudam com `[selection]`.
@@ -471,7 +472,7 @@ Os limites das regras (6 releases, 20 PRs e 3 PRs de ΔI) são os padrões do c�
 Duas violações vêm da leitura, não de regras:
 
 - `format`: o arquivo não pôde ser lido (cabeçalho com colunas faltando, sobrando ou fora de ordem; número de células errado; valor fora do formato, como SHA que não tem 40 caracteres, data fora de UTC, `NA` ou `-` no lugar de vazio; ou registro que quebra uma invariante, como `merged_at` antes de `created_at`, `arquivos_discutidos` maior que `n_arquivos_producao`, ou este maior que `arquivos_alterados` ou `i` fora de [0, 1]). A leitura descarta o arquivo inteiro, então as regras seguintes o veem vazio. Corrija o `format` primeiro.
-- `duplicate_key`: a mesma chave aparece mais de uma vez no arquivo (vale para as catorze tabelas).
+- `duplicate_key`: a mesma chave aparece mais de uma vez no arquivo (vale para as dezessete tabelas).
 
 **Justificativas.** Um titular com menos de 20 PRs coletados só passa se estiver em `logs/justificativas_Pn.txt`, uma linha por repositório no formato `<repo_id>: <motivo>`. Linhas vazias e linhas que começam com `#` são ignoradas. A justificativa vale só para a regra `minimum_pull_requests`. Uma linha mal formada (sem `:`, motivo vazio ou `repo_id` inválido) é erro de configuração, com o número da linha, e o comando termina com código 2. Exemplo do arquivo:
 
@@ -610,6 +611,41 @@ Sem o módulo único `<root>` do piloto: um repositório TypeScript sem workspac
 **Unidade: um repositório** (`owner__name`, checkpoint `define-modules`). Substitui as linhas do repositório nas duas tabelas e regrava o `modules.json`. Repositório sem snapshot, ou com `package.json` inválido, falha só a sua unidade. `--only`, `--force` e `--jobs` funcionam como nas demais etapas.
 
 **Detecção de PR que cria ou remove módulo.** `creates_or_removes_modules(layout, arquivos_antes, arquivos_depois)` (em `domain/rules/module_set_change.py`) compara os módulos com ao menos um arquivo de produção nas árvores do commit pai e do commit de merge, sempre com o layout congelado. Hoje nenhuma etapa a usa; ela é a base da marca `cria_ou_remove_modulo` das tarefas seguintes.
+
+## Extrair as arestas de cada snapshot (`extract-snapshot-edges`)
+
+**O que faz.** Para cada snapshot com commit, extrai o grafo arquivo a arquivo do código inteiro, atribui o módulo (layout congelado de `define-modules`) às duas pontas de cada aresta e grava o registro obrigatório dos imports que não viraram aresta (protocolo 6.2, 7.8, L13, L14, L29). Não faz parte das 11 etapas do piloto, que continuam como estão. Roda depois de `collect-snapshots` e `define-modules`.
+
+```bash
+uv run revarq-extract-snapshot-edges --config revarq.toml
+uv run revarq-extract-snapshot-edges --config revarq.toml --only apache__kafka --force --jobs 4
+```
+
+**Lê.** `repos_Pn` (titulares e reservas), `snapshots` (janelas com `sha`; janela sem commit não gera unidade), `modulos` e o checkout do SHA de cada snapshot (cadeia de checkout do Plano 8, com o portão de rede). O layout é o do **último** snapshot, aplicado por caminho a todos; nunca é recalculado por commit. Se `define-modules` rodar de novo com outro resultado, refaça esta etapa com `--force`.
+
+**Escreve.**
+
+- `arestas_snapshot_Pn`: `repo_id`, `janela`, `arquivo_origem`, `arquivo_destino`, `modulo_origem`, `modulo_destino`, `tipo`, `extrator`. Só arestas entre arquivos rastreados e de produção (`classify_file`), sem auto-aresta nem duplicata. `tipo` é `intra` (mesmo módulo), `entre` (módulos diferentes) ou `ignorada` (uma ponta de produção sem módulo, com o módulo vazio).
+- `nao_resolvidos_Pn`: `repo_id`, `janela`, `tipo` (`workspace`, `alias`, `externo`), `quantidade`, `exemplos` (lista JSON de até 5 especificadores). Sempre as **três** linhas por snapshot, mesmo com zero: elas são o registro de que o log foi gerado. A quantidade conta pares distintos (arquivo de origem, especificador) de arquivos que têm módulo. Uma extração que não produz o registro faz a unidade falhar, e o grafo não é gravado.
+- `snapshot_modulos_Pn`: `repo_id`, `janela`, `modulo`, `n_arquivos`. Uma linha por módulo do layout em cada snapshot, com zero quando o módulo ainda não existia.
+
+**Unidade: um snapshot** (`owner__name@W01`, checkpoint `extract-snapshot-edges`; grupo de paralelismo: o repositório). As três tabelas são trocadas juntas (uma transação no SQLite; no CSV, um arquivo por vez com o registro por último). `jobs=1` e `jobs=4`, e os dois backends, geram os mesmos dados.
+
+**Extratores.** São os mesmos do piloto para as arestas: grimp (Python) e dependency-cruiser (TypeScript).
+
+- Python: as arestas são as do grimp. O registro dos não resolvidos vem do `PythonImportResolver` (o mesmo da extração local ao diff), que lê os módulos dos pacotes raiz e registra como `workspace` o import de pacote do repositório que não leva a um arquivo (por exemplo, relativo que sobe além do pacote). Biblioteca padrão e terceiros não são registrados, então `externo` é sempre 0 em Python.
+- TypeScript: o dependency-cruiser aceita um único `--ts-config` por execução, então **não é possível** configurá-lo por pacote. A execução continua única (com o `tsconfig.json` da raiz) e tudo o que ele devolve como `couldNotResolve` é resolvido de novo pelo `TsImportResolver` compartilhado: `tsconfig` mais próximo do arquivo (`paths`, `baseUrl`, `extends`), `package.json` `imports` (`#alias`) e `exports`, e nomes de pacote de workspace sem `node_modules`. Assim, alias, `#imports` e pacotes do workspace viram aresta; o que continua sem arquivo vira `workspace` (casou nome de pacote), `alias` (casou `paths`/`imports` ou tem forma `@/x`, `~/x`, `#x`) ou `externo` (npm, relativo inexistente). O que o dependency-cruiser **resolveu** é aceito como veio; se o `tsconfig` da raiz apontar para outro arquivo que o mais próximo apontaria, a divergência fica (é o que a tarefa 408 compara).
+
+**Extratibilidade (`unresolved_ratio_within_limit`, `logs/extratibilidade_Pn.csv`).** A razão de um repositório é `(workspace + alias) / arestas medidas`, somada em todos os seus snapshots, e deve ficar em `[study] unresolved_ratio_max` (padrão 0,3, **[calibrar]**, "a confirmar pelo piloto"). Decisões:
+
+- *Arestas medidas* são as `intra` e `entre`: as que alimentam as respostas de acoplamento. `ignorada` não conta.
+- O tipo `externo` **não entra** na razão. Ele reúne pacotes npm legítimos (`react`) e alvos relativos inexistentes, e incluí-lo reprovaria qualquer repositório TypeScript sem que o extrator tenha falhado. A preocupação de L13 são imports de workspace e de alias que deveriam resolver e não resolvem; `externo` continua gravado e aparece no relatório.
+- Só entram imports de arquivos que têm módulo, os mesmos que podem gerar uma aresta medida.
+- Sem aresta medida e com não resolvidos, a razão é infinita e reprova; sem nada a medir, não há violação.
+
+O relatório (`logs/extratibilidade_Pn.csv`, escrito pela etapa `validate` quando há dados de snapshot) tem: `repo_id`, `linguagem`, `snapshots`, `arestas_medidas`, `workspace`, `alias`, `externo`, `nao_resolvidos`, `razao` (`NA` sem nada a medir, `inf` sem arestas), `limite`, `dentro_do_limite`.
+
+**Não verificado com as ferramentas reais.** Node, dependency-cruiser e grimp não estavam disponíveis: os testes usam extratores falsos nos limites e repositórios git reais, com os resolvedores puros no lugar das ferramentas. Não foi verificado que o `module` de uma dependência `couldNotResolve` do dependency-cruiser é sempre o especificador escrito no código, nem a divergência entre o alvo da ferramenta e o do `tsconfig` mais próximo em repositórios reais.
 
 ## O que mudou em relação ao piloto
 

@@ -22,6 +22,7 @@ _STAGE_METHODS: Final = frozenset(
         "collect_pull_requests",
         "define_modules",
         "extract_edges",
+        "extract_snapshot_edges",
         "aggregate_coupling",
         "compute_delta",
         "validate_data",

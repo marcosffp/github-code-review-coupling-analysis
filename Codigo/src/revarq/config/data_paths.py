@@ -61,5 +61,8 @@ class DataPaths:
     def collection_qc(self, member: Member) -> Path:
         return self.logs / f"qc_coleta_{member.value}.csv"
 
+    def extractability(self, member: Member) -> Path:
+        return self.logs / f"extratibilidade_{member.value}.csv"
+
     def run_metadata(self, member: Member) -> Path:
         return self.logs / f"metadados_{member.value}.json"

@@ -16,7 +16,10 @@ from revarq.domain.models.release_record import ReleaseRecord
 from revarq.domain.models.repo_id import RepoId
 from revarq.domain.models.repository_record import RepositoryRecord
 from revarq.domain.models.review_record import ReviewRecord
+from revarq.domain.models.snapshot_edge_record import SnapshotEdgeRecord
+from revarq.domain.models.snapshot_module_record import SnapshotModuleRecord
 from revarq.domain.models.snapshot_record import SnapshotRecord
+from revarq.domain.models.unresolved_import_record import UnresolvedImportRecord
 
 __all__ = ["ContractDataset"]
 
@@ -38,3 +41,6 @@ class ContractDataset:
     snapshots: tuple[SnapshotRecord, ...] = ()
     modules: tuple[ModuleRecord, ...] = ()
     module_summaries: tuple[ModuleSummaryRecord, ...] = ()
+    snapshot_edges: tuple[SnapshotEdgeRecord, ...] = ()
+    unresolved_imports: tuple[UnresolvedImportRecord, ...] = ()
+    snapshot_modules: tuple[SnapshotModuleRecord, ...] = ()

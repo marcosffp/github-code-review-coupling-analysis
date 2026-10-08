@@ -46,6 +46,10 @@ Para as respostas de acoplamento por PR (protocolo 7.9) não se extrai o reposit
 - **Leitura dos blobs em clone parcial:** um `git cat-file --batch` comum busca cada blob ausente separadamente (medido num repositório local: 12 blobs, 12 conexões `upload-pack`). O leitor pergunta primeiro o que falta (`cat-file --batch-check --no-lazy-fetch`), busca tudo de uma vez com `git fetch origin <id> <id> ...` (uma conexão por lote de 256 ids; medido: 1) e então lê com um único `cat-file --batch`. Se o servidor recusar a busca por id, cai para a busca sob demanda, uma por blob. O portão de concorrência e a repetição (`NetworkGate`, o mesmo do `ResilientCheckout`) e o ambiente do git que ignora o `gitconfig` do usuário valem para todo `fetch`. Latência e comportamento do GitHub real **não** foram medidos, porque só havia remotos locais.
 - **Limites:** blobs maiores que 2 MiB viram `error` do arquivo (o blob ainda é baixado para saber o tamanho); só o `tsconfig.json` mais próximo conta, sem seguir `references`; `extends` para pacote npm é ignorado; todo `package.json` com `name` fora da raiz e de `node_modules` é tratado como pacote do workspace; arquivos que não são Python nem TypeScript/JavaScript ficam fora do resultado.
 
+## Extração por snapshot
+
+A etapa `extract-snapshot-edges` usa as mesmas ferramentas (grimp e dependency-cruiser) sobre o código inteiro de cada snapshot, e acrescenta o registro dos imports não resolvidos. No TypeScript, a ferramenta roda uma vez com o `tsconfig.json` da raiz (ela não aceita um por pacote) e o que ela não resolve é resolvido de novo pelo `TsImportResolver`; veja `etapas.md`.
+
 ## Limitações conhecidas
 
 - **Código Python 2.** O grimp interpreta o código-fonte; um arquivo com erro de sintaxe (como código Python 2) faz o worker falhar com `syntax error in <arquivo>`. O repositório então reprova no C12.

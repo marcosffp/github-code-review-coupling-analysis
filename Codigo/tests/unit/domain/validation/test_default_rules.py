@@ -16,12 +16,13 @@ from revarq.domain.validation.no_container_module import NoContainerModule
 from revarq.domain.validation.snapshots_cover_the_grid import SnapshotsCoverTheGrid
 from revarq.domain.validation.starter_has_all_releases import StarterHasAllReleases
 from revarq.domain.validation.truncation_is_marked import TruncationIsMarked
+from revarq.domain.validation.unresolved_ratio_within_limit import UnresolvedRatioWithinLimit
 from revarq.domain.validation.validation_report import validate
 from revarq.domain.validation.window_matches_releases import WindowMatchesReleases
 from tests.fakes.contract_builders import edge, valid_dataset
 
 
-def test_there_are_fourteen_rules_in_task_order() -> None:
+def test_there_are_seventeen_rules_in_task_order() -> None:
     kinds = [type(rule) for rule in default_validation_rules()]
 
     assert kinds == [
@@ -41,13 +42,14 @@ def test_there_are_fourteen_rules_in_task_order() -> None:
         FixedWindowMatchesMergeDate,
         ModulesCoverTheLayout,
         NoContainerModule,
+        UnresolvedRatioWithinLimit,
     ]
 
 
 def test_codes_are_unique() -> None:
     codes = [rule.code for rule in default_validation_rules()]
 
-    assert len(codes) == len(set(codes)) == 16
+    assert len(codes) == len(set(codes)) == 17
 
 
 def test_each_call_returns_a_tuple() -> None:

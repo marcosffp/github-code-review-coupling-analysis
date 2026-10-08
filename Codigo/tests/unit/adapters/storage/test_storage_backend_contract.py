@@ -22,6 +22,11 @@ from revarq.adapters.storage.schemas.pull_request_inline_comments import INLINE_
 from revarq.adapters.storage.schemas.pull_request_reviews import REVIEWS_SCHEMA
 from revarq.adapters.storage.schemas.pull_requests import PULL_REQUESTS_SCHEMA
 from revarq.adapters.storage.schemas.releases import RELEASES_SCHEMA
+from revarq.adapters.storage.schemas.snapshot_edges import (
+    SNAPSHOT_EDGES_SCHEMA,
+    SNAPSHOT_MODULES_SCHEMA,
+    UNRESOLVED_IMPORTS_SCHEMA,
+)
 from revarq.adapters.storage.schemas.snapshots import SNAPSHOTS_SCHEMA
 from revarq.adapters.storage.sqlite.sqlite_storage_backend import SqliteStorageBackend
 from revarq.domain.errors import ContractViolation
@@ -29,6 +34,7 @@ from revarq.domain.models.progress_record import ProgressRecord
 from revarq.domain.models.progress_status import ProgressStatus
 from revarq.domain.models.release_record import ReleaseRecord
 from revarq.domain.models.repo_id import RepoId
+from revarq.domain.models.snapshot_edge_record import SnapshotEdgeKind
 from tests.fakes.contract_builders import pull_request_record, release, sha, snapshot_row
 from tests.fakes.detail_builders import (
     commit_row,
@@ -38,6 +44,7 @@ from tests.fakes.detail_builders import (
     review_row,
 )
 from tests.fakes.module_builders import module_row, module_summary
+from tests.fakes.snapshot_edge_builders import edge_row, full_log, log_row, module_count_row
 
 type _Factory = Callable[[Path], StorageBackend]
 
@@ -370,3 +377,32 @@ def test_a_repository_layout_is_replaced_as_a_unit(backend: StorageBackend) -> N
 
     read = backend.reader(MODULES_SCHEMA, "P1").read_all()
     assert sorted((r.repo_id.value, r.module) for r in read) == [("a__a", "z"), ("b__b", "y")]
+
+
+@pytest.mark.parametrize(
+    ("schema", "records"),
+    [
+        (
+            SNAPSHOT_EDGES_SCHEMA,
+            [
+                edge_row("src/pkg/\u00e7.py", "src/pkg/api/b.py"),
+                edge_row("src/pkg/a.py", "src/pkg/api/b.py", window=2),
+                edge_row(
+                    "src/pkg/a.py",
+                    "src/pkg/x.py",
+                    source_module=None,
+                    kind=SnapshotEdgeKind.IGNORED,
+                ),
+            ],
+        ),
+        (UNRESOLVED_IMPORTS_SCHEMA, [*full_log(workspace=2, alias=1), *full_log("a/b", 3)]),
+        (UNRESOLVED_IMPORTS_SCHEMA, [log_row(count=2, examples=("a;b", 'q"uote'))]),
+        (SNAPSHOT_MODULES_SCHEMA, [module_count_row("core"), module_count_row("pkg.api", 0)]),
+    ],
+)
+def test_the_snapshot_graph_tables_round_trip(
+    backend: StorageBackend, schema: Schema[Any], records: list[Any]
+) -> None:
+    backend.writer(schema, "P1").overwrite(records)
+
+    assert sorted(backend.reader(schema, "P1").read_all(), key=repr) == sorted(records, key=repr)
