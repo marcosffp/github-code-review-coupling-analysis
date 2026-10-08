@@ -1,6 +1,6 @@
 """Fontes do GitHub em memória, que contam as chamadas."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime
 
 from revarq.domain.errors import RepositoryUnavailable
@@ -68,17 +68,32 @@ class FakeReleaseSource:
 
 
 class FakePullRequestSource:
+    """Devolve os PRs do período, sem os ``known``; ``requested`` guarda o que cada chamada deu."""
+
     def __init__(self, prs: Mapping[RepoId, Sequence[PullRequest]]) -> None:
         self._prs = prs
         self.calls = 0
+        self.requested: list[tuple[int, ...]] = []
 
     def merged_between(
-        self, repo: RepoId, base_branch: str, start: datetime, end: datetime
+        self,
+        repo: RepoId,
+        base_branch: str,
+        start: datetime,
+        end: datetime,
+        *,
+        known: Collection[int] = (),
     ) -> tuple[PullRequest, ...]:
         self.calls += 1
         candidates = _require_known(self._prs, repo)
-        inside = [pr for pr in candidates if _merged_in(pr, base_branch, start, end)]
-        return tuple(sorted(inside, key=lambda pr: pr.number))
+        inside = [
+            pr
+            for pr in candidates
+            if _merged_in(pr, base_branch, start, end) and pr.number not in known
+        ]
+        found = tuple(sorted(inside, key=lambda pr: pr.number))
+        self.requested.append(tuple(pr.number for pr in found))
+        return found
 
 
 def _merged_in(pr: PullRequest, base_branch: str, start: datetime, end: datetime) -> bool:

@@ -19,13 +19,21 @@ from revarq.adapters.storage.analysis_loader import AnalysisLoader
 from revarq.adapters.storage.backend import StorageBackend
 from revarq.adapters.storage.consolidation_files import consolidation_file
 from revarq.adapters.storage.contract_loader import CsvContractLoader
+from revarq.adapters.storage.pull_request_store import StoragePullRequestStore
 from revarq.adapters.storage.schema import Schema
 from revarq.adapters.storage.schemas.candidates import CANDIDATES_SCHEMA
 from revarq.adapters.storage.schemas.coupling import COUPLING_SCHEMA
 from revarq.adapters.storage.schemas.deltas import DELTAS_SCHEMA
 from revarq.adapters.storage.schemas.edges import EDGES_SCHEMA
 from revarq.adapters.storage.schemas.progress import PROGRESS_SCHEMA
+from revarq.adapters.storage.schemas.pull_request_commits import PULL_REQUEST_COMMITS_SCHEMA
+from revarq.adapters.storage.schemas.pull_request_conversation_comments import (
+    CONVERSATION_COMMENTS_SCHEMA,
+)
+from revarq.adapters.storage.schemas.pull_request_files import PULL_REQUEST_FILES_SCHEMA
+from revarq.adapters.storage.schemas.pull_request_inline_comments import INLINE_COMMENTS_SCHEMA
 from revarq.adapters.storage.schemas.pull_request_metrics import PULL_REQUEST_METRICS_SCHEMA
+from revarq.adapters.storage.schemas.pull_request_reviews import REVIEWS_SCHEMA
 from revarq.adapters.storage.schemas.pull_requests import PULL_REQUESTS_SCHEMA
 from revarq.adapters.storage.schemas.release_metrics import RELEASE_METRICS_SCHEMA
 from revarq.adapters.storage.schemas.releases import RELEASES_SCHEMA
@@ -104,6 +112,11 @@ FINAL_SUFFIX: Final = "final"
 _CONSOLIDATED_SCHEMAS: Final[tuple[Schema[Any], ...]] = (
     RELEASES_SCHEMA,
     PULL_REQUESTS_SCHEMA,
+    PULL_REQUEST_FILES_SCHEMA,
+    REVIEWS_SCHEMA,
+    INLINE_COMMENTS_SCHEMA,
+    CONVERSATION_COMMENTS_SCHEMA,
+    PULL_REQUEST_COMMITS_SCHEMA,
     EDGES_SCHEMA,
     COUPLING_SCHEMA,
     DELTAS_SCHEMA,
@@ -334,7 +347,7 @@ class Container:
             ai_agents=self._ai_agents,
             sampler=SeededSampler(self._config.run.seed),
             delta_sample_size=selection.delta_sample_size,
-            records=self._writer(PULL_REQUESTS_SCHEMA),
+            store=StoragePullRequestStore(self.storage, self._config.run.member.value),
             progress=self.progress,
             logger=self.logger,
         )

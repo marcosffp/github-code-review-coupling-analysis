@@ -113,6 +113,23 @@ O fluxo de cada unidade: se o status é `ok` e não há `--force`, pula; senão 
 
 **Custo constante.** Cada marca **acrescenta uma linha** ao fim do arquivo (com `fsync`), sem reescrevê-lo, e o arquivo é lido uma única vez, para um índice em memória em que a última linha de cada `(etapa, unidade)` vale. O custo de `mark` e de `status_of` não cresce com o número de unidades. Por isso o arquivo pode ter, durante a execução, mais de uma linha para a mesma unidade; ao fim do comando (e na abertura, se for preciso) ele é compactado de forma atômica, ordenado pela chave e com uma linha por unidade, então o arquivo final é o mesmo com qualquer `--jobs`. O formato (cabeçalho e colunas) não mudou, e um arquivo antigo é lido normalmente. Se o processo cair no meio de uma gravação, a última linha fica incompleta; a retomada ignora só essa linha (a unidade é refeita).
 
+## Gravação de um PR e retomada da coleta
+
+A etapa 4 não grava o repositório inteiro no fim: grava **cada PR** assim que o monta, com as linhas de `pr_arquivos`, `reviews`, `comentarios_inline`, `comentarios_conversa` e `commits_pr` (porta `PullRequestStore.save`, sobre `StorageBackend.write_unit`). A garantia vale para os dois adaptadores e é a mesma: **um PR só aparece em `pr_dados` com todas as suas linhas filhas gravadas**. O que muda é como cada um a cumpre:
+
+| Adaptador | Como grava um PR | Se cair ou falhar no meio |
+|---|---|---|
+| `sqlite` | As seis trocas (os cinco filhos e a linha do PR) numa única transação (`BEGIN IMMEDIATE`, modo WAL, `synchronous=FULL`). | Nada do PR fica: nem a linha do PR, nem filho. O banco continua como estava antes do PR. |
+| `csv` | Um arquivo por vez, cada um trocado atomicamente (temporário e `os.replace`), na ordem: arquivos, reviews, comentários inline, comentários de conversa, commits e, **por último**, `pr_dados`. | Podem ficar linhas filhas sem a linha do PR (o PR conta como não coletado). A linha do PR nunca aparece antes dos filhos. A regra de validação `child_row_without_pull_request` as aponta. |
+
+As linhas filhas de um PR são sempre **trocadas** (apagam-se as do PR e inserem-se as novas), nunca acumuladas, então refazer um PR que ficou pela metade não deixa sobra. No CSV cada gravação reescreve os arquivos inteiros (custo proporcional ao tamanho), por isso o SQLite é o adaptador indicado para o censo; o CSV continua disponível para repositórios pequenos e testes.
+
+**Retomada.** Ao começar a unidade de um repositório, a etapa lê do armazenamento (não do `progresso_Pn.csv`) os números dos PRs já gravados e os passa à fonte (`known`): esses PRs não são completados (nenhuma requisição de paginação) nem montados de novo. Só os que faltam são gravados. Se a unidade cai ou falha no meio, os PRs gravados antes ficam, a unidade é marcada `falha` e a execução seguinte continua do que falta. A marca `amostra_delta`, que depende do repositório inteiro, é recalculada no fim sobre todos os PRs gravados e só reescreve `pr_dados` se alguma marca mudou, então o resultado final é o mesmo de uma execução sem interrupção. A busca (a página da consulta de PRs) é refeita, mas sai de `brutos/`.
+
+`--force` apaga os PRs do repositório (as seis tabelas, a linha do PR primeiro) e coleta tudo de novo.
+
+> As gravações de PR do mesmo integrante são serializadas por uma trava do adaptador, então com `--jobs` maior que 1 as gravações de repositórios diferentes acontecem uma de cada vez; o trabalho caro (rede, git) continua em paralelo.
+
 ## Idempotência
 
 Rodar uma etapa de novo é seguro por três motivos:

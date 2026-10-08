@@ -1,6 +1,6 @@
 """Fonte de PRs integrados via busca GraphQL."""
 
-from collections.abc import Iterable, Iterator
+from collections.abc import Collection, Iterable, Iterator
 from datetime import datetime
 from typing import Final
 
@@ -37,7 +37,13 @@ class GraphQLPullRequestSource:
         self._page_size = page_size
 
     def merged_between(
-        self, repo: RepoId, base_branch: str, start: datetime, end: datetime
+        self,
+        repo: RepoId,
+        base_branch: str,
+        start: datetime,
+        end: datetime,
+        *,
+        known: Collection[int] = (),
     ) -> tuple[PullRequest, ...]:
         scope = repo.value
         intervals = search_intervals(
@@ -48,7 +54,7 @@ class GraphQLPullRequestSource:
             end,
             _SEARCH_CAP,
         )
-        collector = _Collector(self._client, self._logger, repo, start, end)
+        collector = _Collector(self._client, self._logger, repo, start, end, frozenset(known))
         for low, high in intervals:
             collector.add_all(self._nodes(search_query(repo, base_branch, low, high), scope))
         return collector.result()
@@ -75,14 +81,21 @@ class GraphQLPullRequestSource:
 class _Collector:
     """Acumula os PRs de todos os intervalos: filtra, completa, mapeia e remove repetidos."""
 
-    def __init__(
-        self, client: GraphQLClient, logger: RunLogger, repo: RepoId, start: datetime, end: datetime
+    def __init__(  # noqa: PLR0913, PLR0917 - o contexto de uma busca
+        self,
+        client: GraphQLClient,
+        logger: RunLogger,
+        repo: RepoId,
+        start: datetime,
+        end: datetime,
+        known: frozenset[int],
     ) -> None:
         self._client = client
         self._logger = logger
         self._repo = repo
         self._start = start
         self._end = end
+        self._known = known
         self._seen: set[int] = set()
         self._by_number: dict[int, PullRequest] = {}
 
@@ -95,14 +108,14 @@ class _Collector:
         return tuple(sorted(self._by_number.values(), key=lambda pr: pr.number))
 
     def _should_skip(self, raw: JsonObject) -> bool:
-        """Descarta sem completar nem registrar: fora da janela ou já visto."""
+        """Descarta sem completar nem registrar: fora da janela, já visto ou já gravado."""
         merged_at = _lenient_datetime(raw.get("mergedAt"))
         if merged_at is not None and not self._is_in_window(merged_at):
             return True
         number = _lenient_number(raw)
         if number is None:
             return False
-        if number in self._seen:
+        if number in self._seen or number in self._known:
             return True
         self._seen.add(number)
         return False

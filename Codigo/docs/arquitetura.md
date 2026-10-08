@@ -61,12 +61,13 @@ O teste `tests/unit/test_architecture.py` lê os `import` de cada arquivo e falh
 | `RepositorySearch` (`repository_search.py`) | Candidatos por linguagem e estrelas | `RestRepositorySearch` |
 | `RepositoryInfoSource` (`repository_info.py`) | Metadados e contagem de PRs integrados | `GraphQLRepositoryInfoSource` |
 | `ReleaseSource` (`release_source.py`) | Tags com SHA e data do commit | `GraphQLReleaseSource` |
-| `PullRequestSource` (`pull_request_source.py`) | PRs integrados em `(início, fim]` | `GraphQLPullRequestSource` |
+| `PullRequestSource` (`pull_request_source.py`) | PRs integrados em `(início, fim]`, sem os `known` (já gravados) | `GraphQLPullRequestSource` |
+| `PullRequestStore` (`pull_request_store.py`) | Grava um PR e suas linhas de detalhe juntos (`save`), lista os PRs completos (`records_of`), atualiza a marca da amostra (`update_records`) e apaga um repositório (`remove_repository`); uma linha em `pr_dados` implica todos os filhos gravados | `StoragePullRequestStore` |
 | `RepositoryCheckout` (`repository_checkout.py`) | Código de um SHA e arquivos rastreados | `GitCliCheckout` |
 | `CommandRunner` (`command_runner.py`) | Comando externo com tempo limite | `SubprocessRunner` |
 | `DependencyExtractor` (`dependency_extractor.py`) | Arestas arquivo→arquivo de um checkout | `DependencyCruiserExtractor`, `GrimpExtractor` |
 | `ModuleLayoutDetector` (`module_layout_detector.py`) | Módulos (D2) de um checkout | `TsWorkspaceLayout`, `PythonPackageLayout` |
-| `ContractSource` (`contract_source.py`) | Lê os seis arquivos de um integrante para a validação | `CsvContractLoader` |
+| `ContractSource` (`contract_source.py`) | Lê os onze arquivos de um integrante (seis do contrato e cinco tabelas de detalhe do PR) para a validação | `CsvContractLoader` |
 | `ConsolidationFile` (`consolidation_file.py`) | Descreve de onde ler cada integrante e onde gravar o consolidado | montada por `consolidation_file()` |
 | `AnalysisSource` (`analysis_source.py`) | Carrega os consolidados para a análise | `AnalysisLoader` |
 | `AnalysisSink` (`analysis_sink.py`) | Grava tabelas e dá o caminho dos gráficos | `CsvAnalysisSink` |
@@ -113,6 +114,7 @@ O que não passa pelo `StorageBackend` e continua em arquivos, qualquer que seja
 - `PRAGMA journal_mode=WAL`, `synchronous=FULL` (uma transação confirmada sobrevive a queda de energia; isso importa porque o checkpoint e os dados ficam em arquivos diferentes) e `foreign_keys=ON`. O arquivo guarda a versão do formato (`user_version`) e uma assinatura de cada tabela (`revarq_tabelas`); versão ou esquema diferentes dão `ContractViolation` com mensagem clara.
 - Uma conexão por arquivo, com uma trava interna (`SqliteDatabase`), compartilhada por leitores e escritores do mesmo arquivo. A trava é adquirida depois da trava dos decoradores `Synchronized*` e nunca o contrário; os predicados rodam sob ela e não podem chamar o adapter.
 - Além de `replace_matching` (qualquer predicado: lê, filtra, apaga e insere em uma transação), `overwrite` e `replace_matching_many`, o escritor tem `upsert(records)`: substitui por chave natural, sem ler a tabela. É uma extensão opcional da porta (`getattr(escritor, "upsert", None)`); o adapter CSV não a tem.
+- `write_unit(sufixo, gravações)` (em `StorageBackend`, não nas portas de registro) troca as linhas de um escopo (por exemplo `repo_id` e `pr_id`) em várias tabelas do mesmo arquivo/integrante como uma unidade: no SQLite, uma só transação; no CSV, uma gravação atômica por arquivo, na ordem dada (quem chama põe por último a gravação que marca a unidade como completa). É o que `StoragePullRequestStore` usa para gravar um PR com as suas linhas filhas.
 - `StorageBackend.close()` (opcional) fecha as conexões; o `Container` o chama ao sair.
 - A validação, a consolidação e a carga da análise leem pelo `StorageBackend`, então funcionam com os dois adapters. O que continua em arquivos: log, `brutos/`, `work/`, o relatório de validação e as saídas da análise.
 - Os dados não são trocados entre adapters: ao mudar `storage.adapter`, use outra `data_dir` (a exportação para CSV vem em tarefa própria).

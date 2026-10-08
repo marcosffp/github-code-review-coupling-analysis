@@ -4,12 +4,21 @@ from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from revarq.adapters.storage.backend import StorageBackend
 from revarq.adapters.storage.csv.csv_storage_backend import CsvStorageBackend
+from revarq.adapters.storage.schema import Schema
 from revarq.adapters.storage.schemas.progress import PROGRESS_SCHEMA
+from revarq.adapters.storage.schemas.pull_request_commits import PULL_REQUEST_COMMITS_SCHEMA
+from revarq.adapters.storage.schemas.pull_request_conversation_comments import (
+    CONVERSATION_COMMENTS_SCHEMA,
+)
+from revarq.adapters.storage.schemas.pull_request_files import PULL_REQUEST_FILES_SCHEMA
+from revarq.adapters.storage.schemas.pull_request_inline_comments import INLINE_COMMENTS_SCHEMA
+from revarq.adapters.storage.schemas.pull_request_reviews import REVIEWS_SCHEMA
 from revarq.adapters.storage.schemas.pull_requests import PULL_REQUESTS_SCHEMA
 from revarq.adapters.storage.schemas.releases import RELEASES_SCHEMA
 from revarq.adapters.storage.sqlite.sqlite_storage_backend import SqliteStorageBackend
@@ -18,7 +27,14 @@ from revarq.domain.models.progress_record import ProgressRecord
 from revarq.domain.models.progress_status import ProgressStatus
 from revarq.domain.models.release_record import ReleaseRecord
 from revarq.domain.models.repo_id import RepoId
-from tests.fakes.contract_builders import pull_request_record, release
+from tests.fakes.contract_builders import pull_request_record, release, sha
+from tests.fakes.detail_builders import (
+    commit_row,
+    conversation_row,
+    file_row,
+    inline_row,
+    review_row,
+)
 
 type _Factory = Callable[[Path], StorageBackend]
 
@@ -188,6 +204,66 @@ def test_an_optional_value_can_be_missing(backend: StorageBackend) -> None:
     backend.writer(PROGRESS_SCHEMA, "P1").overwrite([record])
 
     assert backend.reader(PROGRESS_SCHEMA, "P1").read_all() == [record]
+
+
+_HARD_TEXT = 'ação — 日本語 \U0001f600, "aspas", vírgula;\n\tlinha nova\r\n\r fim,'
+
+
+@pytest.mark.parametrize(
+    ("schema", "build"),
+    [
+        (REVIEWS_SCHEMA, review_row),
+        (INLINE_COMMENTS_SCHEMA, inline_row),
+        (CONVERSATION_COMMENTS_SCHEMA, conversation_row),
+    ],
+)
+def test_comment_tables_round_trip_difficult_text_and_a_megabyte(
+    backend: StorageBackend, schema: Schema[Any], build: Callable[..., Any]
+) -> None:
+    huge = (_HARD_TEXT * 40_000)[:_MEGABYTE]
+    records = [
+        build(1, "a", body=_HARD_TEXT),
+        build(1, "b", body=huge),
+        build(1, "c", body=""),
+        build(2, "a", body="  espaço  "),
+    ]
+
+    backend.writer(schema, "P1").overwrite(records)
+
+    read = backend.reader(schema, "P1").read_all()
+    assert sorted(read, key=repr) == sorted(records, key=repr)
+
+
+@pytest.mark.parametrize(
+    ("schema", "records"),
+    [
+        (PULL_REQUEST_FILES_SCHEMA, [file_row(1, "a.py"), file_row(1, f"{_HARD_TEXT}.py")]),
+        (
+            PULL_REQUEST_COMMITS_SCHEMA,
+            [commit_row(1, "a"), commit_row(1, "b", 2, author_login=None)],
+        ),
+    ],
+)
+def test_file_and_commit_tables_round_trip(
+    backend: StorageBackend, schema: Schema[Any], records: list[Any]
+) -> None:
+    backend.writer(schema, "P1").overwrite(records)
+
+    assert sorted(backend.reader(schema, "P1").read_all(), key=repr) == sorted(records, key=repr)
+
+
+def test_the_pull_request_table_round_trips_text_details(backend: StorageBackend) -> None:
+    record = replace(
+        pull_request_record(5),
+        title=f"{_HARD_TEXT}\n{'x' * 5000}",
+        labels=("bug", "a;b", 'say "hi"'),
+        merge_parents=(sha("1"), sha("2")),
+        creates_or_removes_module=True,
+    )
+
+    backend.writer(PULL_REQUESTS_SCHEMA, "P1").overwrite([record])
+
+    assert backend.reader(PULL_REQUESTS_SCHEMA, "P1").read_all() == [record]
 
 
 def test_replace_matching_many_replaces_several_units_at_once(backend: StorageBackend) -> None:

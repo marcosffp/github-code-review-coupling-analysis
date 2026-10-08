@@ -197,7 +197,19 @@ uv run revarq-collect-prs --config revarq.toml
 
 **Lê.** `repos_Pn.csv`, `releases_Pn.csv`, a API do GitHub (precisa de token) e os clones (para o layout de módulos).
 
-**Escreve.** `dados/pr_dados_Pn.csv`, substituindo as linhas do repositório. Colunas: `repo_id`, `pr_id`, `integrante`, `janela`, `created_at`, `merged_at`, `merge_commit_sha`, `parent_sha`, `autor_login`, `autor_e_bot`, `autor_e_agente_ia`, `n_revisores`, `teve_revisao_humana`, `n_comentarios`, `n_iteracoes`, `tempo_merge_h`, `arquivos_alterados`, `n_arquivos_producao`, `arquivos_discutidos`, `linhas_alteradas`, `tipo_pr`, `modulos_tocados`, `n_modulos_tocados`, `total_modulos`, `amostra_delta`.
+**Escreve.** Seis tabelas por integrante, gravadas **PR a PR** (veja "Gravação atômica por PR e retomada" abaixo). `dados/pr_dados_Pn.csv` tem as colunas: `repo_id`, `pr_id`, `integrante`, `janela`, `created_at`, `merged_at`, `merge_commit_sha`, `parent_sha`, `autor_login`, `autor_e_bot`, `autor_e_agente_ia`, `n_revisores`, `teve_revisao_humana`, `n_comentarios`, `n_iteracoes`, `tempo_merge_h`, `arquivos_alterados`, `n_arquivos_producao`, `arquivos_discutidos`, `linhas_alteradas`, `tipo_pr`, `modulos_tocados`, `n_modulos_tocados`, `total_modulos`, `amostra_delta`, `titulo`, `rotulos`, `autor_associacao`, `pronto_para_revisao_em`, `primeira_revisao_em`, `mesclado_por`, `pais_do_merge`, `metodo_de_merge`, `numero_no_assunto_do_merge`, `base_ref`, `adicoes`, `delecoes`, `arquivos_alterados_total`, `n_commits`, `truncado`, `em_pilha`, `pr_grande`, `cria_ou_remove_modulo`.
+
+As tabelas de detalhe têm uma linha por arquivo, review, comentário e commit de cada PR, com chave natural e o texto inteiro (protocolo 7.3 a 7.7):
+
+| Tabela (arquivo) | Chave | Colunas |
+|---|---|---|
+| `pr_arquivos_Pn` | `repo_id`, `pr_id`, `caminho` | `status`, `caminho_anterior`, `linhas_adicionadas`, `linhas_removidas`, `e_producao`, `modulo`, `motivo_exclusao` |
+| `reviews_Pn` | `repo_id`, `pr_id`, `review_id` | `autor_login`, `autor_tipo`, `autor_associacao`, `autor_e_bot`, `autor_e_autor_pr`, `estado`, `corpo`, `enviado_em`, `commit_id` |
+| `comentarios_inline_Pn` | `repo_id`, `pr_id`, `comentario_id` | `review_id`, `thread_id`, `autor_login`, `autor_tipo`, `autor_associacao`, `autor_e_bot`, `autor_e_autor_pr`, `corpo`, `caminho`, `linha`, `criado_em`, `em_resposta_a`, `desatualizado`, `resolvido`, `resolvido_por` |
+| `comentarios_conversa_Pn` | `repo_id`, `pr_id`, `comentario_id` | `autor_login`, `autor_tipo`, `autor_associacao`, `autor_e_bot`, `autor_e_autor_pr`, `corpo`, `criado_em` |
+| `commits_pr_Pn` | `repo_id`, `pr_id`, `sha` | `posicao`, `commit_em`, `autor_login` |
+
+O `corpo` é gravado sem truncar e sem alterar (vírgulas, aspas, quebras de linha, emoji e textos de 1 MB voltam iguais nos dois adaptadores). Uma conta removida aparece com `autor_login = ghost` e `autor_tipo = unknown`. Uma linha que a origem entregou sem `id` (nunca acontece no GitHub) recebe o id sintético `<pr>:<tipo>:<posição>`.
 
 **Coleta.** Busca (GraphQL) os PRs integrados na branch padrão com `merged_at` em `(R0, R5]`. A busca é dividida em intervalos de tempo para ficar abaixo do teto de 1.000 resultados por consulta. Todos os PRs do intervalo vêm completos (reviews, comentários, commits e arquivos) e todos são gravados. Ficam de fora só os que não pertencem ao censo: não integrados, de outra base, sem o commit de merge ou o pai (não dá para extrair o código deles) e fora das janelas.
 
@@ -238,9 +250,22 @@ Arquivo de produção, por linguagem:
 | `tipo_pr` | `feat`, `fix`, `refactor`, `chore` ou `other` (D5): primeiro pelo prefixo do título, depois pelas labels; sem correspondência, `other`. A tabela é a de `tipo_pr.example.toml`, ou a do arquivo apontado por `run.pr_type_table` |
 | `modulos_tocados` | Módulos com pelo menos um arquivo de produção alterado, no layout da release que fecha a janela do PR |
 | `n_modulos_tocados`, `total_modulos` | Tamanho dessa lista e número de módulos de produção nesse layout |
-| `amostra_delta` | `1` se está entre os 3 do ΔI |
+| `amostra_delta` | `1` se está entre os 3 do ΔI. É calculada no fim, sobre todos os PRs gravados do repositório (os de execuções anteriores e os novos), e só reescreve `pr_dados` se alguma marca mudou |
+| `titulo`, `rotulos` | Título e rótulos do PR. `rotulos` é uma lista JSON (um rótulo pode ter `;` ou aspas) |
+| `autor_associacao`, `mesclado_por` | `authorAssociation` do autor e login de quem integrou; vazios se o GitHub não informou |
+| `pronto_para_revisao_em` | Instante em que o PR ficou pronto para revisão (`created_at` se nunca foi rascunho; vazio se ainda é rascunho ou a fonte não informou) |
+| `primeira_revisao_em` | O menor instante entre os reviews e os comentários inline de **humanos que não são o autor** (bots, contas removidas e o autor ficam de fora, como em `n_revisores`); comentário de conversa não conta. Vazio sem nenhum sinal |
+| `pais_do_merge`, `metodo_de_merge`, `numero_no_assunto_do_merge` | Pais do commit de merge (separados por `;`); método inferido (`merge` com 2 ou mais pais, `squash` com 1 pai e `(#N)` do próprio PR no fim do assunto, senão `unknown`; `rebase` nunca é inferido); número de PR citado no assunto (`(#N)` no fim ou `Merge pull request #N`) |
+| `base_ref`, `em_pilha` | Branch base do PR e `1` se não é o branch padrão (no censo, sempre `0`) |
+| `adicoes`, `delecoes`, `arquivos_alterados_total`, `n_commits` | Totais informados pelo GitHub (podem passar das linhas gravadas se o PR foi truncado); vazios se a fonte não informou |
+| `truncado`, `pr_grande` | `1` se alguma conexão do PR ficou incompleta; `1` com 100 arquivos ou mais |
+| `cria_ou_remove_modulo` | Vazio até o Plano 10 |
 
-**Falhas.** Dado ruim de um repositório (violação do contrato) falha só a unidade dele e nada é gravado dele. Falhas de rede ou rate limit esgotado também falham a unidade.
+**Gravação atômica por PR e retomada.** Cada PR é gravado com todas as suas linhas de detalhe de uma vez (`PullRequestStore.save`), e a garantia é: **uma linha em `pr_dados` significa que todos os filhos do PR estão gravados**. No SQLite é uma transação nas seis tabelas (nada aparece pela metade). No CSV não há transação entre arquivos: os filhos são gravados primeiro e a linha do PR por último, então uma queda no meio pode deixar linhas filhas sem a linha do PR, e esse PR é refeito (as linhas filhas do PR são sempre trocadas, nunca acumuladas). Veja [resiliência](resiliencia.md#gravação-de-um-pr-e-retomada-da-coleta).
+
+A retomada consulta o **armazenamento**, não o checkpoint: os PRs que já estão em `pr_dados` não são completados nem montados de novo (a fonte recebe os números como `known`), e a unidade só fica `ok` depois do último PR e da marca da amostra de ΔI. `--force` apaga os PRs do repositório (nas seis tabelas) e coleta tudo de novo.
+
+**Falhas.** Dado ruim de um repositório (violação do contrato) falha só a unidade dele; os PRs gravados antes da falha ficam e a próxima execução continua do que falta. Falhas de rede ou rate limit esgotado também falham a unidade.
 
 **Exemplos.**
 
@@ -366,13 +391,13 @@ uv run revarq-compute-delta --config revarq.toml --force
 
 ## Etapa 8: validar os arquivos do integrante
 
-**O que faz.** Confere os seis arquivos `_Pn` do integrante contra as regras da seção 3.9 do plano piloto e grava o relatório. Cada integrante roda antes de entregar os arquivos.
+**O que faz.** Confere os onze arquivos `_Pn` do integrante (os seis do contrato e as cinco tabelas de detalhe do PR) contra as regras da seção 3.9 do plano piloto e as do censo, e grava o relatório. Cada integrante roda antes de entregar os arquivos.
 
 ```bash
 uv run revarq-validate --config revarq.toml
 ```
 
-**Lê.** `repos_Pn.csv`, `releases_Pn.csv`, `pr_dados_Pn.csv`, `arestas_Pn.csv`, `acoplamento_Pn.csv`, `delta_pr_Pn.csv` e `logs/justificativas_Pn.txt`. Só funciona com o backend de armazenamento `csv`; com outro, o comando termina com código 2. Um arquivo que não existe é lido como vazio, e as regras reportam o que faltar. A validação não usa a rede e ignora `--only` e `--force`.
+**Lê.** `repos_Pn.csv`, `releases_Pn.csv`, `pr_dados_Pn.csv`, `pr_arquivos_Pn`, `reviews_Pn`, `comentarios_inline_Pn`, `comentarios_conversa_Pn`, `commits_pr_Pn`, `arestas_Pn.csv`, `acoplamento_Pn.csv`, `delta_pr_Pn.csv` e `logs/justificativas_Pn.txt`. Só funciona com o backend de armazenamento `csv`; com outro, o comando termina com código 2. Um arquivo que não existe é lido como vazio, e as regras reportam o que faltar. A validação não usa a rede e ignora `--only` e `--force`.
 
 **Escreve.** `logs/validacao_Pn.txt`, sempre por cima do anterior. Com tudo certo, o arquivo tem só a palavra `OK`. Com problemas, tem uma linha por violação, no formato `[regra] arquivo chave: mensagem`, por exemplo:
 
@@ -382,7 +407,7 @@ uv run revarq-validate --config revarq.toml
 
 O comando também mostra as violações como unidades que falharam e termina com **código 1** se houver alguma.
 
-**As regras.** São oito regras, e cada uma é uma classe de `domain/validation/`:
+**As regras.** São doze regras, e cada uma é uma classe de `domain/validation/`:
 
 | Regra (código) | O que confere |
 |---|---|
@@ -393,6 +418,10 @@ O comando também mostra as violações como unidades que falharam e termina com
 | `extractor_consistent_per_repo` | Cada repositório tem um único extrator, igual em `arestas` e `acoplamento`, e nunca vazio. |
 | `starter_has_all_releases` | Todo titular tem `R0` a `R5` em `releases` e em `acoplamento`, o `commit_sha` do acoplamento é o da release e não há índice além de `R5`. |
 | `minimum_pull_requests` | Todo titular tem pelo menos 20 PRs coletados (o total do censo, não uma amostra), salvo justificativa. |
+| `child_row_without_pull_request` | Toda linha de `pr_arquivos`, `reviews`, `comentarios_inline`, `comentarios_conversa` e `commits_pr` tem o seu PR em `pr_dados` (sobra de uma gravação interrompida no CSV). |
+| `comment_count_matches_rows` | `n_comentarios` do PR é o número de linhas de comentário (inline e de conversa) de humanos que não são o autor, bots nem contas removidas. |
+| `file_count_matches_rows` | `arquivos_alterados` do PR é o número de linhas de `pr_arquivos` dele. |
+| `truncated_pull_request_unmarked` | Nenhum PR tem menos linhas de arquivo ou de commit do que `arquivos_alterados_total` ou `n_commits` sem estar marcado `truncado`. |
 | `delta_sample_consistency` | `amostra_delta = 1` se e somente se há linha em `delta_pr`, não há `delta_pr` sem PR e cada titular tem exatamente 3 PRs na amostra, e cada PR da amostra cumpre a regra de elegibilidade (autor que não é bot nem `ghost`, revisão humana e arquivo de produção). |
 
 Os limites das regras (6 releases, 20 PRs e 3 PRs de ΔI) são os padrões do código e não mudam com `[selection]`.
@@ -400,7 +429,7 @@ Os limites das regras (6 releases, 20 PRs e 3 PRs de ΔI) são os padrões do c�
 Duas violações vêm da leitura, não de regras:
 
 - `format`: o arquivo não pôde ser lido (cabeçalho com colunas faltando, sobrando ou fora de ordem; número de células errado; valor fora do formato, como SHA que não tem 40 caracteres, data fora de UTC, `NA` ou `-` no lugar de vazio; ou registro que quebra uma invariante, como `merged_at` antes de `created_at`, `arquivos_discutidos` maior que `n_arquivos_producao`, ou este maior que `arquivos_alterados` ou `i` fora de [0, 1]). A leitura descarta o arquivo inteiro, então as regras seguintes o veem vazio. Corrija o `format` primeiro.
-- `duplicate_key`: a mesma chave aparece mais de uma vez no arquivo.
+- `duplicate_key`: a mesma chave aparece mais de uma vez no arquivo (vale para as onze tabelas).
 
 **Justificativas.** Um titular com menos de 20 PRs coletados só passa se estiver em `logs/justificativas_Pn.txt`, uma linha por repositório no formato `<repo_id>: <motivo>`. Linhas vazias e linhas que começam com `#` são ignoradas. A justificativa vale só para a regra `minimum_pull_requests`. Uma linha mal formada (sem `:`, motivo vazio ou `repo_id` inválido) é erro de configuração, com o número da linha, e o comando termina com código 2. Exemplo do arquivo:
 
@@ -417,13 +446,13 @@ apache__kafka: só 18 PRs integrados nas cinco janelas
 uv run revarq-consolidate --config revarq.toml
 ```
 
-**Lê.** Os arquivos `_P1` a `_P6` de `releases`, `pr_dados`, `arestas`, `acoplamento`, `delta_pr` e `repos`, todos em `dados/`. Arquivo de integrante ausente conta como vazio. A consolidação não valida; rode a etapa 8 de cada integrante antes.
+**Lê.** Os arquivos `_P1` a `_P6` de `releases`, `pr_dados`, `pr_arquivos`, `reviews`, `comentarios_inline`, `comentarios_conversa`, `commits_pr`, `arestas`, `acoplamento`, `delta_pr` e `repos`, todos em `dados/`. Arquivo de integrante ausente conta como vazio. A consolidação não valida; rode a etapa 8 de cada integrante antes.
 
 **Escreve.**
 
 - `dados/repos_consolidado.csv`: todas as linhas de `repos` dos seis integrantes (titulares, reservas e rejeitados).
 - `dados/repos_final.csv`: só os repositórios `titular`. É a lista congelada do estudo.
-- `dados/releases_consolidado.csv`, `pr_dados_consolidado.csv`, `arestas_consolidado.csv`, `acoplamento_consolidado.csv` e `delta_pr_consolidado.csv`: só as linhas dos repositórios de `repos_final.csv`.
+- `dados/releases_consolidado.csv`, `pr_dados_consolidado.csv`, `pr_arquivos_consolidado.csv`, `reviews_consolidado.csv`, `comentarios_inline_consolidado.csv`, `comentarios_conversa_consolidado.csv`, `commits_pr_consolidado.csv`, `arestas_consolidado.csv`, `acoplamento_consolidado.csv` e `delta_pr_consolidado.csv`: só as linhas dos repositórios de `repos_final.csv`.
 
 As colunas são as dos arquivos `_Pn`.
 
@@ -493,6 +522,12 @@ O Plano 9 corrige a coleta do piloto no próprio pipeline. Os dados do piloto pa
 - `dr` e `ar` passam a dividir por `n_arquivos_producao` (nova coluna de `pr_dados`), e não mais por todos os arquivos do PR (protocolo 6.4). `arquivos_discutidos` conta só arquivos de produção, para `ar` continuar em [0, 1].
 - Efeito esperado: DR e AR menores ou iguais aos do piloto no numerador (menos comentários) e maiores no quociente de PRs com muitos arquivos de teste ou documentação (denominador menor). `n_revisores` e `n_iteracoes` não mudam.
 - Compatibilidade: um `pr_dados_Pn.csv` sem a coluna `n_arquivos_producao` é recusado na leitura (`format`); recolete com um `data_dir` novo.
+
+### Texto e tabelas de detalhe por PR (L7, D5)
+
+- `pr_dados` ganha 18 colunas do protocolo 7.2 (título, rótulos, datas de "pronto" e da primeira revisão, quem integrou, pais e método de merge, base, totais, `truncado`, `em_pilha`, `pr_grande`), e nascem as tabelas `pr_arquivos`, `reviews`, `comentarios_inline`, `comentarios_conversa` e `commits_pr`, com o texto de todos os comentários. As métricas (`dr`, `ti`, `ar`, `sar`) continuam saindo do mesmo agregado e não mudam; o texto agora está disponível sem refazer a coleta.
+- `e_producao` e `motivo_exclusao` de `pr_arquivos` seguem a classificação do protocolo 6.1 (também exclui código vendorizado, gerado, de CI e scripts), que pode ser mais estrita que a de `n_arquivos_producao` (que continua usando a regra dos extratores). Por isso a soma de `e_producao` pode ser menor que `n_arquivos_producao`; a validação não compara as duas.
+- Um `pr_dados_Pn.csv` sem as colunas novas é recusado na leitura; recolete com um `data_dir` novo. A gravação PR a PR com retomada pelo armazenamento está em [resiliência](resiliencia.md#gravação-de-um-pr-e-retomada-da-coleta).
 
 ### Java removido (L15/D1)
 

@@ -7,6 +7,7 @@ from revarq.domain.models.pull_request_type import PullRequestType
 from revarq.domain.models.repo_id import RepoId
 from revarq.domain.models.sha import Sha
 from revarq.domain.models.window_index import WindowIndex
+from tests.fakes.contract_builders import pull_request_detail_fields
 
 
 def test_header_matches_data_contract() -> None:
@@ -36,6 +37,24 @@ def test_header_matches_data_contract() -> None:
         "n_modulos_tocados",
         "total_modulos",
         "amostra_delta",
+        "titulo",
+        "rotulos",
+        "autor_associacao",
+        "pronto_para_revisao_em",
+        "primeira_revisao_em",
+        "mesclado_por",
+        "pais_do_merge",
+        "metodo_de_merge",
+        "numero_no_assunto_do_merge",
+        "base_ref",
+        "adicoes",
+        "delecoes",
+        "arquivos_alterados_total",
+        "n_commits",
+        "truncado",
+        "em_pilha",
+        "pr_grande",
+        "cria_ou_remove_modulo",
     )
     assert PULL_REQUESTS_SCHEMA.key == ("repo_id", "pr_id")
     assert (PULL_REQUESTS_SCHEMA.name, PULL_REQUESTS_SCHEMA.folder) == ("pr_dados", "dados")
@@ -68,6 +87,15 @@ def test_round_trip() -> None:
         touched_module_count=2,
         total_modules=7,
         in_delta_sample=True,
+        **(
+            pull_request_detail_fields()
+            | {
+                "title": 'fix: "a, b"\nsegunda linha \U0001f600',
+                "labels": ("bug", "a;b", 'say "hi"'),
+                "merge_parents": (Sha("c" * 40), Sha("d" * 40)),
+                "creates_or_removes_module": True,
+            }
+        ),
     )
 
     row = PULL_REQUESTS_SCHEMA.encode(record)
@@ -75,4 +103,77 @@ def test_round_trip() -> None:
     assert row["tempo_merge_h"] == "36.00"
     assert row["modulos_tocados"] == "api;core"
     assert row["amostra_delta"] == "1"
+    assert row["pais_do_merge"] == f"{'c' * 40};{'d' * 40}"
+    assert row["metodo_de_merge"] == "squash"
+    assert row["cria_ou_remove_modulo"] == "1"
     assert PULL_REQUESTS_SCHEMA.decode(row) == record
+
+
+def test_missing_optional_details_are_empty_cells() -> None:
+    record = PullRequestRecord(
+        **(
+            pull_request_detail_fields()
+            | {
+                "author_association": None,
+                "ready_for_review_at": None,
+                "first_review_at": None,
+                "merged_by": None,
+                "merge_parents": (),
+                "additions": None,
+                "deletions": None,
+                "total_changed_files": None,
+                "commit_count": None,
+                "merge_subject_pr_number": None,
+                "creates_or_removes_module": None,
+            }
+            | _minimal_fields()
+        )
+    )
+
+    row = PULL_REQUESTS_SCHEMA.encode(record)
+
+    for column in (
+        "autor_associacao",
+        "pronto_para_revisao_em",
+        "primeira_revisao_em",
+        "mesclado_por",
+        "pais_do_merge",
+        "adicoes",
+        "delecoes",
+        "arquivos_alterados_total",
+        "n_commits",
+        "numero_no_assunto_do_merge",
+        "cria_ou_remove_modulo",
+    ):
+        assert row[column] == "", column
+    assert PULL_REQUESTS_SCHEMA.decode(row) == record
+
+
+def _minimal_fields() -> dict[str, object]:
+    return {
+        "repo_id": RepoId("psf", "requests"),
+        "pr_id": 1,
+        "member": Member.P5,
+        "window": WindowIndex(1),
+        "created_at": datetime(2024, 1, 1, tzinfo=UTC),
+        "merged_at": datetime(2024, 1, 2, tzinfo=UTC),
+        "merge_commit_sha": Sha("a" * 40),
+        "parent_sha": Sha("b" * 40),
+        "author_login": "alice",
+        "author_is_bot": False,
+        "author_is_ai_agent": False,
+        "reviewer_count": 0,
+        "had_human_review": False,
+        "comment_count": 0,
+        "iteration_count": 0,
+        "merge_time_hours": 24.0,
+        "changed_files": 0,
+        "production_files": 0,
+        "discussed_files": 0,
+        "changed_lines": 0,
+        "pr_type": PullRequestType.FIX,
+        "touched_modules": (),
+        "touched_module_count": 0,
+        "total_modules": 0,
+        "in_delta_sample": False,
+    }

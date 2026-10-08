@@ -67,11 +67,12 @@ def _run(
     start: datetime = _START,
     end: datetime = _END,
     page_size: int = 2,
+    known: frozenset[int] = frozenset(),
 ) -> tuple[tuple[PullRequest, ...], FakeHttpClient, FakeRunLogger]:
     fake = FakeHttpClient(responses)
     logger = FakeRunLogger()
     source = GraphQLPullRequestSource(GraphQLClient(fake, _ENDPOINT), logger, page_size)
-    return source.merged_between(_REPO, "main", start, end), fake, logger
+    return source.merged_between(_REPO, "main", start, end, known=known), fake, logger
 
 
 def _variables(fake: FakeHttpClient, index: int) -> dict[str, object]:
@@ -170,6 +171,28 @@ def test_a_merged_node_without_merged_at_is_logged_not_dropped_silently() -> Non
 
     assert prs == ()
     assert logger.failures == [("acme__widget", "PR #11: merged pull request has no mergedAt")]
+
+
+def test_known_pull_requests_are_neither_completed_nor_mapped_nor_logged() -> None:
+    broken_but_known = _node(7)
+    del broken_but_known["title"]
+    truncated_but_known = _node(8)
+    truncated_but_known["comments"] = {
+        "totalCount": 99,
+        "pageInfo": {"hasNextPage": True, "endCursor": "x"},
+        "nodes": [],
+    }
+
+    prs, fake, logger = _run(
+        _count(3),
+        _page([_node(6), broken_but_known, truncated_but_known], count=3),
+        page_size=10,
+        known=frozenset({7, 8}),
+    )
+
+    assert [pr.number for pr in prs] == [6]
+    assert len(fake.requests) == 2  # a contagem e a página; nenhuma conexão foi completada
+    assert logger.failures == []
 
 
 def test_a_client_permanent_error_propagates() -> None:

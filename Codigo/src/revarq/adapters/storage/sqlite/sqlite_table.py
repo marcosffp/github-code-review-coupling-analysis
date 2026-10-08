@@ -2,7 +2,7 @@
 
 import hashlib
 import sqlite3
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
 from revarq.adapters.storage.schema import Schema
@@ -57,6 +57,28 @@ class SqliteTable[R]:
         with self._database.writing() as connection:
             self._ensure(connection)
             self._insert(connection, new_rows, or_replace=True)
+
+    def encode(self, records: Iterable[R]) -> list[dict[str, str]]:
+        """Células do contrato dos registros, prontas para ``replace_scope``."""
+        return self._encode(records)
+
+    def replace_scope(
+        self,
+        connection: sqlite3.Connection,
+        scope: Mapping[str, str],
+        rows: list[dict[str, str]],
+    ) -> None:
+        """Apaga as linhas do escopo (colunas iguais) e insere ``rows``, na transação aberta.
+
+        O chamador abre e fecha a transação (``SqliteDatabase.writing``), então várias tabelas
+        podem ser trocadas juntas. Custo independente do tamanho da tabela, se o escopo for
+        um prefixo da chave (o índice único cobre).
+        """
+        self._ensure(connection)
+        condition = " AND ".join(f'"{name}" = ?' for name in scope)
+        values = [self._by_name[name].store(cell) for name, cell in scope.items()]
+        connection.execute(f"DELETE FROM {self._table} WHERE {condition}", values)
+        self._insert(connection, rows)
 
     def _ensure(self, connection: sqlite3.Connection) -> None:
         self._database.ensure_table(connection, self._schema.name, self._signature(), self._ddl())
