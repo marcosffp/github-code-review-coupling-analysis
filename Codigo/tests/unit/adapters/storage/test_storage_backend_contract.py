@@ -23,6 +23,7 @@ from revarq.adapters.storage.schemas.pull_request_conversation_comments import (
 from revarq.adapters.storage.schemas.pull_request_files import PULL_REQUEST_FILES_SCHEMA
 from revarq.adapters.storage.schemas.pull_request_inline_comments import INLINE_COMMENTS_SCHEMA
 from revarq.adapters.storage.schemas.pull_request_reviews import REVIEWS_SCHEMA
+from revarq.adapters.storage.schemas.pull_request_sar_metrics import PULL_REQUEST_SAR_SCHEMA
 from revarq.adapters.storage.schemas.pull_requests import PULL_REQUESTS_SCHEMA
 from revarq.adapters.storage.schemas.releases import RELEASES_SCHEMA
 from revarq.adapters.storage.schemas.snapshot_edges import (
@@ -54,6 +55,7 @@ from tests.fakes.pr_edge_builders import (
     pr_edge_row,
     pr_edge_rows_without_production,
 )
+from tests.fakes.sar_builders import sar_row
 from tests.fakes.snapshot_edge_builders import edge_row, full_log, log_row, module_count_row
 
 type _Factory = Callable[[Path], StorageBackend]
@@ -511,3 +513,16 @@ def test_a_repository_of_diff_local_rows_is_replaced_as_a_whole(backend: Storage
 
     read = backend.reader(DIFF_LOCAL_SCHEMA, "P1").read_all()
     assert sorted((r.repo_id.value, r.pr_id) for r in read) == [("a__b", 1), ("o__r", 5)]
+
+
+def test_the_sar_rows_round_trip_with_their_empty_cells(backend: StorageBackend) -> None:
+    records = [
+        sar_row(1),
+        sar_row(2, hours_to_first_review=None, author_comment_share=None),
+        sar_row(3, creates_or_removes_module=None, review_activity_score=0.123457),
+    ]
+    backend.writer(PULL_REQUEST_SAR_SCHEMA, "consolidado").overwrite(records)
+
+    read = backend.reader(PULL_REQUEST_SAR_SCHEMA, "consolidado").read_all()
+
+    assert sorted(read, key=repr) == sorted(records, key=repr)

@@ -29,6 +29,7 @@ from revarq.adapters.storage.schemas.pull_request_files import PULL_REQUEST_FILE
 from revarq.adapters.storage.schemas.pull_request_inline_comments import INLINE_COMMENTS_SCHEMA
 from revarq.adapters.storage.schemas.pull_request_metrics import PULL_REQUEST_METRICS_SCHEMA
 from revarq.adapters.storage.schemas.pull_request_reviews import REVIEWS_SCHEMA
+from revarq.adapters.storage.schemas.pull_request_sar_metrics import PULL_REQUEST_SAR_SCHEMA
 from revarq.adapters.storage.schemas.pull_requests import PULL_REQUESTS_SCHEMA
 from revarq.adapters.storage.schemas.release_metrics import RELEASE_METRICS_SCHEMA
 from revarq.adapters.storage.schemas.releases import RELEASES_SCHEMA
@@ -96,7 +97,7 @@ def _records(schema: Schema[Any]) -> list[Any]:
     return builders.get(schema.name, [])
 
 
-_METRICS = (PULL_REQUEST_METRICS_SCHEMA, RELEASE_METRICS_SCHEMA)
+_METRICS = (PULL_REQUEST_METRICS_SCHEMA, RELEASE_METRICS_SCHEMA, PULL_REQUEST_SAR_SCHEMA)
 _MEMBER_SCHEMAS = tuple(schema for schema in EXPORTED_SCHEMAS if schema not in _METRICS)
 
 

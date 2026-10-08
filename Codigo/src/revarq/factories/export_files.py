@@ -23,6 +23,7 @@ from revarq.adapters.storage.schemas.pull_request_files import PULL_REQUEST_FILE
 from revarq.adapters.storage.schemas.pull_request_inline_comments import INLINE_COMMENTS_SCHEMA
 from revarq.adapters.storage.schemas.pull_request_metrics import PULL_REQUEST_METRICS_SCHEMA
 from revarq.adapters.storage.schemas.pull_request_reviews import REVIEWS_SCHEMA
+from revarq.adapters.storage.schemas.pull_request_sar_metrics import PULL_REQUEST_SAR_SCHEMA
 from revarq.adapters.storage.schemas.pull_requests import PULL_REQUESTS_SCHEMA
 from revarq.adapters.storage.schemas.release_metrics import RELEASE_METRICS_SCHEMA
 from revarq.adapters.storage.schemas.releases import RELEASES_SCHEMA
@@ -65,6 +66,7 @@ _CONSOLIDATED_SCHEMAS: Final[tuple[Schema[Any], ...]] = (
     *_MEMBER_SCHEMAS[1:],
     PULL_REQUEST_METRICS_SCHEMA,
     RELEASE_METRICS_SCHEMA,
+    PULL_REQUEST_SAR_SCHEMA,
 )
 _FINAL_SCHEMAS: Final[tuple[Schema[Any], ...]] = (REPOS_SCHEMA,)
 
@@ -72,6 +74,7 @@ EXPORTED_SCHEMAS: Final[tuple[Schema[Any], ...]] = (
     *_MEMBER_SCHEMAS,
     PULL_REQUEST_METRICS_SCHEMA,
     RELEASE_METRICS_SCHEMA,
+    PULL_REQUEST_SAR_SCHEMA,
 )
 
 
