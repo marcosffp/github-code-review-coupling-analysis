@@ -54,8 +54,8 @@ O teste `tests/unit/test_architecture.py` lê os `import` de cada arquivo e falh
 
 | Porta (arquivo em `ports/`) | Responsabilidade | Adapter |
 |---|---|---|
-| `RecordReader`, `RecordWriter` (`storage.py`) | Ler e gravar registros: `read_all`, `replace_matching` (por predicado), `overwrite` | `CsvRecordReader`, `CsvRecordWriter` |
-| `ProgressStore` (`progress_store.py`) | Status por `(etapa, unidade)` | `RecordProgressStore` (grava `logs/progresso_Pn.csv` pela porta de storage) |
+| `RecordReader`, `RecordWriter` (`storage.py`) | Ler e gravar registros: `read_all`, `replace_matching` (por predicado), `overwrite`; extensões opcionais do escritor, achadas com `getattr`: `replace_matching_many`, `append` (acrescentar sem reescrever) e `upsert` (substituir por chave natural) | `CsvRecordReader`, `CsvRecordWriter` |
+| `ProgressStore` (`progress_store.py`) | Status por `(etapa, unidade)` | `RecordProgressStore` (grava `logs/progresso_Pn.csv` pela porta de storage; índice em memória e uma linha acrescentada por marca, via `append` do escritor quando existe) |
 | `RunLogger` (`run_logger.py`) | `info` e `failure` | `FileRunLogger` (`logs/execucao_Pn.log`) |
 | `Clock`, `Sleeper` (`clock.py`) | Hora atual (UTC) e espera | `SystemClock`, `SystemSleeper` |
 | `RepositorySearch` (`repository_search.py`) | Candidatos por linguagem e estrelas | `RestRepositorySearch` |

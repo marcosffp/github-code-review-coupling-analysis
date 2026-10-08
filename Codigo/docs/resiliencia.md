@@ -111,6 +111,8 @@ Cada etapa divide o trabalho em unidades (veja a tabela de unidades na página d
 
 O fluxo de cada unidade: se o status é `ok` e não há `--force`, pula; senão executa, grava os registros da unidade e só então marca `ok`. Se a unidade falha por `TransientError` ou `PermanentError`, marca `falha` com o motivo. Uma unidade `falha` é tentada de novo na execução seguinte, sem precisar de `--force`.
 
+**Custo constante.** Cada marca **acrescenta uma linha** ao fim do arquivo (com `fsync`), sem reescrevê-lo, e o arquivo é lido uma única vez, para um índice em memória em que a última linha de cada `(etapa, unidade)` vale. O custo de `mark` e de `status_of` não cresce com o número de unidades. Por isso o arquivo pode ter, durante a execução, mais de uma linha para a mesma unidade; ao fim do comando (e na abertura, se for preciso) ele é compactado de forma atômica, ordenado pela chave e com uma linha por unidade, então o arquivo final é o mesmo com qualquer `--jobs`. O formato (cabeçalho e colunas) não mudou, e um arquivo antigo é lido normalmente. Se o processo cair no meio de uma gravação, a última linha fica incompleta; a retomada ignora só essa linha (a unidade é refeita).
+
 ## Idempotência
 
 Rodar uma etapa de novo é seguro por três motivos:

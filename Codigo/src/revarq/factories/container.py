@@ -176,7 +176,10 @@ class Container:
         self.close()
 
     def close(self) -> None:
-        """Fecha o cliente HTTP, se algum foi aberto."""
+        """Compacta o checkpoint, se foi usado, e fecha o cliente HTTP, se algum foi aberto."""
+        progress = self.__dict__.get("progress")
+        if progress is not None:
+            progress.close()
         if self._http is not None:
             self._http.close()
             self._http = None
