@@ -10,6 +10,7 @@ from revarq.adapters.storage.schema import Schema
 from revarq.adapters.storage.schemas.candidates import CANDIDATES_SCHEMA
 from revarq.adapters.storage.schemas.coupling import COUPLING_SCHEMA
 from revarq.adapters.storage.schemas.deltas import DELTAS_SCHEMA
+from revarq.adapters.storage.schemas.diff_local import DIFF_LOCAL_SCHEMA
 from revarq.adapters.storage.schemas.edges import EDGES_SCHEMA
 from revarq.adapters.storage.schemas.module_windows import MODULE_WINDOWS_SCHEMA
 from revarq.adapters.storage.schemas.modules import MODULE_SUMMARIES_SCHEMA, MODULES_SCHEMA
@@ -58,6 +59,7 @@ _MEMBER_SCHEMAS: Final[tuple[Schema[Any], ...]] = (
     SNAPSHOT_MODULES_SCHEMA,
     PR_EDGES_SCHEMA,
     MODULE_WINDOWS_SCHEMA,
+    DIFF_LOCAL_SCHEMA,
 )
 _CONSOLIDATED_SCHEMAS: Final[tuple[Schema[Any], ...]] = (
     *_MEMBER_SCHEMAS[1:],

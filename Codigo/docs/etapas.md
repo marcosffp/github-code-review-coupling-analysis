@@ -427,7 +427,7 @@ uv run revarq-compute-delta --config revarq.toml --force
 
 ## Etapa 8: validar os arquivos do integrante
 
-**O que faz.** Confere os dezenove arquivos `_Pn` do integrante (os seis do contrato, `snapshots`, as cinco tabelas de detalhe do PR, as duas do layout de módulos, as três do grafo por snapshot, `pr_arestas` e `modulo_janela`) contra as regras da seção 3.9 do plano piloto e as do censo, e grava o relatório. Cada integrante roda antes de entregar os arquivos.
+**O que faz.** Confere os vinte arquivos `_Pn` do integrante (os seis do contrato, `snapshots`, as cinco tabelas de detalhe do PR, as duas do layout de módulos, as três do grafo por snapshot, `pr_arestas`, `modulo_janela` e `diff_local`) contra as regras da seção 3.9 do plano piloto e as do censo, e grava o relatório. Cada integrante roda antes de entregar os arquivos.
 
 ```bash
 uv run revarq-validate --config revarq.toml
@@ -445,7 +445,7 @@ O comando também mostra as violações como unidades que falharam e termina com
 
 Além das regras abaixo, a validação confere o controle de qualidade da coleta de PRs (`logs/qc_coleta_Pn.csv`, descrito na etapa 4): para cada repositório em que `ok` é falso, ou que tem PRs e não tem linha de controle, o relatório traz `[collection_qc_failed] qc_coleta.csv <repo_id>: <motivo>`. A validação regrava o arquivo com a contagem atual do armazenamento.
 
-**As regras.** São vinte regras, e cada uma é uma classe de `domain/validation/`:
+**As regras.** São vinte e uma regras, e cada uma é uma classe de `domain/validation/`:
 
 | Regra (código) | O que confere |
 |---|---|
@@ -468,6 +468,7 @@ Além das regras abaixo, a validação confere o controle de qualidade da coleta
 | `pr_edges_cover_the_census` | Todo PR com `janela_fixa` e ao menos um arquivo de produção tem uma linha em `pr_arestas` (veja a etapa `extract-pr-edges`). Acusa os PRs sem linha. |
 | `pr_edges_consistency` | `churn_total = churn_entre + churn_intra`, `|delta_fronteira| <= churn_entre`, versões por arquivo e marcas coerentes com `pr_dados` e `pr_arquivos`. |
 | `module_window_complete` | Para cada repositório com `snapshot_modulos`: `modulo_janela` tem uma linha para cada par (módulo de `modulos`, janela de `snapshot_modulos`), e nenhuma a mais (veja a etapa `aggregate-module-windows`). Acusa um par por violação. |
+| `diff_local_gate` | Só confere quando `diff_local` tem linhas (veja `validate-diff-local`). Reprova se a concordância média de uma linguagem fica abaixo de `[study] diff_local_min_agreement`, se um PR tem aresta alterada com a origem fora dos arquivos do PR (uma violação por PR) ou se, num repositório, a lista do `git diff --name-only` coincide com a de `pr_arquivos` em menos de 90% dos PRs sorteados. |
 | `delta_sample_consistency` | `amostra_delta = 1` se e somente se há linha em `delta_pr`, não há `delta_pr` sem PR e cada titular tem exatamente 3 PRs na amostra, e cada PR da amostra cumpre a regra de elegibilidade (autor que não é bot nem `ghost`, revisão humana e arquivo de produção). |
 
 Os limites das regras (6 releases, 20 PRs e 3 PRs de ΔI) são os padrões do código e não mudam com `[selection]`.
@@ -475,7 +476,7 @@ Os limites das regras (6 releases, 20 PRs e 3 PRs de ΔI) são os padrões do c�
 Duas violações vêm da leitura, não de regras:
 
 - `format`: o arquivo não pôde ser lido (cabeçalho com colunas faltando, sobrando ou fora de ordem; número de células errado; valor fora do formato, como SHA que não tem 40 caracteres, data fora de UTC, `NA` ou `-` no lugar de vazio; ou registro que quebra uma invariante, como `merged_at` antes de `created_at`, `arquivos_discutidos` maior que `n_arquivos_producao`, ou este maior que `arquivos_alterados` ou `i` fora de [0, 1]). A leitura descarta o arquivo inteiro, então as regras seguintes o veem vazio. Corrija o `format` primeiro.
-- `duplicate_key`: a mesma chave aparece mais de uma vez no arquivo (vale para as dezenove tabelas).
+- `duplicate_key`: a mesma chave aparece mais de uma vez no arquivo (vale para as vinte tabelas).
 
 **Justificativas.** Um titular com menos de 20 PRs coletados só passa se estiver em `logs/justificativas_Pn.txt`, uma linha por repositório no formato `<repo_id>: <motivo>`. Linhas vazias e linhas que começam com `#` são ignoradas. A justificativa vale só para a regra `minimum_pull_requests`. Uma linha mal formada (sem `:`, motivo vazio ou `repo_id` inválido) é erro de configuração, com o número da linha, e o comando termina com código 2. Exemplo do arquivo:
 
@@ -669,6 +670,34 @@ uv run revarq-aggregate-module-windows --config revarq.toml --only apache__kafka
 **Unidade.** Um repositório (`owner__name`, checkpoint `aggregate-module-windows`), que substitui as linhas dele. Repositório sem `snapshot_modulos` não tem unidade (registrado como pulado). Um módulo do layout sem contagem em algum snapshot (o `define-modules` foi refeito depois do `extract-snapshot-edges`) falha só a unidade, com a dica de rodar as duas etapas de novo. As tabelas são lidas uma vez por execução, então `--jobs` não muda o resultado.
 
 **Validação.** `module_window_complete`.
+
+## Gate da extração local ao diff (`validate-diff-local`)
+
+**O que faz.** Mede se a extração local ao diff de `extract-pr-edges` concorda com a extração **completa** do pai e do merge (protocolo 7.9, gates G5 e G6) e se o diff do git tem os mesmos arquivos do PR (G2 e 5.4). Roda depois de `extract-pr-edges`; não faz parte das 11 etapas do piloto.
+
+```bash
+uv run revarq-validate-diff-local --config revarq.toml
+uv run revarq-validate-diff-local --config revarq.toml --only apache__kafka --force --jobs 4
+```
+
+**Lê.** `repos_Pn`, `pr_dados` (`janela_fixa`, `linhas_alteradas`, SHAs, `metodo_de_merge`), `pr_arquivos`, `pr_arestas` (só as linhas `ok` entram no sorteio), `modulos` (o layout congelado) e o clone em `work/`, pela cadeia de checkout do Plano 8.
+
+**Sorteio.** Por linguagem, `[study] diff_local_gate_prs` PRs (padrão 100), semente `run.seed` (42), estratificados por janela fixa e faixa de tamanho (`pequeno` até 50 linhas alteradas, `medio` até 500, `grande` acima; os cortes são uma escolha desta implementação): cada estrato é embaralhado com uma semente derivada e o sorteio tira um PR de cada estrato por rodada. O sorteio é global e `--only` só escolhe quais repositórios rodar, então a amostra de um repositório não depende dos outros pedidos. Mudar `pr_arestas` ou `pr_dados` entre execuções muda a amostra: use `--force`.
+
+**Comparação.** Para cada PR sorteado: checkout do pai e do merge, extração completa com a ferramenta real da linguagem (grimp ou dependency-cruiser, as mesmas de `extract-snapshot-edges`), filtro de arestas medidas e layout congelado (a aresta `ignorada` sai). As arestas **locais** não vêm de `pr_arestas` (que guarda só contagens): são recalculadas aqui com o mesmo `DiffImportExtractor`, para os poucos PRs sorteados. As arestas comparadas levam o lado de onde vieram (pai ou merge):
+
+- `arestas_locais`, `arestas_completas`: as de cada extração, as completas restritas às origens que são arquivos de produção alterados pelo PR (o caminho antigo no pai, o novo no merge);
+- `so_local`, `so_completa`: arestas de um lado só; `concordancia`: arestas dos dois lados dividido pela união (1 quando as duas listas são vazias);
+- `churn_local`, `churn_completo`: `|E_merge △ E_pai|` de cada lado;
+- `aresta_fora_do_diff`: arestas que a extração completa viu mudar, em **qualquer** origem, com a origem fora dos arquivos alterados do PR (a falha do Java no piloto). Um PR que remove ou renomeia um arquivo importado por outro arquivo não alterado conta aqui, e é uma limitação real da extração local ao diff;
+- `arquivos_diff`, `arquivos_pr`, `lista_confere`: a lista de `git diff --name-only --no-renames pai merge` contra a de `pr_arquivos` (caminho novo e, nas renomeações, o antigo);
+- `faixa_tamanho`, `janela_fixa`, `linguagem` e `metodo_de_merge` (o inferido de `pr_dados`).
+
+**Escreve.** `validacao/diff_local_Pn.csv` (tabela `diff_local` no SQLite; chave `repo_id`, `pr_id`; linhas `falha` só com `motivo`) e, com todas as linhas guardadas, `validacao/diff_local_resumo_Pn.csv`: uma linha por linguagem (PRs sorteados, medidos, com falha, concordância média e mínima, PRs e arestas fora do diff) e uma por repositório (PRs medidos, `lista_confere`, concordância da lista), mais a contagem por método de merge nas duas. As linhas saem em ordem determinística.
+
+**Unidade.** Um repositório (`owner__name`), que também é o grupo de paralelismo. Repositório sem PR sorteado não é unidade e nada falha por ele. Um PR que falha (commit ausente, arquivo ilegível) vira linha `falha`, o repositório fica `falha` no checkpoint e as demais linhas ficam gravadas; a retomada pula os repositórios `ok`. O resultado é o mesmo com `--jobs` maior que 1.
+
+**Validação.** A regra `diff_local_gate` (veja a etapa 8) reprova se a concordância média de uma linguagem fica abaixo de `[study] diff_local_min_agreement` (G6, padrão 0,95), se algum PR tem `aresta_fora_do_diff` (G5) ou se a lista do diff coincide com a do PR em menos de 90% dos PRs medidos de um repositório (G2). Sem linhas em `diff_local` a regra não confere nada.
 
 ## Extrair as arestas de cada snapshot (`extract-snapshot-edges`)
 

@@ -74,7 +74,7 @@ O teste `tests/unit/test_architecture.py` lê os `import` de cada arquivo e falh
 | `SnapshotExtractor` (`snapshot_extractor.py`) | Arestas de um snapshot inteiro e o registro dos imports não resolvidos | `PythonSnapshotExtractor`, `TypeScriptSnapshotExtractor` |
 | `SnapshotGraphStore` (`snapshot_graph_store.py`) | Grava as arestas, os módulos e o registro de um snapshot juntos | `StorageSnapshotGraphStore` |
 | `FrozenLayoutSource` (`frozen_layout_source.py`) | O layout congelado de um repositório | `StorageFrozenLayoutSource` |
-| `ContractSource` (`contract_source.py`) | Lê os dezenove arquivos de um integrante (seis do contrato, `snapshots`, cinco tabelas de detalhe do PR, duas do layout de módulos, três do grafo por snapshot, `pr_arestas` e `modulo_janela`) para a validação | `CsvContractLoader` |
+| `ContractSource` (`contract_source.py`) | Lê os vinte arquivos de um integrante (seis do contrato, `snapshots`, cinco tabelas de detalhe do PR, duas do layout de módulos, três do grafo por snapshot, `pr_arestas`, `modulo_janela` e `diff_local`) para a validação | `CsvContractLoader` |
 | `ConsolidationFile` (`consolidation_file.py`) | Descreve de onde ler cada integrante e onde gravar o consolidado | montada por `consolidation_file()` |
 | `AnalysisSource` (`analysis_source.py`) | Carrega os consolidados para a análise | `AnalysisLoader` |
 | `AnalysisSink` (`analysis_sink.py`) | Grava tabelas e dá o caminho dos gráficos | `CsvAnalysisSink` |

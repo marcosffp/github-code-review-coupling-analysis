@@ -16,6 +16,7 @@ from revarq.adapters.storage.csv.csv_record_reader import CsvRecordReader
 from revarq.adapters.storage.schema import Schema
 from revarq.adapters.storage.schemas.coupling import COUPLING_SCHEMA
 from revarq.adapters.storage.schemas.deltas import DELTAS_SCHEMA
+from revarq.adapters.storage.schemas.diff_local import DIFF_LOCAL_SCHEMA
 from revarq.adapters.storage.schemas.edges import EDGES_SCHEMA
 from revarq.adapters.storage.schemas.module_windows import MODULE_WINDOWS_SCHEMA
 from revarq.adapters.storage.schemas.modules import MODULE_SUMMARIES_SCHEMA, MODULES_SCHEMA
@@ -55,6 +56,7 @@ from tests.fakes.detail_builders import (
     inline_row,
     review_row,
 )
+from tests.fakes.diff_local_builders import diff_local_row, failed_diff_local_row
 from tests.fakes.module_builders import module_row, module_summary
 from tests.fakes.module_window_builders import module_window_row
 from tests.fakes.pr_edge_builders import failed_pr_edge_row, pr_edge_row
@@ -87,6 +89,7 @@ def _records(schema: Schema[Any]) -> list[Any]:
         MODULE_SUMMARIES_SCHEMA.name: [module_summary("o/b"), module_summary("o/a")],
         PR_EDGES_SCHEMA.name: [pr_edge_row(2), failed_pr_edge_row(1)],
         MODULE_WINDOWS_SCHEMA.name: [module_window_row("b", 3), module_window_row("a", 3)],
+        DIFF_LOCAL_SCHEMA.name: [diff_local_row(2), failed_diff_local_row(1)],
         PULL_REQUEST_METRICS_SCHEMA.name: [pr_metrics(2), pr_metrics(1)],
         RELEASE_METRICS_SCHEMA.name: [release_metrics_record(1), release_metrics_record(0)],
     }

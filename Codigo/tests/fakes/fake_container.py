@@ -23,6 +23,7 @@ _STAGE_METHODS: Final = frozenset(
         "define_modules",
         "extract_pr_edges",
         "aggregate_module_windows",
+        "validate_diff_local",
         "extract_edges",
         "extract_snapshot_edges",
         "aggregate_coupling",

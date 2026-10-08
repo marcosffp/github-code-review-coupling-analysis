@@ -81,12 +81,13 @@ Se o arquivo não existe, tem chave faltando ou valor inválido, o comando termi
 | 5 | `revarq-extract-edges` | `repos_Pn.csv`, `releases_Pn.csv`, `pr_dados_Pn.csv`, clones | `dados/arestas_Pn.csv` |
 | 6 | `revarq-aggregate-coupling` | `repos_Pn.csv`, `releases_Pn.csv`, `arestas_Pn.csv`, clones | `dados/acoplamento_Pn.csv` |
 | 7 | `revarq-compute-delta` | `repos_Pn.csv`, `pr_dados_Pn.csv`, `arestas_Pn.csv`, clones | `dados/delta_pr_Pn.csv` |
-| 8 | `revarq-validate` | os dezenove `_Pn` do integrante (os seis do contrato, `snapshots`, as cinco tabelas de detalhe do PR, as duas do layout de módulos, as três do grafo por snapshot, `pr_arestas` e `modulo_janela`), `logs/qc_coleta_Pn.csv` e `logs/justificativas_Pn.txt` | `logs/validacao_Pn.txt` |
+| 8 | `revarq-validate` | os vinte `_Pn` do integrante (os seis do contrato, `snapshots`, as cinco tabelas de detalhe do PR, as duas do layout de módulos, as três do grafo por snapshot, `pr_arestas`, `modulo_janela` e `diff_local`), `logs/qc_coleta_Pn.csv` e `logs/justificativas_Pn.txt` | `logs/validacao_Pn.txt` |
 | 9 | `revarq-consolidate` | os arquivos `_P1` a `_P6` | `*_consolidado` e `repos_final` (em `dados/*.csv` no CSV; nos bancos `revarq_consolidado.sqlite` e `revarq_final.sqlite` no SQLite) |
 | 10 | `revarq-compute-metrics` | `dados/*_consolidado.csv` | `metricas/metricas_pr_consolidado.csv` e `metricas/metricas_release_consolidado.csv` |
 | 11 | `revarq-analyze` | `metricas/*_consolidado.csv`, `dados/pr_dados_consolidado.csv`, `dados/repos_consolidado.csv` | `analise/rq*.csv` e `graficos/*.png` |
 | | `revarq-extract-snapshot-edges` | `repos_Pn.csv`, `snapshots_Pn.csv`, `modulos_Pn`, clones | `dados/arestas_snapshot_Pn`, `dados/nao_resolvidos_Pn`, `dados/snapshot_modulos_Pn` |
 | | `revarq-aggregate-module-windows` | `repos_Pn.csv`, `snapshots_Pn.csv`, `modulos_Pn`, `snapshot_modulos_Pn`, `arestas_snapshot_Pn`, `pr_dados_Pn.csv`, `pr_arestas_Pn` | `dados/modulo_janela_Pn` |
+| | `revarq-validate-diff-local` | `repos_Pn.csv`, `pr_dados_Pn.csv`, `pr_arquivos_Pn`, `pr_arestas_Pn`, `modulos_Pn`, clones | `validacao/diff_local_Pn` e `validacao/diff_local_resumo_Pn.csv` |
 | | `revarq-export-csv` | o armazenamento configurado (todos os esquemas coletados) | `exportacao/<esquema>_<sufixo>.csv` |
 
 Os caminhos `dados/*.csv` da tabela valem para o adaptador `csv`; com `sqlite` os mesmos registros ficam em tabelas com os mesmos nomes e colunas, e `exportacao/` traz os CSVs. A etapa 1 roda uma vez para o grupo e grava os arquivos dos seis integrantes (o plano atribui a seleção ao P6). Cada integrante copia o seu `repos_Pn.csv` e roda as etapas 2 a 8 com o seu `run.member`. A consolidação (etapa 9) precisa dos arquivos dos seis na mesma pasta. As etapas 10 e 11 rodam sobre os consolidados.

@@ -4,6 +4,7 @@ from revarq.domain.validation.child_rows_have_pull_request import ChildRowsHaveP
 from revarq.domain.validation.comment_count_matches_rows import CommentCountMatchesRows
 from revarq.domain.validation.default_rules import default_validation_rules
 from revarq.domain.validation.delta_sample_consistency import DeltaSampleConsistency
+from revarq.domain.validation.diff_local_gate import DiffLocalGate
 from revarq.domain.validation.edge_commits_are_known import EdgeCommitsAreKnown
 from revarq.domain.validation.edge_paths_are_relative import EdgePathsAreRelative
 from revarq.domain.validation.extractor_consistent_per_repo import ExtractorConsistentPerRepo
@@ -25,7 +26,7 @@ from revarq.domain.validation.window_matches_releases import WindowMatchesReleas
 from tests.fakes.contract_builders import edge, valid_dataset
 
 
-def test_there_are_twenty_rules_in_task_order() -> None:
+def test_there_are_twenty_one_rules_in_task_order() -> None:
     kinds = [type(rule) for rule in default_validation_rules()]
 
     assert kinds == [
@@ -49,13 +50,14 @@ def test_there_are_twenty_rules_in_task_order() -> None:
         PrEdgesCoverTheCensus,
         PrEdgesConsistency,
         ModuleWindowComplete,
+        DiffLocalGate,
     ]
 
 
 def test_codes_are_unique() -> None:
     codes = [rule.code for rule in default_validation_rules()]
 
-    assert len(codes) == len(set(codes)) == 20
+    assert len(codes) == len(set(codes)) == 21
 
 
 def test_each_call_returns_a_tuple() -> None:
@@ -81,3 +83,12 @@ def test_invalid_dataset_reports_violations_from_several_rules() -> None:
         "minimum_pull_requests",
         "delta_sample_consistency",
     } <= rules
+
+
+def test_the_diff_local_minimum_comes_from_the_argument() -> None:
+    [gate] = [
+        rule for rule in default_validation_rules(None, 0.3, 0.8) if rule.code == "diff_local_gate"
+    ]
+
+    assert isinstance(gate, DiffLocalGate)
+    assert gate._minimum == 0.8

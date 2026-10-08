@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from revarq.domain.models.conversation_comment_record import ConversationCommentRecord
 from revarq.domain.models.coupling_record import CouplingRecord
 from revarq.domain.models.delta_record import DeltaRecord
+from revarq.domain.models.diff_local_record import DiffLocalRecord
 from revarq.domain.models.edge_record import EdgeRecord
 from revarq.domain.models.inline_comment_record import InlineCommentRecord
 from revarq.domain.models.module_record import ModuleRecord
@@ -48,3 +49,4 @@ class ContractDataset:
     snapshot_modules: tuple[SnapshotModuleRecord, ...] = ()
     pr_edges: tuple[PullRequestEdgeRecord, ...] = ()
     module_windows: tuple[ModuleWindowRecord, ...] = ()
+    diff_local: tuple[DiffLocalRecord, ...] = ()
