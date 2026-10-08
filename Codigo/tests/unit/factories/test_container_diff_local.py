@@ -1,6 +1,7 @@
 from pathlib import Path
 
 from revarq.adapters.extractors.git_commit_diff_lister import GitCommitDiffLister
+from revarq.adapters.extractors.git_rename_resolver import GitRenameResolver
 from revarq.adapters.storage.schemas.diff_local import DIFF_LOCAL_SCHEMA
 from revarq.adapters.storage.schemas.repos import REPOS_SCHEMA
 from revarq.application.stages.validate_diff_local import ValidateDiffLocal
@@ -22,6 +23,7 @@ def test_the_stage_is_built_with_the_real_git_diff_lister(tmp_path: Path) -> Non
 
         assert isinstance(stage, ValidateDiffLocal)
         assert isinstance(container._commit_diff_lister, GitCommitDiffLister)
+        assert isinstance(container._rename_resolver, GitRenameResolver)
 
 
 def test_the_summary_goes_to_the_validation_folder_of_the_member(tmp_path: Path) -> None:

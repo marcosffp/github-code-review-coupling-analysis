@@ -28,6 +28,7 @@ from revarq.ports.commit_file_lister import CommitFileLister
 from revarq.ports.diff_import_extractor import DiffImportExtractor
 from revarq.ports.frozen_layout_builder import FrozenLayoutBuilder
 from revarq.ports.progress_store import ProgressStore
+from revarq.ports.rename_resolver import RenameResolver
 from revarq.ports.run_logger import RunLogger
 from revarq.ports.snapshot_tree import SnapshotTreeSource
 from revarq.ports.storage import RecordReader, RecordWriter
@@ -71,6 +72,13 @@ class ExtractPrEdges:
     o repositório. A retomada pula os PRs já ``ok`` no checkpoint (inclusive os
     ``sem_arquivos_de_producao``).
 
+    O GraphQL não informa o caminho anterior de um arquivo renomeado, então ``caminho_anterior``
+    de ``pr_arquivos`` vem vazio. Para os PRs com arquivo ``renamed`` sem ele, o caminho antigo é
+    pedido ao git (``git diff -M`` entre os dois commits) e usado só em memória, para ler o
+    arquivo antigo no commit pai; ``pr_arquivos`` não é regravada. Se o git não responde, ou não
+    detecta a renomeação (limiar padrão de 50% de semelhança), o PR segue como antes (o arquivo
+    renomeado conta como adicionado) e o log traz uma nota com o motivo.
+
     O layout vem do último snapshot (o mesmo de ``define-modules``), reconstruído uma vez por
     repositório; o clone é o do checkout desse snapshot.
     """
@@ -85,6 +93,7 @@ class ExtractPrEdges:
         builder_for: Callable[[Language], FrozenLayoutBuilder],
         extractor: DiffImportExtractor,
         commit_files: CommitFileLister,
+        rename_resolver: RenameResolver,
         edges_writer: RecordWriter[PullRequestEdgeRecord],
         pull_request_writer: RecordWriter[PullRequestRecord],
         progress: ProgressStore,
@@ -99,6 +108,7 @@ class ExtractPrEdges:
         self._builder_for = builder_for
         self._extractor = extractor
         self._commit_files = commit_files
+        self._rename_resolver = rename_resolver
         self._edges_writer = edges_writer
         self._pull_request_writer = pull_request_writer
         self._progress = progress
@@ -178,6 +188,7 @@ class ExtractPrEdges:
     ) -> list[PullRequestEdgeRecord]:
         calculator = context.calculator
         started = self._timer()
+        batch = [self._with_renames(context.repo_dir, job) for job in batch]
         extractable = [job for job in batch if job.files]
         outcomes = self._extract(context.repo_dir, extractable)
         shared = self._elapsed_ms(started) // max(len(extractable), 1)
@@ -193,6 +204,27 @@ class ExtractPrEdges:
             else:
                 records.append(calculator.measure(job, outcome, shared + self._elapsed_ms(began)))
         return records
+
+    def _with_renames(self, repo_dir: Path, job: PullRequestEdgeJob) -> PullRequestEdgeJob:
+        """O PR com o caminho anterior dos renomeados, perguntado ao git; ou ele mesmo."""
+        if not job.unresolved_renames():
+            return job
+        try:
+            renames = self._rename_resolver.renames(repo_dir, job.parent_commit, job.merge_commit)
+        except (TransientError, PermanentError) as error:
+            self._note_unresolved(job, f"git could not answer ({error})")
+            return job
+        resolved = job.with_previous_paths(renames)
+        if resolved.unresolved_renames():
+            self._note_unresolved(resolved, "git did not detect them as renames")
+        return resolved
+
+    def _note_unresolved(self, job: PullRequestEdgeJob, why: str) -> None:
+        files = ", ".join(job.unresolved_renames())
+        self._logger.info(
+            f"{job.unit}: renamed files without a previous path ({files}): {why}; "
+            "they count as added only"
+        )
 
     def _extract(self, repo_dir: Path, jobs: Sequence[PullRequestEdgeJob]) -> dict[str, _Outcome]:
         if not jobs:

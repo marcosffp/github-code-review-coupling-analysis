@@ -16,6 +16,7 @@ from revarq.application.unit_of_work import RunSummary
 from revarq.domain.errors import PermanentError, TransientError
 from revarq.domain.models.diff_local_record import DiffLocalRecord, DiffLocalStatus
 from revarq.domain.models.file_edge import FileEdge
+from revarq.domain.models.file_status import FileStatus
 from revarq.domain.models.frozen_layout import FrozenLayout
 from revarq.domain.models.import_edges import OutEdges
 from revarq.domain.models.language import Language
@@ -36,6 +37,7 @@ from revarq.ports.commit_diff_lister import CommitDiffLister
 from revarq.ports.diff_import_extractor import DiffImportExtractor
 from revarq.ports.frozen_layout_source import FrozenLayoutSource
 from revarq.ports.progress_store import ProgressStore
+from revarq.ports.rename_resolver import RenameResolver
 from revarq.ports.repository_checkout import RepositoryCheckout
 from revarq.ports.run_logger import RunLogger
 from revarq.ports.snapshot_extractor import SnapshotExtractor
@@ -56,7 +58,7 @@ type _Key = tuple[RepoId, int]
 class _Sampled:
     job: PullRequestEdgeJob
     band: SizeBand
-    pr_paths: frozenset[str]
+    rows: tuple[PullRequestFileRecord, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,7 +118,10 @@ class ValidateDiffLocal:
     pela ferramenta real da linguagem, layout congelado aplicado, e a comparação com as arestas
     locais restritas às origens alteradas (veja ``compare_extractions``). Confere também que a
     lista de ``git diff --name-only pai merge`` é a de ``pr_arquivos`` (G2) e anota o método de
-    merge.
+    merge. O GraphQL não informa o caminho anterior de um arquivo renomeado: nos PRs com arquivo
+    ``renamed`` sem ele, o par de caminhos vem do git (``git diff -M``), o mesmo da etapa
+    ``extract-pr-edges``, e só então a lista do PR (caminho novo e antigo) é comparada. Se o git
+    não responde, o PR vira linha ``falha``.
 
     As arestas locais **não** são lidas de ``pr_arestas``, que guarda só contagens: são
     recalculadas aqui com o mesmo ``DiffImportExtractor`` da etapa ``extract-pr-edges``, para os
@@ -143,6 +148,7 @@ class ValidateDiffLocal:
         extractors: Callable[[Language], SnapshotExtractor],
         local_extractor: DiffImportExtractor,
         diff_lister: CommitDiffLister,
+        rename_resolver: RenameResolver,
         rows_reader: RecordReader[DiffLocalRecord],
         rows_writer: RecordWriter[DiffLocalRecord],
         progress: ProgressStore,
@@ -160,6 +166,7 @@ class ValidateDiffLocal:
         self._extractors = extractors
         self._local = local_extractor
         self._diff_lister = diff_lister
+        self._rename_resolver = rename_resolver
         self._rows_reader = rows_reader
         self._rows_writer = rows_writer
         self._progress = progress
@@ -247,13 +254,14 @@ class ValidateDiffLocal:
             return _failed_record(plan, item, str(error))
 
     def _compare(self, plan: _RepositoryPlan, full: _FullEdges, item: _Sampled) -> DiffLocalRecord:
-        job = item.job
-        parent, merge = job.pr.parent_sha, job.pr.merge_commit_sha
+        parent, merge = item.job.pr.parent_sha, item.job.pr.merge_commit_sha
         before = full.of(parent)
         after = full.of(merge)
         root = full.root
         if root is None:
             raise PermanentError(f"{plan.repo.value}: no checkout was made")
+        renames = self._renames(root, item)
+        job = item.job.with_previous_paths(renames)
         local = self._local.extract_many(
             root, {parent.value: job.parent_paths(), merge.value: job.merge_paths()}
         )
@@ -269,7 +277,14 @@ class ValidateDiffLocal:
             changed_after=job.merge_paths(),
         )
         diff_paths = self._diff_lister.changed_paths(root, parent.value, merge.value)
-        return _measured_record(plan, item, result, diff_paths)
+        return _measured_record(plan, item, result, diff_paths, _pr_paths(item.rows, renames))
+
+    def _renames(self, root: Path, item: _Sampled) -> Mapping[str, str]:
+        """Pares novo -> antigo do git, só se algum arquivo do PR foi renomeado sem o antigo."""
+        if not any(_lacks_previous_path(row) for row in item.rows):
+            return {}
+        pr = item.job.pr
+        return self._rename_resolver.renames(root, pr.parent_sha.value, pr.merge_commit_sha.value)
 
     def _write_summary(self) -> None:
         rows = self._rows_reader.read_all()
@@ -286,9 +301,7 @@ def _sampled(pr: PullRequestRecord, rows: Sequence[PullRequestFileRecord]) -> _S
     production = tuple(sorted((row for row in rows if row.is_production), key=_path_of))
     if not production:
         return None
-    return _Sampled(
-        PullRequestEdgeJob(pr, production), size_band(pr.changed_lines), _pr_paths(rows)
-    )
+    return _Sampled(PullRequestEdgeJob(pr, production), size_band(pr.changed_lines), tuple(rows))
 
 
 def _path_of(row: PullRequestFileRecord) -> str:
@@ -304,10 +317,22 @@ def _files_by_pull_request(
     return grouped
 
 
-def _pr_paths(rows: Sequence[PullRequestFileRecord]) -> frozenset[str]:
-    """Caminhos do PR: o novo e, nas renomeações, o antigo (o diff sem renomeação lista os dois)."""
+def _lacks_previous_path(row: PullRequestFileRecord) -> bool:
+    return row.status is FileStatus.RENAMED and row.previous_path is None
+
+
+def _pr_paths(rows: Sequence[PullRequestFileRecord], renames: Mapping[str, str]) -> frozenset[str]:
+    """Caminhos do PR: o novo e, nas renomeações, o antigo (o diff sem renomeação lista os dois).
+
+    O antigo é o de ``pr_arquivos`` ou, se faltar, o que o git informa para o caminho novo.
+    """
     paths = {row.path for row in rows}
-    paths |= {row.previous_path for row in rows if row.previous_path is not None}
+    for row in rows:
+        previous = row.previous_path
+        if previous is None and row.status is FileStatus.RENAMED:
+            previous = renames.get(row.path)
+        if previous is not None:
+            paths.add(previous)
     return frozenset(paths)
 
 
@@ -335,6 +360,7 @@ def _measured_record(
     item: _Sampled,
     comparison: EdgeComparison,
     diff_paths: frozenset[str],
+    pr_paths: frozenset[str],
 ) -> DiffLocalRecord:
     pr = item.job.pr
     return DiffLocalRecord(
@@ -355,8 +381,8 @@ def _measured_record(
         full_churn=comparison.full_churn,
         outside_diff_edges=comparison.outside_diff_edges,
         diff_files=len(diff_paths),
-        pr_files=len(item.pr_paths),
-        file_list_matches=diff_paths == item.pr_paths,
+        pr_files=len(pr_paths),
+        file_list_matches=diff_paths == pr_paths,
     )
 
 

@@ -17,6 +17,7 @@ from revarq.adapters.extractors.git_commit_diff_lister import GitCommitDiffListe
 from revarq.adapters.extractors.git_commit_file_lister import GitCommitFileLister
 from revarq.adapters.extractors.git_diff_import_extractor import GitDiffImportExtractor
 from revarq.adapters.extractors.git_object_reader import GitObjectReader
+from revarq.adapters.extractors.git_rename_resolver import GitRenameResolver
 from revarq.adapters.extractors.ts_import_lister import NodeTsImportLister, npx_node_command
 from revarq.adapters.github.graphql.in_memory_search_tally import InMemorySearchTally
 from revarq.adapters.github.http.http_metrics import HttpMetrics, HttpMetricsSnapshot
@@ -155,6 +156,7 @@ from revarq.ports.module_layout_detector import ModuleLayoutDetector
 from revarq.ports.progress_store import ProgressStore
 from revarq.ports.pull_request_source import PullRequestSource
 from revarq.ports.release_source import ReleaseSource
+from revarq.ports.rename_resolver import RenameResolver
 from revarq.ports.repository_checkout import RepositoryCheckout
 from revarq.ports.repository_info import RepositoryInfoSource
 from revarq.ports.repository_search import RepositorySearch
@@ -216,6 +218,7 @@ class ContainerOverrides:
     diff_extractor: DiffImportExtractor | None = None
     commit_files: CommitFileLister | None = None
     commit_diff: CommitDiffLister | None = None
+    rename_resolver: RenameResolver | None = None
     extractors: _LanguageChoice[DependencyExtractor] | None = None
     snapshot_extractors: _LanguageChoice[SnapshotExtractor] | None = None
     detectors: _LanguageChoice[ModuleLayoutDetector] | None = None
@@ -549,6 +552,7 @@ class Container:
             builder_for=FrozenLayoutFactory().for_language,
             extractor=self._diff_extractor,
             commit_files=self._commit_files,
+            rename_resolver=self._rename_resolver,
             edges_writer=self._writer(PR_EDGES_SCHEMA),
             pull_request_writer=self._writer(PULL_REQUESTS_SCHEMA),
             progress=self.progress,
@@ -566,6 +570,7 @@ class Container:
             extractors=self.snapshot_extractors,
             local_extractor=self._diff_extractor,
             diff_lister=self._commit_diff_lister,
+            rename_resolver=self._rename_resolver,
             rows_reader=self._reader(DIFF_LOCAL_SCHEMA),
             rows_writer=self._writer(DIFF_LOCAL_SCHEMA),
             progress=self.progress,
@@ -744,6 +749,19 @@ class Container:
     def _commit_files(self) -> CommitFileLister:
         return _chosen(
             self._overrides.commit_files, lambda: GitCommitFileLister(self._object_reader)
+        )
+
+    @cached_property
+    def _rename_resolver(self) -> RenameResolver:
+        extractors = self._config.extractors
+        return _chosen(
+            self._overrides.rename_resolver,
+            lambda: GitRenameResolver(
+                self._runner,
+                self._object_reader,
+                extractors.git_executable,
+                extractors.command_timeout_seconds,
+            ),
         )
 
     @cached_property

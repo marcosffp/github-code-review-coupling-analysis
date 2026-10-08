@@ -1,10 +1,12 @@
 import csv
 import io
+from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
+from revarq.domain.errors import PermanentError
 from revarq.domain.models.diff_local_record import DiffLocalRecord, DiffLocalStatus
 from revarq.domain.models.file_edge import FileEdge
 from revarq.domain.models.file_status import FileStatus
@@ -12,6 +14,7 @@ from revarq.domain.models.frozen_layout import FrozenLayout, FrozenModule
 from revarq.domain.models.language import Language
 from revarq.domain.models.module_rule import ModuleRule
 from revarq.domain.models.progress_status import ProgressStatus
+from revarq.domain.models.pull_request_file_record import PullRequestFileRecord
 from revarq.domain.models.pull_request_record import PullRequestRecord
 from revarq.domain.models.repo_id import RepoId
 from revarq.domain.models.sha import Sha
@@ -46,6 +49,25 @@ def clean(world: PrEdgeWorld) -> DiffLocalHarness:
     harness = DiffLocalHarness([world])
     harness.summary = harness.run()  # type: ignore[attr-defined]
     return harness
+
+
+class _NoRenames:
+    def renames(self, repo_dir: Path, parent: str, merge: str) -> Mapping[str, str]:
+        return {}
+
+
+class _FailingRenames:
+    def renames(self, repo_dir: Path, parent: str, merge: str) -> Mapping[str, str]:
+        raise PermanentError("git cannot answer")
+
+
+class _CountingRenames:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def renames(self, repo_dir: Path, parent: str, merge: str) -> Mapping[str, str]:
+        self.calls += 1
+        return {}
 
 
 def _prs(world: PrEdgeWorld, *numbers: int) -> list[PullRequestRecord]:
@@ -188,6 +210,84 @@ def test_a_renamed_file_counts_both_paths_in_the_pull_request_list(
 ) -> None:
     row = _measured(clean)[5]
     assert (row.diff_files, row.pr_files, row.file_list_matches) == (2, 2, True)
+
+
+def _without_previous_paths(world: PrEdgeWorld) -> list[PullRequestFileRecord]:
+    """``pr_arquivos`` como vem do GraphQL: sem ``caminho_anterior``."""
+    return [replace(row, previous_path=None) for row in world.files]
+
+
+def test_a_renamed_file_without_previous_path_gets_it_from_git_for_the_list_check(
+    world: PrEdgeWorld,
+) -> None:
+    harness = DiffLocalHarness(
+        [world], files=_without_previous_paths(world), pull_requests=_prs(world, 4, 5)
+    )
+
+    harness.run()
+
+    row = _measured(harness)[5]
+    assert (row.diff_files, row.pr_files, row.file_list_matches) == (2, 2, True)
+    assert _measured(harness)[4].file_list_matches is True
+
+
+def test_the_local_edges_of_a_rename_without_previous_path_include_the_old_file(
+    world: PrEdgeWorld,
+) -> None:
+    harness = DiffLocalHarness(
+        [world], files=_without_previous_paths(world), pull_requests=_prs(world, 5)
+    )
+
+    harness.run()
+
+    row = _measured(harness)[5]
+    assert (row.local_edges, row.local_churn) == _EDGES[5]
+
+
+def test_a_rename_that_git_does_not_detect_leaves_the_list_check_false(
+    world: PrEdgeWorld,
+) -> None:
+    harness = DiffLocalHarness(
+        [world],
+        files=_without_previous_paths(world),
+        pull_requests=_prs(world, 5),
+        renames=_NoRenames(),
+    )
+
+    harness.run()
+
+    row = _measured(harness)[5]
+    assert (row.diff_files, row.pr_files, row.file_list_matches) == (2, 1, False)
+
+
+def test_a_pull_request_whose_renames_git_cannot_answer_is_a_failed_row(
+    world: PrEdgeWorld,
+) -> None:
+    harness = DiffLocalHarness(
+        [world],
+        files=_without_previous_paths(world),
+        pull_requests=_prs(world, 4, 5),
+        renames=_FailingRenames(),
+    )
+
+    harness.run()
+
+    measured = _measured(harness)
+    assert measured[5].status is DiffLocalStatus.FAILURE
+    assert measured[5].reason is not None
+    assert "git cannot answer" in measured[5].reason
+    assert measured[4].status is DiffLocalStatus.OK
+
+
+def test_git_is_not_asked_when_the_pull_request_has_no_rename(world: PrEdgeWorld) -> None:
+    spy = _CountingRenames()
+    harness = DiffLocalHarness(
+        [world], files=_without_previous_paths(world), pull_requests=_prs(world, 4), renames=spy
+    )
+
+    harness.run()
+
+    assert spy.calls == 0
 
 
 def test_the_merge_method_of_the_pull_request_is_recorded(world: PrEdgeWorld) -> None:

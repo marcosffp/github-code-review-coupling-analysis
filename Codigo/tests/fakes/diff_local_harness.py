@@ -17,6 +17,7 @@ from revarq.domain.models.pull_request_record import PullRequestRecord
 from revarq.domain.models.repo_id import RepoId
 from revarq.domain.sampling.seeded_sampler import SeededSampler
 from revarq.factories.frozen_layout_factory import FrozenLayoutFactory
+from revarq.ports.rename_resolver import RenameResolver
 from tests.fakes.contract_builders import repository
 from tests.fakes.diff_local_fakes import (
     EdgeTransform,
@@ -26,7 +27,7 @@ from tests.fakes.diff_local_fakes import (
 )
 from tests.fakes.in_memory_records import InMemoryRecords
 from tests.fakes.pr_edge_builders import pr_edge_row, pr_edge_rows_without_production
-from tests.fakes.pr_edge_harness import real_extractor
+from tests.fakes.pr_edge_harness import real_extractor, real_rename_resolver
 from tests.fakes.pr_edge_world import PrEdgeWorld
 from tests.fakes.regex_import_lister import RegexImportLister
 from tests.fakes.synchronized_ports import SharedPorts, synchronized_reader, synchronized_writer
@@ -68,6 +69,7 @@ class DiffLocalHarness:
         edge_rows: Sequence[PullRequestEdgeRecord] | None = None,
         layouts: Mapping[RepoId, FrozenLayout] | None = None,
         languages: Mapping[RepoId, Language] | None = None,
+        renames: RenameResolver | None = None,
     ) -> None:
         self.worlds = list(worlds)
         by_language = dict(languages or {})
@@ -107,6 +109,7 @@ class DiffLocalHarness:
             extractors=lambda _language: self.full,
             local_extractor=local,
             diff_lister=GitCommitDiffLister(SubprocessRunner(), "git", _TIMEOUT),
+            rename_resolver=renames if renames is not None else real_rename_resolver(),
             rows_reader=synchronized_reader(self.rows),
             rows_writer=synchronized_writer(self.rows),
             progress=shared.progress,
