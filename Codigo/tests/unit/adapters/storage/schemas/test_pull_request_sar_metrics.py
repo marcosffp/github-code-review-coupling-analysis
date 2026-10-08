@@ -20,6 +20,7 @@ def test_header_name_folder_and_key() -> None:
         "sar",
         "sar_minmax",
         "sar_winsor",
+        "sar_residual",
         "linhas_alteradas",
         "arquivos_alterados",
         "n_modulos_tocados",

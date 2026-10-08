@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 from revarq.domain.errors import ContractViolation
 from revarq.domain.models.invariants import (
+    require_finite,
     require_non_negative,
     require_unit_interval,
 )
@@ -21,6 +22,8 @@ class PullRequestSarRecord:
     ``review_activity_score`` (``sar``) é o SAR principal, média dos ranks percentis de DR, TI,
     AR e NR; ``sar_minmax`` e ``sar_winsor`` são as sensibilidades. ``hours_to_first_review``
     fica vazio sem revisão humana, e ``author_comment_share`` sem nenhum comentário.
+    ``sar_residual`` é o resíduo do SAR principal sobre o tamanho, os módulos e o tipo do PR, com
+    efeito fixo de repositório; fica vazio no repositório com um só PR da população.
     """
 
     repo_id: RepoId
@@ -48,6 +51,7 @@ class PullRequestSarRecord:
     had_human_review: bool
     creates_or_removes_module: bool | None
     large: bool
+    sar_residual: float | None = None
 
     def __post_init__(self) -> None:
         require_non_negative(self.pr_id, "pr_id")
@@ -73,5 +77,7 @@ class PullRequestSarRecord:
     def _require_optional_measures(self) -> None:
         if self.hours_to_first_review is not None:
             require_non_negative(self.hours_to_first_review, "hours_to_first_review")
+        if self.sar_residual is not None:
+            require_finite(self.sar_residual, "sar_residual")
         if self.author_comment_share is not None:
             require_unit_interval(self.author_comment_share, "author_comment_share")

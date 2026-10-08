@@ -43,6 +43,7 @@ PULL_REQUEST_SAR_SCHEMA: Final = Schema(
         Column("sar", "review_activity_score", PRECISE_RATIO),
         Column("sar_minmax", "sar_minmax", PRECISE_RATIO),
         Column("sar_winsor", "sar_winsor", PRECISE_RATIO),
+        Column("sar_residual", "sar_residual", PRECISE_RATIO, optional=True),
         Column("linhas_alteradas", "changed_lines", INTEGER),
         Column("arquivos_alterados", "changed_files", INTEGER),
         Column("n_modulos_tocados", "touched_module_count", INTEGER),
