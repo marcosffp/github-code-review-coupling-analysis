@@ -61,6 +61,7 @@ Seções de `revarq.example.toml`:
 | `[selection]` | Quantos repositórios buscar, titulares, reservas, releases e PRs da amostra de ΔI (`delta_sample_size`). A coleta traz todos os PRs integrados, então não há mais `prs_per_repo` (a chave é recusada). |
 | `[criteria]` | Limiares dos critérios C1 a C12. |
 | `[bots]` | Logins extras tratados como bot (`extra_logins`) e logins de agentes de IA, além da lista padrão (`ai_agent_logins`). |
+| `[study]` | Opcional (vem comentada no exemplo). Parâmetros da medição do protocolo v2: `window_end` (data ISO do último dia da grade de janelas fixas, obrigatória só para as etapas novas e sem padrão), `window_days` (30), `window_count` (24) e os cortes `unresolved_ratio_max` (0,3), `diff_local_gate_prs` (100), `diff_local_min_agreement` (0,95) e `large_pr_files` (100); os marcados `[calibrar]` no exemplo são propostas a confirmar pelo piloto. Sem a seção, o pipeline do piloto roda como antes. |
 
 Se o arquivo não existe, tem chave faltando ou valor inválido, o comando termina com o código 2 e a mensagem aponta a chave.
 

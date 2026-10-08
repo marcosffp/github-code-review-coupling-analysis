@@ -66,3 +66,15 @@ window_count = 5             # número de janelas entre releases
 [bots]
 extra_logins = []        # logins tratados como bot além dos detectados (ex.: "meu-ci-user")
 ai_agent_logins = []     # logins de agentes de IA além da lista padrão (marcados em autor_e_agente_ia)
+
+## Medição do protocolo v2 (Plano 10). A seção é opcional: sem ela o pipeline do piloto roda como antes.
+## As etapas novas (collect-snapshots e a janela fixa dos PRs) exigem window_end.
+## Os cortes marcados [calibrar] são propostas do protocolo, a confirmar pelo piloto.
+# [study]
+# window_end = "2024-12-31"        # data ISO do último dia da grade; obrigatória para as etapas novas, sem padrão
+# window_days = 30                 # largura de cada janela, em dias (60 é só sensibilidade)
+# window_count = 24                # número de janelas (24 meses)
+# unresolved_ratio_max = 0.3       # [calibrar] G4: razão máxima de imports não resolvidos / arestas medidas
+# diff_local_gate_prs = 100        # [calibrar] G6: PRs por linguagem para comparar a extração local ao diff com a completa
+# diff_local_min_agreement = 0.95  # [calibrar] G6: concordância mínima entre as duas extrações
+# large_pr_files = 100             # PR com pelo menos este número de arquivos é marcado como grande

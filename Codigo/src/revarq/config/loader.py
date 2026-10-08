@@ -14,6 +14,7 @@ from revarq.config.extractors_config import (
 from revarq.config.github_config import GitHubConfig, GitHubStrategies, GitHubStrategy
 from revarq.config.pr_type_table_loader import load_pr_type_table
 from revarq.config.selection_config import SelectionConfig
+from revarq.config.study_config import StudyConfig
 from revarq.config.toml_section import TomlSection
 from revarq.domain.criteria.acceptance_thresholds import AcceptanceThresholds
 from revarq.domain.errors import ConfigurationError, ContractViolation
@@ -47,6 +48,7 @@ def _parse_root(root: TomlSection, path: Path) -> AppConfig:
         criteria=_parse_criteria(root.section("criteria")),
         bots=_parse_bots(root.section("bots")),
         pr_type_table=_parse_pr_type_table(root.section("run"), path.parent),
+        study=_parse_study(root),
     )
 
 
@@ -176,6 +178,33 @@ def _parse_bots(section: TomlSection) -> BotsConfig:
             section.string_list("ai_agent_logins") if section.has("ai_agent_logins") else ()
         ),
     )
+
+
+def _parse_study(root: TomlSection) -> StudyConfig:
+    """A seção ``[study]`` é opcional; ausente, valem os padrões e o piloto não muda."""
+    if not root.has("study"):
+        return StudyConfig()
+    section = root.section("study")
+    defaults = StudyConfig()
+    return StudyConfig(
+        window_end=section.iso_date("window_end") if section.has("window_end") else None,
+        window_days=_optional_integer(section, "window_days", defaults.window_days),
+        window_count=_optional_integer(section, "window_count", defaults.window_count),
+        unresolved_ratio_max=_optional_number(
+            section, "unresolved_ratio_max", defaults.unresolved_ratio_max
+        ),
+        diff_local_gate_prs=_optional_integer(
+            section, "diff_local_gate_prs", defaults.diff_local_gate_prs
+        ),
+        diff_local_min_agreement=_optional_number(
+            section, "diff_local_min_agreement", defaults.diff_local_min_agreement
+        ),
+        large_pr_files=_optional_integer(section, "large_pr_files", defaults.large_pr_files),
+    )
+
+
+def _optional_number(section: TomlSection, key: str, default: float) -> float:
+    return section.number(key) if section.has(key) else default
 
 
 def _parse_pr_type_table(run: TomlSection, base_dir: Path) -> PullRequestTypeTable:
