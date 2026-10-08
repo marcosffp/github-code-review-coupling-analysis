@@ -432,9 +432,12 @@ def test_absent_analysis_section_gives_the_protocol_defaults(tmp_path: Path) -> 
 def test_analysis_values_are_read_from_the_section(tmp_path: Path) -> None:
     content = _VALID + (
         "\n[analysis]\nbootstrap_replicates = 500\nreliability_min = 0.6\nmde_target = 0.2\n"
+        "min_prs_per_unit = 5\ngrowth_clip_percentiles = [2.5, 97.5]\n"
     )
 
-    assert load_config(_write(tmp_path, content)).analysis == AnalysisSettings(500, 0.6, 0.2)
+    assert load_config(_write(tmp_path, content)).analysis == AnalysisSettings(
+        500, 0.6, 0.2, 5, (2.5, 97.5)
+    )
 
 
 @pytest.mark.parametrize(
@@ -446,6 +449,12 @@ def test_analysis_values_are_read_from_the_section(tmp_path: Path) -> None:
         ("reliability_min = true", "reliability_min"),
         ("mde_target = 0", "mde_target"),
         ("mde_target = 1", "mde_target"),
+        ("min_prs_per_unit = 0", "min_prs_per_unit"),
+        ("min_prs_per_unit = 2.5", "min_prs_per_unit"),
+        ("growth_clip_percentiles = [99, 1]", "growth_clip_percentiles"),
+        ("growth_clip_percentiles = [1]", "growth_clip_percentiles"),
+        ('growth_clip_percentiles = ["1", "99"]', "growth_clip_percentiles"),
+        ("growth_clip_percentiles = 99", "growth_clip_percentiles"),
     ],
 )
 def test_invalid_analysis_value_names_the_key(tmp_path: Path, line: str, key: str) -> None:

@@ -86,10 +86,11 @@ def test_the_protocol_analyses_write_rq_tables_and_the_pilot_keeps_its_own() -> 
 
     stage.run()
 
-    assert [_has(sink, p) for p in ("rq1_", "rq2_", "rq3_", "piloto_rq1_")] == [True] * 4
+    assert [_has(sink, p) for p in ("rq1_", "rq2_", "rq3_", "rq4_", "piloto_rq1_")] == [True] * 5
     assert {"poder", "confiabilidade_sar"} <= set(sink.tables)
     assert study.loads == 1
-    assert logger.infos[:3] == ["rq1 done", "rq2 done", "rq3 done"]
+    assert logger.infos[:4] == ["rq1 done", "rq2 done", "rq3 done", "rq4 done"]
+    assert [row[0] for row in sink.tables["poder"][1]] == ["rq3", "rq4"]
     assert logger.failures == []
 
 
@@ -117,10 +118,10 @@ def test_a_failing_protocol_analysis_does_not_stop_the_others() -> None:
 def test_missing_study_tables_fail_each_protocol_analysis_without_stopping_the_pilot() -> None:
     stage, sink, logger = _stage(_PilotSource(), _StudySource(StudyAnalysisInput((), (), ())))
 
-    with pytest.raises(PermanentError, match="analyses failed: rq1, rq2, rq3"):
+    with pytest.raises(PermanentError, match="analyses failed: rq1, rq2, rq3, rq4"):
         stage.run()
 
-    assert [name for name, _ in logger.failures] == ["rq1", "rq2", "rq3"]
+    assert [name for name, _ in logger.failures] == ["rq1", "rq2", "rq3", "rq4"]
     assert _has(sink, "piloto_rq1_")
     assert "poder" not in sink.tables
 
@@ -129,14 +130,14 @@ def test_a_loader_error_is_reported_for_every_protocol_analysis_after_one_read()
     study = _StudySource(error=ContractViolation("duplicated PR metric row"))
     stage, _, logger = _stage(_PilotSource(), study)
 
-    with pytest.raises(PermanentError, match="analyses failed: rq1, rq2, rq3"):
+    with pytest.raises(PermanentError, match="analyses failed: rq1, rq2, rq3, rq4"):
         stage.run()
 
     assert study.loads == 1
-    assert len(logger.failures) == 3
+    assert len(logger.failures) == 4
 
 
-def test_rq3_failing_alone_leaves_the_other_protocol_analyses_and_no_power_table() -> None:
+def test_rq3_failing_alone_leaves_the_other_protocol_analyses_and_keeps_the_rq4_power() -> None:
     data = _study_data()
     without_edges = StudyAnalysisInput(data.pull_requests, (), data.module_windows)
     stage, sink, logger = _stage(_PilotSource(), _StudySource(without_edges))
@@ -145,5 +146,5 @@ def test_rq3_failing_alone_leaves_the_other_protocol_analyses_and_no_power_table
         stage.run()
 
     assert [name for name, _ in logger.failures] == ["rq3"]
-    assert [_has(sink, "rq1_"), _has(sink, "rq2_")] == [True, True]
-    assert "poder" not in sink.tables
+    assert [_has(sink, "rq1_"), _has(sink, "rq2_"), _has(sink, "rq4_")] == [True] * 3
+    assert [row[0] for row in sink.tables["poder"][1]] == ["rq4"]

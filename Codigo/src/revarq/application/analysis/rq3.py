@@ -17,7 +17,7 @@ from revarq.application.analysis.power_report import (
 )
 from revarq.application.analysis.regression_rows import REGRESSION_HEADER, regression_rows
 from revarq.application.analysis.study_scopes import CLASS_EXPLORATORY, CLASS_PRINCIPAL
-from revarq.application.analysis.units import units_of
+from revarq.application.analysis.units import population_pairs, units_of
 from revarq.domain.inference.regression_fit import RegressionFit, RegressionKind
 from revarq.domain.inference.resampling import BootstrapSummary
 from revarq.domain.metrics.sensitivity_sets import SENSITIVITY_FILTERS, SensitivitySet
@@ -115,7 +115,7 @@ def analyze_rq3(
     ``status``, sem interromper os outros.
     """
     observations = _observations(data)
-    main_rows, report = _main(context, observations)
+    main_rows, report = _main(context, observations, data)
     sink.table("rq3_principal", (*REGRESSION_HEADER, *_EXTRA_HEADER), main_rows)
     sink.table("rq3_secundarias", REGRESSION_HEADER, _secondary_rows(context, observations))
     sink.table("rq3_robustez", REGRESSION_HEADER, _robustness_rows(context, observations))
@@ -174,7 +174,9 @@ def _fit(context: AnalysisContext, obs: Sequence[_Obs], spec: _Spec) -> Regressi
     return fit(y, _predictors(obs, spec), clusters)
 
 
-def _main(context: AnalysisContext, obs: Sequence[_Obs]) -> tuple[list[list[Cell]], RqReport]:
+def _main(
+    context: AnalysisContext, obs: Sequence[_Obs], data: StudyAnalysisInput
+) -> tuple[list[list[Cell]], RqReport]:
     fit = _fit(context, obs, _MAIN)
     rows = [[*row, *_no_extra()] for row in regression_rows("principal", fit, CLASS_PRINCIPAL)]
     effect = None
@@ -188,7 +190,7 @@ def _main(context: AnalysisContext, obs: Sequence[_Obs]) -> tuple[list[list[Cell
         )
         boot = _bootstrap(context, obs)
         rows = [_with_extras(row, effect, boot) for row in rows]
-    return rows, _report(context, obs, fit, effect)
+    return rows, _report(context, obs, data, fit, effect)
 
 
 def _no_extra() -> list[Cell]:
@@ -221,9 +223,13 @@ def _bootstrap(context: AnalysisContext, obs: Sequence[_Obs]) -> BootstrapSummar
 
 
 def _report(
-    context: AnalysisContext, obs: Sequence[_Obs], fit: RegressionFit, effect: Effect | None
+    context: AnalysisContext,
+    obs: Sequence[_Obs],
+    data: StudyAnalysisInput,
+    fit: RegressionFit,
+    effect: Effect | None,
 ) -> RqReport:
-    units = units_of((o.pr, o.edge) for o in obs)
+    units = units_of(population_pairs(data))
     reliability, reliability_rows = reliability_report(context, units)
     sizes: dict[str, int] = defaultdict(int)
     for o in obs:

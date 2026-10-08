@@ -2,7 +2,7 @@
 
 Esta página explica como rodar a etapa 11 (`revarq-analyze`) e como ler cada tabela e cada gráfico. Voltar para o [README](../README.md). As fórmulas das métricas estão na página de [etapas](etapas.md).
 
-> **Esta análise é a do piloto.** A coleta corrigida (censo, DR sem o autor) alimenta as mesmas tabelas, mas a análise ainda não filtra bots, agentes de IA nem PRs sem revisão, usa o SAR por min-max, a janela por release e erros padrão clássicos. Os números dela sobre a coleta nova não respondem às hipóteses do protocolo novo; a análise estatística nova (SAR por ranks, residual e encolhido, erros padrão agrupados, modelos mistos, bootstrap e poder) é o Plano 10. Veja [mudanças da coleta](mudancas_da_coleta.md).
+> **Duas famílias de saídas.** Com `[study] window_end` no `revarq.toml`, a etapa roda as análises do **protocolo** (RQ1 a RQ4 fixadas antes, seção 9), que gravam `analise/rq*`, `poder.csv` e `confiabilidade_sar.csv` a partir de `metricas_pr_sar`, `pr_arestas` e `metricas_modulo_janela`. Sempre que os dados do piloto existem, a etapa roda também as análises **do piloto** (SAR por min-max, ΔI, erros padrão clássicos), com o mesmo cálculo de antes e os mesmos números, em `analise/piloto_rq*`; elas são exploratórias e o nome dos arquivos e a coluna `classe` (`exploratoria_piloto`) deixam isso explícito. Os números do piloto sobre a coleta nova não respondem às hipóteses do protocolo.
 
 ## Como rodar
 
@@ -17,6 +17,36 @@ O comando lê os arquivos consolidados, usa só os repositórios titulares de `r
 As tabelas são CSV em UTF-8. Célula vazia significa valor ausente (por exemplo, estatística que não pôde ser calculada). Números decimais saem com 6 dígitos significativos, e não com casas fixas como nos CSVs do contrato.
 
 Escopos: onde a coluna `escopo` existe, o valor é `geral` (todos os titulares) ou a linguagem (`python`, `typescript`).
+
+## Análises do protocolo (RQ1 a RQ4)
+
+Toda tabela traz a coluna `classe`: `principal` (os dois testes principais, RQ3 e RQ4, e as linhas de poder e confiabilidade ligadas a eles) ou `exploratoria` (todo o resto). Os erros padrão, nos testes principais, são agrupados por repositório (RQ3) ou vêm de um modelo com intercepto por repositório (RQ4); o clássico fica ao lado. O bootstrap sorteia repositórios inteiros (`[analysis] bootstrap_replicates`, padrão 2.000, semente `run.seed`). Uma análise que falha não impede as outras; um modelo que não converge, tem colinearidade ou poucos dados grava uma linha com `status` em vez de falhar.
+
+**População.** PRs humanos integrados do censo, com janela fixa e ao menos um arquivo de produção, incluindo os sem revisão (os bots e agentes de IA ficam marcados e só saem nas sensibilidades `so_revisados`, `sem_bots`, `sem_agentes_ia`, `sem_criacao_ou_remocao_de_modulo` e `sem_prs_grandes`). RQ3 exige ainda `pr_arestas.status = ok` e SAR residual calculado.
+
+### RQ1: `rq1_descritivas.csv` e `rq1_concentracao.csv`
+
+Colunas `populacao` (a principal ou uma sensibilidade), `nivel` (`geral`, `linguagem`, `repositorio`) e `escopo`; descritivas por `metrica` (`dr`, `ti`, `ar`, `nr`, `sar`, `sar_minmax`, `sar_winsor`, aprovações, changes requested e comentários de conversa) e a concentração do topo: `prs_top20` é `ceil(n/5)` e `fracao_sar_top20` é a fração da soma do SAR principal que esses PRs reúnem (0,2 seria uniforme). Por repositório, só na população principal. Histogramas dos componentes em `graficos/rq1_hist_*.png`. Tudo `exploratoria`.
+
+### RQ2: arestas entre módulos
+
+`rq2_arestas_por_janela.csv` (arestas entre módulos por repositório e janela: metade da soma de `b` dos módulos, pois cada aresta conta uma vez para cada ponta), `rq2_modelos.csv` e `rq2_comparacao.csv` (modelo misto com intercepto por repositório, linear contra quadrático, por linguagem: razão de verossimilhança, AIC, BIC; o tempo é o número da janela), `rq2_tendencia_por_repo.csv` e `rq2_resumo_linguagem.csv` (Mann-Kendall por repositório) e o gráfico `rq2_arestas_linhas.png`. Os níveis de arestas não são comparáveis entre linguagens, então não há modelo geral. PELT não entra. Tudo `exploratoria`.
+
+### RQ3: `rq3_principal.csv`, `rq3_secundarias.csv`, `rq3_robustez.csv`
+
+Principal: OLS de `log1p(churn_total)` sobre `sar_residual`, `log_linhas`, `log_arquivos`, `n_modulos` e `tipo_pr` (dummies), com `erro_padrao_agrupado` por repositório (correção de poucos clusters; p e IC usam t com G−1 graus de liberdade) e `erro_padrao_classico` ao lado. Na linha de `sar_residual`: `efeito_padronizado` (coeficiente × dp(x)/dp(y), a escala de rho, com IC) e o bootstrap de repositórios (`bootstrap_dp`, `bootstrap_ic_*`, `bootstrap_validas`, `bootstrap_status`). Secundárias (`rq3_secundarias.csv`): duas partes (`duas_partes_logistica`, `duas_partes_magnitude`), `estrato_tamanho_*` (≤ 50, ≤ 500 e acima de 500 linhas), `interacao_sar_linguagem` e as respostas `churn_entre`, `churn_intra` e `delta_fronteira` (esta, com sinal, sem log). Robustez (`rq3_robustez.csv`, só a linha de `sar_residual`): sem cada linguagem, sem PRs que criam ou removem módulo, sem PRs grandes, só revisados, sem bots, sem agentes de IA e o SAR por ranks, min-max e winsorizado no lugar do residual (sem o efeito fixo de repositório).
+
+### RQ4: `rq4_principal.csv`, `rq4_secundarias.csv`, `rq4_robustez.csv`
+
+Unidade: módulo × janela de 30 dias de `metricas_modulo_janela` com `n_prs >= min_prs_per_unit` (3) e crescimento relativo definido. O crescimento é limitado aos percentis `growth_clip_percentiles` (p1 e p99, calculados nas unidades analisadas). Principal: modelo misto (REML) do crescimento limitado sobre `sar_encolhido`, com intercepto aleatório por repositório e por módulo aninhado; IC e p são de Wald, e as variâncias vão nas colunas `variancia_*`. O bootstrap de repositórios usa o OLS do mesmo modelo (estimativa em `bootstrap_estimativa_ols`). Secundárias: `janelas_60_dias`, `minimo_2_prs`, `minimo_5_prs`, `defasagem_1_janela` (SAR da janela anterior do módulo) e `sem_tres_maiores_crescimentos`. Robustez: `ols_agrupado_repositorio` (erro padrão agrupado e clássico lado a lado) e o modelo sem cada linguagem. Gráfico `rq4_sar_encolhido_crescimento.png`.
+
+### Poder e confiabilidade: `poder.csv` e `confiabilidade_sar.csv`
+
+`poder.csv` tem uma linha por teste principal: n efetivo de Kish e conservador (número de repositórios), o rho mínimo detectável a 80% e 90% de poder (Fisher z bicaudal) nos dois n, o corte `rho_min_alvo` (`[analysis] mde_target`, 0,15) e `g10` (`ok` ou `acima do corte`, sobre o conservador a 80%), o efeito padronizado com IC, a `confiabilidade` (Spearman-Brown do split-half do SAR), o efeito na escala do construto (rho dividido pela raiz da confiabilidade) e se o IC exclui |rho| ≥ 0,30 nas duas escalas (`sim`/`nao`). `confiabilidade_sar.csv` traz o split-half do SAR por unidade módulo × janela, dentro do repositório, no geral e por linguagem, e a marca `g8` (`ok` ou `abaixo do corte`, comparando o `split_half_r` com `[analysis] reliability_min`, 0,5). As duas marcas só informam: não interrompem a análise.
+
+## Análises do piloto (exploratórias)
+
+As seções abaixo descrevem as tabelas `piloto_*`, que mantêm o cálculo do piloto. Cada uma ganhou a coluna final `classe` = `exploratoria_piloto`.
 
 ## RQ1: distribuição da atividade de revisão
 

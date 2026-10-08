@@ -218,9 +218,24 @@ def _parse_analysis(root: TomlSection) -> AnalysisSettings:
             ),
             reliability_min=_optional_number(section, "reliability_min", defaults.reliability_min),
             mde_target=_optional_number(section, "mde_target", defaults.mde_target),
+            min_prs_per_unit=_optional_integer(
+                section, "min_prs_per_unit", defaults.min_prs_per_unit
+            ),
+            growth_clip_percentiles=_optional_clip(section, defaults.growth_clip_percentiles),
         )
     except ContractViolation as error:
         raise ConfigurationError(str(error)) from error
+
+
+def _optional_clip(section: TomlSection, default: tuple[float, float]) -> tuple[float, float]:
+    if not section.has("growth_clip_percentiles"):
+        return default
+    values = section.number_list("growth_clip_percentiles")
+    if len(values) != len(default):
+        raise ConfigurationError(
+            "analysis.growth_clip_percentiles must be two increasing numbers between 0 and 100"
+        )
+    return (values[0], values[1])
 
 
 def _optional_number(section: TomlSection, key: str, default: float) -> float:

@@ -13,6 +13,7 @@ from revarq.application.analysis.power_report import POWER_HEADER, RELIABILITY_H
 from revarq.application.analysis.rq1 import analyze_rq1
 from revarq.application.analysis.rq2 import analyze_rq2
 from revarq.application.analysis.rq3 import analyze_rq3
+from revarq.application.analysis.rq4 import analyze_rq4
 from revarq.domain.errors import PermanentError, RevarqError
 from revarq.domain.inference.analysis_settings import AnalysisSettings
 from revarq.domain.models.analysis_input import AnalysisInput
@@ -113,12 +114,13 @@ class Analyze:
             ("rq1", lambda: analyze_rq1(loaded.get(), study.stats, charts, sink)),
             ("rq2", lambda: analyze_rq2(loaded.get(), study.stats, charts, sink)),
             ("rq3", lambda: reports.append(analyze_rq3(loaded.get(), context, charts, sink))),
+            ("rq4", lambda: reports.append(analyze_rq4(loaded.get(), context, charts, sink))),
         ]
 
     def _write_gates(self, reports: list[RqReport]) -> None:
         """Grava ``poder`` e ``confiabilidade_sar`` com o que as análises principais entregaram.
 
-        A confiabilidade é a mesma em todas as análises (mesmos dados e semente); vale a da
+        A confiabilidade é a mesma em todas as análises (mesmos PRs e semente); vale a da
         primeira que rodou. Sem nenhuma análise principal, nada é gravado.
         """
         if not reports:

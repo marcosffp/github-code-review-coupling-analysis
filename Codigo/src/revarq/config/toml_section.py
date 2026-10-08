@@ -86,6 +86,15 @@ class TomlSection:
             raise self._type_error(key, "a list of strings")
         return tuple(value)
 
+    def number_list(self, key: str) -> tuple[float, ...]:
+        value = self._require(key)
+        numbers = isinstance(value, list) and all(
+            isinstance(item, int | float) and not isinstance(item, bool) for item in value
+        )
+        if not isinstance(value, list) or not numbers:
+            raise self._type_error(key, "a list of numbers")
+        return tuple(float(item) for item in value)
+
     def choice[E: StrEnum](self, key: str, enum_type: type[E]) -> E:
         raw = self.string(key)
         try:

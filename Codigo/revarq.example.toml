@@ -87,3 +87,5 @@ ai_agent_logins = []     # logins de agentes de IA além da lista padrão (marca
 # bootstrap_replicates = 2000  # reamostragens do bootstrap de repositórios inteiros
 # reliability_min = 0.5        # [calibrar] G8: confiabilidade split-half mínima do SAR por unidade (confiabilidade_sar.csv)
 # mde_target = 0.15            # [calibrar] G10: ρ mínimo detectável conservador aceitável (poder.csv)
+# min_prs_per_unit = 3         # [calibrar] RQ4: mínimo de PRs por unidade módulo x janela
+# growth_clip_percentiles = [1, 99]  # [calibrar] RQ4: percentis em que o crescimento relativo é limitado

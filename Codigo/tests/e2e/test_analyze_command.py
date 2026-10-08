@@ -167,6 +167,9 @@ def test_the_protocol_analyses_run_end_to_end_on_either_backend(
         "rq3_principal.csv",
         "rq3_secundarias.csv",
         "rq3_robustez.csv",
+        "rq4_principal.csv",
+        "rq4_secundarias.csv",
+        "rq4_robustez.csv",
         "poder.csv",
         "confiabilidade_sar.csv",
     }
