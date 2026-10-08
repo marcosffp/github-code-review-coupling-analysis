@@ -10,6 +10,7 @@ from revarq.adapters.storage.schema import Schema
 from revarq.adapters.storage.schemas.coupling import COUPLING_SCHEMA
 from revarq.adapters.storage.schemas.deltas import DELTAS_SCHEMA
 from revarq.adapters.storage.schemas.edges import EDGES_SCHEMA
+from revarq.adapters.storage.schemas.module_windows import MODULE_WINDOWS_SCHEMA
 from revarq.adapters.storage.schemas.modules import MODULE_SUMMARIES_SCHEMA, MODULES_SCHEMA
 from revarq.adapters.storage.schemas.pr_edges import PR_EDGES_SCHEMA
 from revarq.adapters.storage.schemas.pull_request_commits import PULL_REQUEST_COMMITS_SCHEMA
@@ -58,7 +59,7 @@ class CsvContractLoader:
         self._backend = backend
 
     def load(self, member: Member, justified: frozenset[RepoId]) -> LoadedContract:
-        """Lê os dezoito arquivos ``_Pn``; erro de leitura e chave repetida viram violações.
+        """Lê os dezenove arquivos ``_Pn``; erro de leitura e chave repetida viram violações.
 
         Os arquivos aparecem nas violações pelo nome do schema (``pr_dados.csv``), o
         integrante já consta no relatório. A violação ``format`` cobre também os
@@ -85,6 +86,7 @@ class CsvContractLoader:
             unresolved_imports=self._read(UNRESOLVED_IMPORTS_SCHEMA, member, violations),
             snapshot_modules=self._read(SNAPSHOT_MODULES_SCHEMA, member, violations),
             pr_edges=self._read(PR_EDGES_SCHEMA, member, violations),
+            module_windows=self._read(MODULE_WINDOWS_SCHEMA, member, violations),
         )
         return LoadedContract(dataset, tuple(violations))
 

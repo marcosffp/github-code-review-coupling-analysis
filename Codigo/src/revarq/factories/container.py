@@ -38,6 +38,7 @@ from revarq.adapters.storage.schemas.candidates import CANDIDATES_SCHEMA
 from revarq.adapters.storage.schemas.coupling import COUPLING_SCHEMA
 from revarq.adapters.storage.schemas.deltas import DELTAS_SCHEMA
 from revarq.adapters.storage.schemas.edges import EDGES_SCHEMA
+from revarq.adapters.storage.schemas.module_windows import MODULE_WINDOWS_SCHEMA
 from revarq.adapters.storage.schemas.modules import MODULE_SUMMARIES_SCHEMA, MODULES_SCHEMA
 from revarq.adapters.storage.schemas.pr_edges import PR_EDGES_SCHEMA
 from revarq.adapters.storage.schemas.progress import PROGRESS_SCHEMA
@@ -81,6 +82,10 @@ from revarq.application.selection.github_evidence import GitHubEvidence
 from revarq.application.selection.selection_criteria import selection_criteria
 from revarq.application.snapshot_source import SnapshotSource
 from revarq.application.stages.aggregate_coupling import AggregateCoupling, CouplingInputs
+from revarq.application.stages.aggregate_module_windows import (
+    AggregateModuleWindows,
+    ModuleWindowInputs,
+)
 from revarq.application.stages.analyze import Analyze
 from revarq.application.stages.check_repository import CheckRepository
 from revarq.application.stages.collect_pull_requests import CollectPullRequests
@@ -169,6 +174,7 @@ _CONSOLIDATED_SCHEMAS: Final[tuple[Schema[Any], ...]] = (
     UNRESOLVED_IMPORTS_SCHEMA,
     SNAPSHOT_MODULES_SCHEMA,
     PR_EDGES_SCHEMA,
+    MODULE_WINDOWS_SCHEMA,
 )
 _NO_REASON: Final = "no reason recorded"
 _ALREADY_CSV_NOTICE: Final = (
@@ -497,6 +503,23 @@ class Container:
             checkout=self.checkout,
             extractors=self.snapshot_extractors,
             store=StorageSnapshotGraphStore(self.storage, self._config.run.member.value),
+            progress=self.progress,
+            logger=self.logger,
+        )
+
+    def aggregate_module_windows(self) -> AggregateModuleWindows:
+        inputs = ModuleWindowInputs(
+            roster=self._reader(REPOS_SCHEMA),
+            snapshots=self._reader(SNAPSHOTS_SCHEMA),
+            modules=self._reader(MODULES_SCHEMA),
+            module_counts=self._reader(SNAPSHOT_MODULES_SCHEMA),
+            edges=self._reader(SNAPSHOT_EDGES_SCHEMA),
+            pull_requests=self._reader(PULL_REQUESTS_SCHEMA),
+            pr_edges=self._reader(PR_EDGES_SCHEMA),
+        )
+        return AggregateModuleWindows(
+            inputs,
+            self._writer(MODULE_WINDOWS_SCHEMA),
             progress=self.progress,
             logger=self.logger,
         )

@@ -11,6 +11,7 @@ import pytest
 from revarq.adapters.storage.backend import StorageBackend
 from revarq.adapters.storage.csv.csv_storage_backend import CsvStorageBackend
 from revarq.adapters.storage.schema import Schema
+from revarq.adapters.storage.schemas.module_windows import MODULE_WINDOWS_SCHEMA
 from revarq.adapters.storage.schemas.modules import MODULE_SUMMARIES_SCHEMA, MODULES_SCHEMA
 from revarq.adapters.storage.schemas.pr_edges import PR_EDGES_SCHEMA
 from revarq.adapters.storage.schemas.progress import PROGRESS_SCHEMA
@@ -45,6 +46,7 @@ from tests.fakes.detail_builders import (
     review_row,
 )
 from tests.fakes.module_builders import module_row, module_summary
+from tests.fakes.module_window_builders import module_window_row
 from tests.fakes.pr_edge_builders import (
     failed_pr_edge_row,
     pr_edge_row,
@@ -440,3 +442,49 @@ def test_a_batch_of_pr_edge_rows_replaces_only_its_pull_requests(backend: Storag
         ("o__r", 1, "falha"),
         ("o__r", 2, "ok"),
     ]
+
+
+def test_the_module_window_rows_round_trip_with_their_empty_cells(backend: StorageBackend) -> None:
+    first = module_window_row(
+        "a",
+        1,
+        previous_window=None,
+        previous_boundary=None,
+        relative_growth=None,
+        absolute_growth=None,
+        growth_per_30_days=None,
+    )
+    from_zero = module_window_row(
+        "a", 2, previous_boundary=0, absolute_growth=3, relative_growth=None
+    )
+    records = [
+        first,
+        from_zero,
+        module_window_row(
+            "b", 2, boundary=1, absolute_growth=-1, relative_growth=-0.5, growth_per_30_days=-0.5
+        ),
+    ]
+    backend.writer(MODULE_WINDOWS_SCHEMA, "P1").overwrite(records)
+
+    assert sorted(backend.reader(MODULE_WINDOWS_SCHEMA, "P1").read_all(), key=repr) == sorted(
+        records, key=repr
+    )
+
+
+def test_replacing_the_module_windows_of_one_repository_keeps_the_others(
+    backend: StorageBackend,
+) -> None:
+    writer = backend.writer(MODULE_WINDOWS_SCHEMA, "P1")
+    writer.overwrite([module_window_row("a", 2), module_window_row("a", 2, "x/y")])
+
+    writer.replace_matching(
+        lambda row: row.repo_id.value == "o__r",
+        [
+            module_window_row(
+                "b", 2, boundary=4, absolute_growth=2, relative_growth=1.0, growth_per_30_days=2.0
+            )
+        ],
+    )
+
+    read = backend.reader(MODULE_WINDOWS_SCHEMA, "P1").read_all()
+    assert sorted((r.repo_id.value, r.module) for r in read) == [("o__r", "b"), ("x__y", "a")]

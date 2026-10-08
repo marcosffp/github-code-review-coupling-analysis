@@ -427,7 +427,7 @@ uv run revarq-compute-delta --config revarq.toml --force
 
 ## Etapa 8: validar os arquivos do integrante
 
-**O que faz.** Confere os dezoito arquivos `_Pn` do integrante (os seis do contrato, `snapshots`, as cinco tabelas de detalhe do PR, as duas do layout de módulos, as três do grafo por snapshot e `pr_arestas`) contra as regras da seção 3.9 do plano piloto e as do censo, e grava o relatório. Cada integrante roda antes de entregar os arquivos.
+**O que faz.** Confere os dezenove arquivos `_Pn` do integrante (os seis do contrato, `snapshots`, as cinco tabelas de detalhe do PR, as duas do layout de módulos, as três do grafo por snapshot, `pr_arestas` e `modulo_janela`) contra as regras da seção 3.9 do plano piloto e as do censo, e grava o relatório. Cada integrante roda antes de entregar os arquivos.
 
 ```bash
 uv run revarq-validate --config revarq.toml
@@ -445,7 +445,7 @@ O comando também mostra as violações como unidades que falharam e termina com
 
 Além das regras abaixo, a validação confere o controle de qualidade da coleta de PRs (`logs/qc_coleta_Pn.csv`, descrito na etapa 4): para cada repositório em que `ok` é falso, ou que tem PRs e não tem linha de controle, o relatório traz `[collection_qc_failed] qc_coleta.csv <repo_id>: <motivo>`. A validação regrava o arquivo com a contagem atual do armazenamento.
 
-**As regras.** São dezenove regras, e cada uma é uma classe de `domain/validation/`:
+**As regras.** São vinte regras, e cada uma é uma classe de `domain/validation/`:
 
 | Regra (código) | O que confere |
 |---|---|
@@ -467,6 +467,7 @@ Além das regras abaixo, a validação confere o controle de qualidade da coleta
 | `unresolved_ratio_within_limit` | Para cada repositório com dados de snapshot: todo snapshot com arestas ou módulos tem o registro de `nao_resolvidos` completo (uma linha por tipo, L14) e a razão `(workspace + alias) / arestas medidas`, agregada nos snapshots, não passa de `[study] unresolved_ratio_max` (veja a etapa `extract-snapshot-edges`). Grava também `logs/extratibilidade_Pn.csv`. |
 | `pr_edges_cover_the_census` | Todo PR com `janela_fixa` e ao menos um arquivo de produção tem uma linha em `pr_arestas` (veja a etapa `extract-pr-edges`). Acusa os PRs sem linha. |
 | `pr_edges_consistency` | `churn_total = churn_entre + churn_intra`, `|delta_fronteira| <= churn_entre`, versões por arquivo e marcas coerentes com `pr_dados` e `pr_arquivos`. |
+| `module_window_complete` | Para cada repositório com `snapshot_modulos`: `modulo_janela` tem uma linha para cada par (módulo de `modulos`, janela de `snapshot_modulos`), e nenhuma a mais (veja a etapa `aggregate-module-windows`). Acusa um par por violação. |
 | `delta_sample_consistency` | `amostra_delta = 1` se e somente se há linha em `delta_pr`, não há `delta_pr` sem PR e cada titular tem exatamente 3 PRs na amostra, e cada PR da amostra cumpre a regra de elegibilidade (autor que não é bot nem `ghost`, revisão humana e arquivo de produção). |
 
 Os limites das regras (6 releases, 20 PRs e 3 PRs de ΔI) são os padrões do código e não mudam com `[selection]`.
@@ -474,7 +475,7 @@ Os limites das regras (6 releases, 20 PRs e 3 PRs de ΔI) são os padrões do c�
 Duas violações vêm da leitura, não de regras:
 
 - `format`: o arquivo não pôde ser lido (cabeçalho com colunas faltando, sobrando ou fora de ordem; número de células errado; valor fora do formato, como SHA que não tem 40 caracteres, data fora de UTC, `NA` ou `-` no lugar de vazio; ou registro que quebra uma invariante, como `merged_at` antes de `created_at`, `arquivos_discutidos` maior que `n_arquivos_producao`, ou este maior que `arquivos_alterados` ou `i` fora de [0, 1]). A leitura descarta o arquivo inteiro, então as regras seguintes o veem vazio. Corrija o `format` primeiro.
-- `duplicate_key`: a mesma chave aparece mais de uma vez no arquivo (vale para as dezoito tabelas).
+- `duplicate_key`: a mesma chave aparece mais de uma vez no arquivo (vale para as dezenove tabelas).
 
 **Justificativas.** Um titular com menos de 20 PRs coletados só passa se estiver em `logs/justificativas_Pn.txt`, uma linha por repositório no formato `<repo_id>: <motivo>`. Linhas vazias e linhas que começam com `#` são ignoradas. A justificativa vale só para a regra `minimum_pull_requests`. Uma linha mal formada (sem `:`, motivo vazio ou `repo_id` inválido) é erro de configuração, com o número da linha, e o comando termina com código 2. Exemplo do arquivo:
 
@@ -641,6 +642,33 @@ uv run revarq-extract-pr-edges --config revarq.toml --only apache__kafka --force
 **Unidade e lotes.** Unidade = PR (`owner__name#número`), grupo de paralelismo = repositório. Os PRs de um repositório vão em lotes de 50 na ordem do merge: um pedido de extração por lote (um processo `git cat-file` por lote), `pr_arestas` e depois `pr_dados` gravados por lote (cada gravação é atômica; não há transação entre as duas tabelas, e a ordem mais o checkpoint por PR tornam a repetição segura). Se o pedido do lote falha, cada PR é refeito sozinho. A retomada pula os PRs `ok`; os `falha` são refeitos. Com `--jobs` maior que 1 os repositórios rodam em paralelo e o resultado é o mesmo (menos `tempo_ms`).
 
 **Validação.** `pr_edges_cover_the_census` (todo PR com `janela_fixa` e arquivo de produção tem linha) e `pr_edges_consistency` (`churn_total = churn_entre + churn_intra`, `|delta_fronteira| <= churn_entre`, versões por arquivo, contagem de arquivos e marcas contra `pr_dados`/`pr_arquivos`). Até a etapa rodar, a primeira regra acusa os PRs sem linha.
+
+## Fronteira por módulo e janela (`aggregate-module-windows`)
+
+**O que faz.** Conta, para cada módulo do layout congelado e cada janela com snapshot, as arestas de fronteira (protocolo 6.3, RQ4) e o crescimento delas de uma janela com snapshot para a seguinte. Só lê tabelas já gravadas; não usa git nem rede. Roda depois de `extract-snapshot-edges` e `extract-pr-edges`.
+
+```bash
+uv run revarq-aggregate-module-windows --config revarq.toml
+uv run revarq-aggregate-module-windows --config revarq.toml --only apache__kafka --force --jobs 4
+```
+
+**Lê.** `repos_Pn` (titulares e reservas), `snapshots` (o fim de cada janela), `modulos` (o layout), `snapshot_modulos` (as janelas com snapshot extraído e os arquivos de cada módulo), `arestas_snapshot`, `pr_dados` (`janela_fixa`) e `pr_arestas` (`status` e `modulos_tocados`).
+
+**Definições.**
+
+- **Janela com snapshot** = janela que tem linhas em `snapshot_modulos` (o snapshot foi extraído por inteiro). Janela sem snapshot, ou só com arestas soltas de uma gravação interrompida, não gera linha.
+- **`b`** = número de arestas `entre` do snapshot que entram no módulo ou saem dele. Cada aresta (par de arquivos) é contada **uma vez** no par (módulo de origem, módulo de destino): uma aresta de A para B soma 1 a `b(A)` e 1 a `b(B)`, nunca 2 a um só módulo. Duas arestas entre o mesmo par de módulos (arquivos diferentes) contam as duas. `intra` e `ignorada` não contam. Um módulo sem arestas tem `b = 0`.
+- **`b_anterior`** = `b` da janela anterior **com snapshot**; janelas sem snapshot são puladas. A primeira janela com snapshot não tem anterior, e então `janela_anterior`, `b_anterior` e os três crescimentos ficam vazios. Um módulo que só passa a existir depois tem `n_arquivos = 0` e `b = 0` nas janelas anteriores (o layout é congelado), então `b_anterior = 0`.
+- **`crescimento_absoluto`** = `b - b_anterior`. **`crescimento_relativo`** = `(b - b_anterior) / b_anterior`, vazio se `b_anterior = 0`. Com uma lacuna de janelas sem snapshot, os dois cobrem o intervalo inteiro entre as duas janelas com snapshot.
+- **`crescimento_por_30_dias`** = `crescimento_absoluto` dividido pelos dias entre os fins das duas janelas (`data_fim` de `snapshots`) vezes 30; com a grade de 30 dias é `crescimento_absoluto / (janela - janela_anterior)`, então a lacuna é normalizada. Os valores reais saem com 4 casas.
+- **`n_prs_que_tocaram`** = PRs de `pr_dados` com `janela_fixa` igual à janela, com `status` `ok` em `pr_arestas`, cujos `modulos_tocados` incluem o módulo. `n_prs_total_da_janela` = todos os PRs de `pr_dados` com aquela `janela_fixa`, de qualquer `status` ou sem linha em `pr_arestas`; `n_prs_ok_da_janela` = os que têm `status` `ok`.
+- **Valores brutos.** Nenhuma winsorização em [p1, p99] e nenhum mínimo de PRs por unidade: ambos são da análise (Plano 11).
+
+**Escreve.** `dados/modulo_janela_Pn` (colunas: `repo_id`, `modulo`, `janela`, `n_arquivos`, `janela_anterior`, `b`, `b_anterior`, `crescimento_relativo`, `crescimento_absoluto`, `crescimento_por_30_dias`, `n_prs_que_tocaram`, `n_prs_total_da_janela`, `n_prs_ok_da_janela`; chave `repo_id`, `modulo`, `janela`), com uma linha por módulo do layout e por janela com snapshot.
+
+**Unidade.** Um repositório (`owner__name`, checkpoint `aggregate-module-windows`), que substitui as linhas dele. Repositório sem `snapshot_modulos` não tem unidade (registrado como pulado). Um módulo do layout sem contagem em algum snapshot (o `define-modules` foi refeito depois do `extract-snapshot-edges`) falha só a unidade, com a dica de rodar as duas etapas de novo. As tabelas são lidas uma vez por execução, então `--jobs` não muda o resultado.
+
+**Validação.** `module_window_complete`.
 
 ## Extrair as arestas de cada snapshot (`extract-snapshot-edges`)
 

@@ -14,8 +14,10 @@ Itens da seção 3.9 que não viram regra aqui, e onde cada um é garantido:
   duas regras seguintes: arquivo de produção sem dono e módulo contêiner;
 - o grafo por snapshot (``arestas_snapshot``, ``nao_resolvidos`` e ``snapshot_modulos``) é
   conferido pela última regra: registro de não resolvidos completo e razão dentro do corte;
-- as respostas de acoplamento por PR (``pr_arestas``) são conferidas pelas duas últimas regras:
+- as respostas de acoplamento por PR (``pr_arestas``) são conferidas pelas duas regras seguintes:
   cobertura do censo e coerência das respostas;
+- a fronteira por módulo e janela (``modulo_janela``) é conferida pela última regra: uma linha por
+  módulo do layout e por janela com snapshot;
 - chave duplicada, e coluna ou formato inválido: o ``CsvContractLoader`` as reporta como
   as violações ``duplicate_key`` e ``format``, e o escritor CSV recusa chave repetida na escrita.
 """
@@ -31,6 +33,7 @@ from revarq.domain.validation.file_count_matches_rows import FileCountMatchesRow
 from revarq.domain.validation.fixed_window_matches_merge_date import FixedWindowMatchesMergeDate
 from revarq.domain.validation.instability_matches_coupling import InstabilityMatchesCoupling
 from revarq.domain.validation.minimum_pull_requests import MinimumPullRequests
+from revarq.domain.validation.module_window_complete import ModuleWindowComplete
 from revarq.domain.validation.modules_cover_the_layout import ModulesCoverTheLayout
 from revarq.domain.validation.no_container_module import NoContainerModule
 from revarq.domain.validation.pr_edges_consistency import PrEdgesConsistency
@@ -73,4 +76,5 @@ def default_validation_rules(
         UnresolvedRatioWithinLimit(unresolved_ratio_max),
         PrEdgesCoverTheCensus(),
         PrEdgesConsistency(),
+        ModuleWindowComplete(),
     )
