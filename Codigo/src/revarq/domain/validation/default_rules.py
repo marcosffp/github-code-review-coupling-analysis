@@ -18,6 +18,7 @@ Itens da seção 3.9 que não viram regra aqui, e onde cada um é garantido:
   cobertura do censo e coerência das respostas;
 - a fronteira por módulo e janela (``modulo_janela``) é conferida pela última regra: uma linha por
   módulo do layout e por janela com snapshot;
+- o gate da extração local ao diff (``diff_local``) é conferido pela última regra;
 - chave duplicada, e coluna ou formato inválido: o ``CsvContractLoader`` as reporta como
   as violações ``duplicate_key`` e ``format``, e o escritor CSV recusa chave repetida na escrita.
 """
@@ -26,6 +27,7 @@ from revarq.domain.rules.fixed_window_grid import FixedWindowGrid
 from revarq.domain.validation.child_rows_have_pull_request import ChildRowsHavePullRequest
 from revarq.domain.validation.comment_count_matches_rows import CommentCountMatchesRows
 from revarq.domain.validation.delta_sample_consistency import DeltaSampleConsistency
+from revarq.domain.validation.diff_local_gate import DiffLocalGate
 from revarq.domain.validation.edge_commits_are_known import EdgeCommitsAreKnown
 from revarq.domain.validation.edge_paths_are_relative import EdgePathsAreRelative
 from revarq.domain.validation.extractor_consistent_per_repo import ExtractorConsistentPerRepo
@@ -49,12 +51,15 @@ __all__ = ["default_validation_rules"]
 
 
 def default_validation_rules(
-    grid: FixedWindowGrid | None = None, unresolved_ratio_max: float = 0.3
+    grid: FixedWindowGrid | None = None,
+    unresolved_ratio_max: float = 0.3,
+    diff_local_min_agreement: float = 0.95,
 ) -> tuple[ValidationRule, ...]:
     """As regras da 3.9; ``grid`` (``[study]``) liga a cobertura dos snapshots.
 
     ``unresolved_ratio_max`` é o corte de ``[study] unresolved_ratio_max`` da regra de
-    extratibilidade.
+    extratibilidade; ``diff_local_min_agreement`` é o de ``[study] diff_local_min_agreement`` do
+    gate da extração local ao diff.
     """
     return (
         WindowMatchesReleases(),
@@ -77,4 +82,5 @@ def default_validation_rules(
         PrEdgesCoverTheCensus(),
         PrEdgesConsistency(),
         ModuleWindowComplete(),
+        DiffLocalGate(diff_local_min_agreement),
     )

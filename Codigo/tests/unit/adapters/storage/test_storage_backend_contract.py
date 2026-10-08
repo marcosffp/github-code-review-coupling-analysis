@@ -11,6 +11,7 @@ import pytest
 from revarq.adapters.storage.backend import StorageBackend
 from revarq.adapters.storage.csv.csv_storage_backend import CsvStorageBackend
 from revarq.adapters.storage.schema import Schema
+from revarq.adapters.storage.schemas.diff_local import DIFF_LOCAL_SCHEMA
 from revarq.adapters.storage.schemas.module_windows import MODULE_WINDOWS_SCHEMA
 from revarq.adapters.storage.schemas.modules import MODULE_SUMMARIES_SCHEMA, MODULES_SCHEMA
 from revarq.adapters.storage.schemas.pr_edges import PR_EDGES_SCHEMA
@@ -45,6 +46,7 @@ from tests.fakes.detail_builders import (
     inline_row,
     review_row,
 )
+from tests.fakes.diff_local_builders import diff_local_row, failed_diff_local_row
 from tests.fakes.module_builders import module_row, module_summary
 from tests.fakes.module_window_builders import module_window_row
 from tests.fakes.pr_edge_builders import (
@@ -488,3 +490,24 @@ def test_replacing_the_module_windows_of_one_repository_keeps_the_others(
 
     read = backend.reader(MODULE_WINDOWS_SCHEMA, "P1").read_all()
     assert sorted((r.repo_id.value, r.module) for r in read) == [("o__r", "b"), ("x__y", "a")]
+
+
+def test_the_diff_local_rows_of_both_statuses_round_trip(backend: StorageBackend) -> None:
+    records = [
+        diff_local_row(1),
+        diff_local_row(2, local_edges=3, full_edges=3, only_local=1, only_full=1, agreement=0.5),
+        failed_diff_local_row(3),
+    ]
+    backend.writer(DIFF_LOCAL_SCHEMA, "P1").overwrite(records)
+
+    assert backend.reader(DIFF_LOCAL_SCHEMA, "P1").read_all() == records
+
+
+def test_a_repository_of_diff_local_rows_is_replaced_as_a_whole(backend: StorageBackend) -> None:
+    writer = backend.writer(DIFF_LOCAL_SCHEMA, "P1")
+    writer.overwrite([diff_local_row(1), diff_local_row(2), diff_local_row(1, "a/b")])
+
+    writer.replace_matching(lambda row: row.repo_id.value == "o__r", [failed_diff_local_row(5)])
+
+    read = backend.reader(DIFF_LOCAL_SCHEMA, "P1").read_all()
+    assert sorted((r.repo_id.value, r.pr_id) for r in read) == [("a__b", 1), ("o__r", 5)]

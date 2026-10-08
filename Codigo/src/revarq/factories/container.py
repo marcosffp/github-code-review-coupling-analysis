@@ -12,6 +12,7 @@ import httpx
 from revarq.adapters.analysis.analysis_statistics import AnalysisStatistics
 from revarq.adapters.analysis.csv_analysis_sink import CsvAnalysisSink
 from revarq.adapters.analysis.matplotlib_renderer import MatplotlibChartRenderer
+from revarq.adapters.extractors.git_commit_diff_lister import GitCommitDiffLister
 from revarq.adapters.extractors.git_commit_file_lister import GitCommitFileLister
 from revarq.adapters.extractors.git_diff_import_extractor import GitDiffImportExtractor
 from revarq.adapters.extractors.git_object_reader import GitObjectReader
@@ -37,6 +38,7 @@ from revarq.adapters.storage.schema import Schema
 from revarq.adapters.storage.schemas.candidates import CANDIDATES_SCHEMA
 from revarq.adapters.storage.schemas.coupling import COUPLING_SCHEMA
 from revarq.adapters.storage.schemas.deltas import DELTAS_SCHEMA
+from revarq.adapters.storage.schemas.diff_local import DIFF_LOCAL_SCHEMA
 from revarq.adapters.storage.schemas.edges import EDGES_SCHEMA
 from revarq.adapters.storage.schemas.module_windows import MODULE_WINDOWS_SCHEMA
 from revarq.adapters.storage.schemas.modules import MODULE_SUMMARIES_SCHEMA, MODULES_SCHEMA
@@ -101,6 +103,7 @@ from revarq.application.stages.extract_pr_edges import ExtractPrEdges
 from revarq.application.stages.extract_snapshot_edges import ExtractSnapshotEdges
 from revarq.application.stages.select_repositories import EvaluateCandidates, SelectRepositories
 from revarq.application.stages.validate_data import ExtractabilityOutput, ValidateData
+from revarq.application.stages.validate_diff_local import ValidateDiffLocal
 from revarq.application.unit_of_work import RunSummary
 from revarq.config.app_config import AppConfig
 from revarq.config.data_paths import DataPaths
@@ -131,6 +134,7 @@ from revarq.factories.storage_factory import StorageFactory
 from revarq.factories.validation_files import justifications_reader, report_writer, text_writer
 from revarq.ports.clock import Clock, Sleeper
 from revarq.ports.collection_qc_store import CollectionQcStore
+from revarq.ports.commit_diff_lister import CommitDiffLister
 from revarq.ports.commit_file_lister import CommitFileLister
 from revarq.ports.consolidation_file import ConsolidationFile
 from revarq.ports.contract_source import ContractSource
@@ -175,6 +179,7 @@ _CONSOLIDATED_SCHEMAS: Final[tuple[Schema[Any], ...]] = (
     SNAPSHOT_MODULES_SCHEMA,
     PR_EDGES_SCHEMA,
     MODULE_WINDOWS_SCHEMA,
+    DIFF_LOCAL_SCHEMA,
 )
 _NO_REASON: Final = "no reason recorded"
 _ALREADY_CSV_NOTICE: Final = (
@@ -200,6 +205,7 @@ class ContainerOverrides:
     checkout: RepositoryCheckout | None = None
     diff_extractor: DiffImportExtractor | None = None
     commit_files: CommitFileLister | None = None
+    commit_diff: CommitDiffLister | None = None
     extractors: _LanguageChoice[DependencyExtractor] | None = None
     snapshot_extractors: _LanguageChoice[SnapshotExtractor] | None = None
     detectors: _LanguageChoice[ModuleLayoutDetector] | None = None
@@ -539,12 +545,34 @@ class Container:
             logger=self.logger,
         )
 
+    def validate_diff_local(self) -> ValidateDiffLocal:
+        return ValidateDiffLocal(
+            roster_reader=self._reader(REPOS_SCHEMA),
+            pull_request_reader=self._reader(PULL_REQUESTS_SCHEMA),
+            file_reader=self._reader(PULL_REQUEST_FILES_SCHEMA),
+            edge_reader=self._reader(PR_EDGES_SCHEMA),
+            layouts=StorageFrozenLayoutSource(self._reader(MODULES_SCHEMA)),
+            checkout=self.checkout,
+            extractors=self.snapshot_extractors,
+            local_extractor=self._diff_extractor,
+            diff_lister=self._commit_diff_lister,
+            rows_reader=self._reader(DIFF_LOCAL_SCHEMA),
+            rows_writer=self._writer(DIFF_LOCAL_SCHEMA),
+            progress=self.progress,
+            logger=self.logger,
+            sampler=SeededSampler(self._config.run.seed),
+            size=self._config.study.diff_local_gate_prs,
+            summary_writer=text_writer(self.paths.diff_local_summary(self._config.run.member)),
+        )
+
     def validate_data(self) -> ValidateData:
         member = self._config.run.member
         return ValidateData(
             self._contract_source(),
             default_validation_rules(
-                self._config.study.configured_grid(), self._config.study.unresolved_ratio_max
+                self._config.study.configured_grid(),
+                self._config.study.unresolved_ratio_max,
+                self._config.study.diff_local_min_agreement,
             ),
             report_writer(self.paths.validation_report(member)),
             justifications_reader(self.paths.justifications(member)),
@@ -673,6 +701,16 @@ class Container:
     def _commit_files(self) -> CommitFileLister:
         return _chosen(
             self._overrides.commit_files, lambda: GitCommitFileLister(self._object_reader)
+        )
+
+    @cached_property
+    def _commit_diff_lister(self) -> CommitDiffLister:
+        extractors = self._config.extractors
+        return _chosen(
+            self._overrides.commit_diff,
+            lambda: GitCommitDiffLister(
+                self._runner, extractors.git_executable, extractors.command_timeout_seconds
+            ),
         )
 
     @cached_property

@@ -64,5 +64,13 @@ class DataPaths:
     def extractability(self, member: Member) -> Path:
         return self.logs / f"extratibilidade_{member.value}.csv"
 
+    @property
+    def validation(self) -> Path:
+        """Pasta dos arquivos do gate da extração local ao diff (``validacao/``)."""
+        return self.root / "validacao"
+
+    def diff_local_summary(self, member: Member) -> Path:
+        return self.validation / f"diff_local_resumo_{member.value}.csv"
+
     def run_metadata(self, member: Member) -> Path:
         return self.logs / f"metadados_{member.value}.json"
