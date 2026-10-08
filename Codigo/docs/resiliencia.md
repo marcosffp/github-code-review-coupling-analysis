@@ -99,7 +99,7 @@ Reescrever `https://github.com/` para SSH com `url.<base>.insteadOf` no `~/.gitc
 
 ## Checkpoint por unidade
 
-Cada etapa divide o trabalho em unidades (veja a tabela de unidades na página de [etapas](etapas.md)) e registra o resultado de cada uma em `logs/progresso_Pn.csv`:
+Cada etapa divide o trabalho em unidades (veja a tabela de unidades na página de [etapas](etapas.md)) e registra o resultado de cada uma em `logs/progresso_Pn.csv` (com `storage.adapter = "sqlite"`, na tabela `progresso` de `revarq_Pn.sqlite`, com as mesmas colunas):
 
 | Coluna | Conteúdo |
 |---|---|
@@ -111,7 +111,7 @@ Cada etapa divide o trabalho em unidades (veja a tabela de unidades na página d
 
 O fluxo de cada unidade: se o status é `ok` e não há `--force`, pula; senão executa, grava os registros da unidade e só então marca `ok`. Se a unidade falha por `TransientError` ou `PermanentError`, marca `falha` com o motivo. Uma unidade `falha` é tentada de novo na execução seguinte, sem precisar de `--force`.
 
-**Custo constante.** Cada marca **acrescenta uma linha** ao fim do arquivo (com `fsync`), sem reescrevê-lo, e o arquivo é lido uma única vez, para um índice em memória em que a última linha de cada `(etapa, unidade)` vale. O custo de `mark` e de `status_of` não cresce com o número de unidades. Por isso o arquivo pode ter, durante a execução, mais de uma linha para a mesma unidade; ao fim do comando (e na abertura, se for preciso) ele é compactado de forma atômica, ordenado pela chave e com uma linha por unidade, então o arquivo final é o mesmo com qualquer `--jobs`. O formato (cabeçalho e colunas) não mudou, e um arquivo antigo é lido normalmente. Se o processo cair no meio de uma gravação, a última linha fica incompleta; a retomada ignora só essa linha (a unidade é refeita).
+**Custo constante.** Cada marca **acrescenta uma linha** ao fim do arquivo (com `fsync`), sem reescrevê-lo, e o arquivo é lido uma única vez, para um índice em memória em que a última linha de cada `(etapa, unidade)` vale. O custo de `mark` e de `status_of` não cresce com o número de unidades. Por isso o arquivo pode ter, durante a execução, mais de uma linha para a mesma unidade; ao fim do comando (e na abertura, se for preciso) ele é compactado de forma atômica, ordenado pela chave e com uma linha por unidade, então o arquivo final é o mesmo com qualquer `--jobs`. O formato (cabeçalho e colunas) não mudou, e um arquivo antigo é lido normalmente. Se o processo cair no meio de uma gravação, a última linha fica incompleta; a retomada ignora só essa linha (a unidade é refeita). Essa descrição é a do adaptador CSV. No SQLite cada marca é um `upsert` por `(etapa, unidade)` em uma transação (também de custo constante), e não há arquivo para compactar.
 
 ## Gravação de um PR e retomada da coleta
 
@@ -130,12 +130,18 @@ As linhas filhas de um PR são sempre **trocadas** (apagam-se as do PR e inserem
 
 > As gravações de PR do mesmo integrante são serializadas por uma trava do adaptador, então com `--jobs` maior que 1 as gravações de repositórios diferentes acontecem uma de cada vez; o trabalho caro (rede, git) continua em paralelo.
 
+## Controle de qualidade da coleta e metadados
+
+Ao concluir cada repositório, a etapa 4 grava uma linha em `logs/qc_coleta_Pn.csv` que compara a soma das buscas do GitHub (`issueCount`) com os PRs que estão no armazenamento, e conta buscas no teto de 1.000 resultados, PRs truncados e PRs descartados por anomalia. A linha só tem `ok = 1` quando as contas fecham; a etapa 8 regrava a linha com a contagem atual do armazenamento e **reprova** (código 1) se algum repositório está com `ok = 0` ou, tendo PRs, não tem linha. O significado de cada coluna está na página de [etapas](etapas.md) (etapa 4). Como a busca é refeita a cada execução (a partir de `brutos/`), uma coleta retomada continua comparável com o total gravado. Se o repositório ganhar PRs entre duas execuções, o controle reprova e a saída é recoletar com `--force`.
+
+Cada etapa, ao terminar (mesmo com unidades que falharam; não quando aborta), regrava `logs/metadados_Pn.json`. O arquivo existe para auditar a execução (qual código, quais ferramentas, quantas esperas por rate limit) e nunca contém o valor do token.
+
 ## Idempotência
 
 Rodar uma etapa de novo é seguro por três motivos:
 
 1. **Gravação por chave.** Os escritores substituem as linhas da unidade (`replace_matching`, por exemplo todas as linhas do repositório) e gravam as novas. Uma unidade refeita não duplica linhas, e o escritor recusa chaves repetidas.
-2. **Gravação atômica.** Cada arquivo é escrito em um arquivo temporário (oculto, na mesma pasta, com nome `.<arquivo>.<aleatório>.tmp`) e trocado pelo definitivo com `os.replace`. Quem lê nunca vê um arquivo pela metade.
+2. **Gravação atômica.** No CSV, cada arquivo é escrito em um arquivo temporário (oculto, na mesma pasta, com nome `.<arquivo>.<aleatório>.tmp`) e trocado pelo definitivo com `os.replace`. Quem lê nunca vê um arquivo pela metade. No SQLite, cada troca de linhas é uma transação.
 3. **Checkpoint.** Unidades `ok` são puladas.
 
 O que não é atômico: gravar os registros e gravar o checkpoint são duas operações. Se o processo morrer entre elas, a unidade fica sem `ok` e será refeita, e como a gravação é por chave, o resultado é o mesmo.
@@ -200,6 +206,8 @@ Cuidados:
 | `progresso_Pn.csv` | O checkpoint, descrito acima. |
 | `validacao_Pn.txt` | O relatório da validação (`OK` ou uma linha por violação). Sobrescrito a cada execução. |
 | `justificativas_Pn.txt` | Escrito por você: repositórios com menos de 20 PRs coletados aceitos com justificativa. |
+| `qc_coleta_Pn.csv` | Controle de qualidade da coleta de PRs, uma linha por repositório (veja a seção seguinte). CSV com os dois backends. |
+| `metadados_Pn.json` | Metadados da execução (data, hash do código, versões das ferramentas, semente, **nome** da variável do token, contagens de requisições e esperas, unidades com falha). Sobrescrito a cada execução. |
 
 Para listar o que falhou em um integrante:
 
@@ -220,6 +228,7 @@ grep ' FAILURE ' ../dados/logs/execucao_P1.log
 O pipeline não trata `Ctrl+C` nem `SIGTERM` de forma especial: o processo para, a unidade em andamento não é marcada e os arquivos já gravados continuam íntegros por causa da escrita atômica. Para continuar, rode o mesmo comando de novo: as unidades `ok` são puladas e a interrompida é refeita.
 
 - **Queda de rede ou do computador.** Rode de novo. As respostas já recebidas estão em `brutos/`. Arquivos temporários ocultos (`.<nome>.<aleatório>.tmp`) que sobrarem de uma morte abrupta são inofensivos e podem ser apagados.
+- **Banco SQLite.** Enquanto um comando roda, aparecem `revarq_Pn.sqlite-wal` e `revarq_Pn.sqlite-shm` ao lado de `revarq_Pn.sqlite` (modo WAL do SQLite). Uma queda não deixa uma transação pela metade: o banco volta ao último estado confirmado. Para copiar ou compartilhar o banco, faça-o com nenhum comando rodando; para entregar dados ao grupo, prefira `revarq-export-csv` (comportamento geral do SQLite em modo WAL, não testado aqui).
 - **Clone interrompido.** O clone é feito em `work/<repo>.partial` e só então renomeado. Na próxima execução o pipeline apaga o `.partial` anterior e clona de novo.
 - **Rate limit esgotado em todos os tokens.** O pipeline espera o reset sozinho. Se as esperas estourarem o limite (`github.max_rate_limit_waits`), a unidade falha com `TransientError` e basta rodar de novo mais tarde.
 - **Etapa abortada por `ContractViolation`.** Leia a mensagem (`<etapa> aborted: ...`). Ela aponta o arquivo ou a chave com problema. Corrija o dado e rode de novo.
