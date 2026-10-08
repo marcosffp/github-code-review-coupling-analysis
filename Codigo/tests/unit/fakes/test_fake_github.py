@@ -51,7 +51,7 @@ def test_search_returns_results_of_the_language_up_to_the_limit() -> None:
 def test_search_of_unknown_language_is_empty_and_calls_are_counted() -> None:
     fake = FakeRepositorySearch({Language.PYTHON: [_REPO]})
 
-    assert fake.search(Language.JAVA, 1000, 5) == ()
+    assert fake.search(Language.TYPESCRIPT, 1000, 5) == ()
     assert fake.calls == 1
 
 

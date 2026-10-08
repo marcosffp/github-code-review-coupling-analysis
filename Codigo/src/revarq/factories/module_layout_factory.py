@@ -4,7 +4,6 @@ from collections.abc import Callable, Mapping
 from types import MappingProxyType
 from typing import Final
 
-from revarq.adapters.modules.maven_gradle_layout import MavenGradleLayout
 from revarq.adapters.modules.python_package_layout import PythonPackageLayout
 from revarq.adapters.modules.ts_workspace_layout import TsWorkspaceLayout
 from revarq.domain.models.language import Language
@@ -16,7 +15,6 @@ type _Builder = Callable[[], ModuleLayoutDetector]
 
 _DETECTORS: Final[Mapping[Language, _Builder]] = MappingProxyType(
     {
-        Language.JAVA: MavenGradleLayout,
         Language.TYPESCRIPT: TsWorkspaceLayout,
         Language.PYTHON: PythonPackageLayout,
     }

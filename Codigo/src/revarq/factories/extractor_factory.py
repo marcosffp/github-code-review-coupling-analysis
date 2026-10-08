@@ -6,7 +6,6 @@ from types import MappingProxyType
 from typing import Final
 
 from revarq.adapters.extractors.dependency_cruiser_extractor import DependencyCruiserExtractor
-from revarq.adapters.extractors.depends_extractor import DependsExtractor
 from revarq.adapters.extractors.grimp_extractor import GrimpExtractor
 from revarq.config.extractors_config import ExtractorsConfig
 from revarq.domain.models.language import Language
@@ -27,17 +26,6 @@ class _Context:
 type _Builder = Callable[[_Context], DependencyExtractor]
 
 
-def _depends(context: _Context) -> DependencyExtractor:
-    config = context.config
-    return DependsExtractor(
-        context.runner,
-        config.java_executable,
-        config.depends_jar,
-        config.depends_heap,
-        config.command_timeout_seconds,
-    )
-
-
 def _dependency_cruiser(context: _Context) -> DependencyExtractor:
     config = context.config
     return DependencyCruiserExtractor(
@@ -55,7 +43,6 @@ def _grimp(context: _Context) -> DependencyExtractor:
 
 _EXTRACTORS: Final[Mapping[Language, _Builder]] = MappingProxyType(
     {
-        Language.JAVA: _depends,
         Language.TYPESCRIPT: _dependency_cruiser,
         Language.PYTHON: _grimp,
     }

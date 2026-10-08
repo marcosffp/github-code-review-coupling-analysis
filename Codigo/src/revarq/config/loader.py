@@ -26,6 +26,7 @@ from revarq.domain.rules.pull_request_type_table import (
 
 __all__ = ["load_config"]
 
+_REMOVED_EXTRACTOR_KEYS = ("depends_jar", "depends_heap", "java_executable")
 _FLOAT_FIELDS = frozenset({"min_reviewed_ratio", "max_bot_ratio", "min_merged_at_ratio"})
 
 
@@ -41,7 +42,7 @@ def _parse_root(root: TomlSection, path: Path) -> AppConfig:
         run=_parse_run(root.section("run"), path.parent),
         storage=_parse_storage(root.section("storage")),
         github=_parse_github(root.section("github")),
-        extractors=_parse_extractors(root.section("extractors"), path.parent),
+        extractors=_parse_extractors(root.section("extractors")),
         selection=_parse_selection(root.section("selection")),
         criteria=_parse_criteria(root.section("criteria")),
         bots=_parse_bots(root.section("bots")),
@@ -87,14 +88,13 @@ def _parse_github_strategies(section: TomlSection) -> GitHubStrategies:
 
 
 def _parse_manifest_files(section: TomlSection) -> dict[Language, tuple[str, ...]]:
+    _reject_removed_keys(section, "github.manifest_files", ("java",))
     return {language: section.string_list(language.value) for language in Language}
 
 
-def _parse_extractors(section: TomlSection, base_dir: Path) -> ExtractorsConfig:
+def _parse_extractors(section: TomlSection) -> ExtractorsConfig:
+    _reject_removed_keys(section, "extractors", _REMOVED_EXTRACTOR_KEYS)
     return ExtractorsConfig(
-        depends_jar=_parse_depends_jar(section, base_dir),
-        depends_heap=section.string("depends_heap"),
-        java_executable=section.string("java_executable"),
         dependency_cruiser_version=section.string("dependency_cruiser_version"),
         typescript_version=section.string("typescript_version"),
         npx_executable=section.string("npx_executable"),
@@ -182,8 +182,11 @@ def _parse_pr_type_table(run: TomlSection, base_dir: Path) -> PullRequestTypeTab
     return load_pr_type_table((base_dir / raw).resolve())
 
 
-def _parse_depends_jar(section: TomlSection, base_dir: Path) -> Path:
-    raw = section.string("depends_jar")
-    if not raw.strip():
-        raise ConfigurationError("extractors.depends_jar must not be blank")
-    return (base_dir / raw).resolve()
+def _reject_removed_keys(section: TomlSection, prefix: str, removed: tuple[str, ...]) -> None:
+    """Chave do Java no ``revarq.toml`` é recusada, nunca ignorada em silêncio."""
+    for key in removed:
+        if section.has(key):
+            raise ConfigurationError(
+                f"{prefix}.{key} was removed: Java is out of the study (protocol L15/D1); "
+                f"delete the key from revarq.toml"
+            )

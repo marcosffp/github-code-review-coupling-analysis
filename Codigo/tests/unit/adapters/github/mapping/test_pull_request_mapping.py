@@ -50,12 +50,12 @@ def test_maps_the_full_fixture() -> None:
     assert pr.review_comments == (
         ReviewComment(
             Account("bob"),
-            "src/main/java/pay/Gateway.java",
+            "src/pay/gateway.py",
             datetime(2025, 3, 2, 9, 30, tzinfo=UTC),
         ),
         ReviewComment(
             Account("alice"),
-            "src/main/java/pay/Gateway.java",
+            "src/pay/gateway.py",
             datetime(2025, 3, 2, 9, 45, tzinfo=UTC),
         ),
     )
@@ -67,7 +67,7 @@ def test_maps_the_full_fixture() -> None:
         PullRequestCommit(Sha("b" * 40), datetime(2025, 3, 1, 8, 0, tzinfo=UTC)),
     )
     assert pr.files == (
-        ChangedFile("src/main/java/pay/Gateway.java", 120, 15),
+        ChangedFile("src/pay/gateway.py", 120, 15),
         ChangedFile("README.md", 3, 0),
     )
 
@@ -97,21 +97,21 @@ def test_ghost_author_and_ghost_review_author() -> None:
 
 
 def test_thread_path_is_used_for_its_comments() -> None:
-    threads = {"nodes": [_thread("src/A.java", "src/Other.java")]}
+    threads = {"nodes": [_thread("src/a.py", "src/other.py")]}
     node = {**_node(), "reviewThreads": threads}
 
     pr = pull_request_from_node(JsonReader(node))
 
-    assert [comment.path for comment in pr.review_comments] == ["src/A.java"]
+    assert [comment.path for comment in pr.review_comments] == ["src/a.py"]
 
 
 def test_null_thread_path_falls_back_to_comment_path() -> None:
-    threads = {"nodes": [_thread(None, "src/Other.java")]}
+    threads = {"nodes": [_thread(None, "src/other.py")]}
     node = {**_node(), "reviewThreads": threads}
 
     pr = pull_request_from_node(JsonReader(node))
 
-    assert [comment.path for comment in pr.review_comments] == ["src/Other.java"]
+    assert [comment.path for comment in pr.review_comments] == ["src/other.py"]
 
 
 def test_null_merge_commit() -> None:
@@ -158,7 +158,7 @@ def test_null_connection_is_permanent_error_naming_it(connection: str) -> None:
 
 
 def test_null_thread_comments_connection_is_permanent_error() -> None:
-    thread = {"path": "src/A.java", "comments": None}
+    thread = {"path": "src/a.py", "comments": None}
     node = {**_node(), "reviewThreads": {"nodes": [thread]}}
     expected = r"reviewThreads\.nodes\[0\]\.comments: connection is null"
 

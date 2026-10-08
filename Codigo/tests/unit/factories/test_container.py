@@ -190,7 +190,6 @@ def test_logger_writes_to_the_member_log_file(tmp_path: Path) -> None:
 
 
 _MEMBERS_OF = {
-    Language.JAVA: (Member.P1, Member.P2),
     Language.TYPESCRIPT: (Member.P3, Member.P4),
     Language.PYTHON: (Member.P5, Member.P6),
 }
@@ -201,7 +200,7 @@ def _candidate(language: Language, number: int) -> CandidateRecord:
     return CandidateRecord(repo, language, True, None, 6, 2000, 0.9, 0.1)
 
 
-def test_the_draw_writes_the_six_member_files_with_their_positions(tmp_path: Path) -> None:
+def test_the_draw_writes_the_member_files_with_their_positions(tmp_path: Path) -> None:
     config = build_app_config(tmp_path, _MEMBER)
     selection = SelectionConfig(starters_per_language=2, reserves_per_language=2)
     config = replace(config, selection=selection)
@@ -239,9 +238,9 @@ def test_a_roster_with_two_languages_fails_when_the_pull_request_stage_is_built(
     tmp_path: Path,
 ) -> None:
     with _container(tmp_path) as container:
-        _write_roster(container, [Language.PYTHON, Language.JAVA])
+        _write_roster(container, [Language.PYTHON, Language.TYPESCRIPT])
 
-        with pytest.raises(ContractViolation, match="single language, found: java, python"):
+        with pytest.raises(ContractViolation, match="single language, found: python, typescript"):
             container.collect_pull_requests()
 
 

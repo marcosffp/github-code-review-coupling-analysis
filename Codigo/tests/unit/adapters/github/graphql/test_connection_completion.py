@@ -137,7 +137,7 @@ def test_thread_comments_are_completed_by_the_thread_id() -> None:
         "pageInfo": {"hasNextPage": False, "endCursor": None},
         "nodes": [comment],
     }
-    assert completed_thread["path"] == "src/main/java/pay/Gateway.java"
+    assert completed_thread["path"] == "src/pay/gateway.py"
     assert _variables(fake, 0) == {"id": "THREAD_1", "after": None}
     body = fake.requests[0].json_body
     assert body is not None

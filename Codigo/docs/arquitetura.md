@@ -64,8 +64,8 @@ O teste `tests/unit/test_architecture.py` lê os `import` de cada arquivo e falh
 | `PullRequestSource` (`pull_request_source.py`) | PRs integrados em `(início, fim]` | `GraphQLPullRequestSource` |
 | `RepositoryCheckout` (`repository_checkout.py`) | Código de um SHA e arquivos rastreados | `GitCliCheckout` |
 | `CommandRunner` (`command_runner.py`) | Comando externo com tempo limite | `SubprocessRunner` |
-| `DependencyExtractor` (`dependency_extractor.py`) | Arestas arquivo→arquivo de um checkout | `DependsExtractor`, `DependencyCruiserExtractor`, `GrimpExtractor` |
-| `ModuleLayoutDetector` (`module_layout_detector.py`) | Módulos (D2) de um checkout | `MavenGradleLayout`, `TsWorkspaceLayout`, `PythonPackageLayout` |
+| `DependencyExtractor` (`dependency_extractor.py`) | Arestas arquivo→arquivo de um checkout | `DependencyCruiserExtractor`, `GrimpExtractor` |
+| `ModuleLayoutDetector` (`module_layout_detector.py`) | Módulos (D2) de um checkout | `TsWorkspaceLayout`, `PythonPackageLayout` |
 | `ContractSource` (`contract_source.py`) | Lê os seis arquivos de um integrante para a validação | `CsvContractLoader` |
 | `ConsolidationFile` (`consolidation_file.py`) | Descreve de onde ler cada integrante e onde gravar o consolidado | montada por `consolidation_file()` |
 | `AnalysisSource` (`analysis_source.py`) | Carrega os consolidados para a análise | `AnalysisLoader` |
@@ -81,8 +81,8 @@ Cada ponto de variação tem uma factory que escolhe o adapter por configuraçã
 
 - **Storage.** `StorageFactory.create(adapter, data_dir)` escolhe o backend pela chave `storage.adapter`. Hoje só existe `csv` (`CsvStorageBackend`). Um nome desconhecido dá `ConfigurationError` listando os disponíveis.
 - **GitHub.** `GitHubSourceFactory` devolve cada porta conforme `[github.strategies]`. O que existe hoje: `repository_search = "rest"`, `repository_info = "graphql"`, `releases = "graphql"` e `pull_requests = "graphql"`. Pedir qualquer outra combinação (por exemplo `releases = "rest"`) dá `ConfigurationError` dizendo que a estratégia ainda não foi implementada e quais existem.
-- **Extratores.** `ExtractorFactory.for_language`: Java usa o Depends, TypeScript usa o dependency-cruiser e Python usa o grimp (decisão D8).
-- **Módulos.** `ModuleLayoutFactory.for_language`: Maven/Gradle, workspace TypeScript e pacotes Python (decisão D2).
+- **Extratores.** `ExtractorFactory.for_language`: TypeScript usa o dependency-cruiser e Python usa o grimp (decisão D8).
+- **Módulos.** `ModuleLayoutFactory.for_language`: workspace TypeScript e pacotes Python (decisão D2).
 
 ## O Container
 

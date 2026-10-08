@@ -137,7 +137,7 @@ def _full_run(
     root: Path, monkeypatch: pytest.MonkeyPatch, *options: str, toml_jobs: int | None = None
 ) -> _Run:
     run = _prepare(root, monkeypatch, toml_jobs=toml_jobs)
-    assert run.command(select_repos, *options) == 1  # o sorteio aborta: faltam Java e TypeScript
+    assert run.command(select_repos, *options) == 1  # o sorteio aborta: falta TypeScript
     _draw_in_place_of_the_stage(run)
     assert run.stages(*options) == [0] * len(_STAGES)
     return run

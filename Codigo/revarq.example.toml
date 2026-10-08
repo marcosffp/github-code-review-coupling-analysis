@@ -27,14 +27,10 @@ releases = "graphql"
 pull_requests = "graphql"
 
 [github.manifest_files]               # C2: arquivos na raiz da branch padrão
-java = ["pom.xml", "build.gradle", "build.gradle.kts"]
 typescript = ["package.json"]
 python = ["pyproject.toml", "setup.py", "setup.cfg"]
 
 [extractors]
-depends_jar = "../ferramentas/depends/depends-0.9.7.jar"  # renomeie o JAR do release para incluir a versão
-depends_heap = "4g"                                 # memória da JVM (-Xmx)
-java_executable = "java"
 dependency_cruiser_version = "18.5.0"               # roda via npx, só exige Node
 typescript_version = "5.9.3"                        # typescript ao lado do dependency-cruiser (5.x)
 npx_executable = "npx"

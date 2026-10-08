@@ -33,7 +33,7 @@ Unidades de um mesmo repositório nunca rodam ao mesmo tempo, porque o clone em 
 
 | Etapa | Nome no checkpoint | Unidade |
 |---|---|---|
-| 1 (avaliação) | `select-repositories` | `<linguagem>:<owner__name>`, por exemplo `java:apache__kafka` |
+| 1 (avaliação) | `select-repositories` | `<linguagem>:<owner__name>`, por exemplo `python:psf__requests` |
 | 1 (sorteio) | `draw-repositories` | `sorteio` |
 | 2 | `collect-releases` | `owner__name` |
 | 3 | `check-repository` | `owner__name` |
@@ -50,7 +50,7 @@ Unidades de um mesmo repositório nunca rodam ao mesmo tempo, porque o clone em 
 
 ## Etapa 1: selecionar e sortear os repositórios
 
-**O que faz.** Para cada linguagem (Java, TypeScript e Python), busca os repositórios mais estrelados, avalia os critérios C1 a C10 em cada candidato e sorteia 24 entre os aprovados: 20 titulares e 4 reservas. Depois divide os sorteados entre os dois integrantes da linguagem.
+**O que faz.** Para cada linguagem (TypeScript e Python), busca os repositórios mais estrelados, avalia os critérios C1 a C10 em cada candidato e sorteia 24 entre os aprovados: 20 titulares e 4 reservas. Depois divide os sorteados entre os dois integrantes da linguagem.
 
 ```bash
 uv run revarq-select-repos --config revarq.toml
@@ -62,7 +62,7 @@ uv run revarq-select-repos --config revarq.toml
 
 - `dados/selecao_candidatos_Pn.csv`, arquivo interno com um resultado por candidato. Colunas: `repo_id`, `linguagem`, `aceito` (`0` ou `1`), `criterio_reprovado`, `n_releases_estaveis`, `n_prs_merged_total`, `pct_prs_com_revisao`, `pct_prs_bot`. As métricas só vêm preenchidas quando a avaliação chegou a calculá-las.
 - Os seis arquivos `dados/repos_P1.csv` a `dados/repos_P6.csv`, com os aprovados sorteados. Colunas: `repo_id`, `integrante`, `linguagem`, `n_releases_estaveis`, `n_prs_merged_total`, `pct_prs_com_revisao`, `pct_prs_bot`, `n_modulos`, `status`, `criterio_reprovado`, `posicao_sorteio`. Aqui `status` é `titular` ou `reserva`; `n_modulos` fica vazio até a etapa 3.
-- Em `logs/execucao_Pn.log`, uma linha por linguagem com a ordem do sorteio (`draw java: 1 owner__repo, 2 ...`).
+- Em `logs/execucao_Pn.log`, uma linha por linguagem com a ordem do sorteio (`draw python: 1 owner__repo, 2 ...`).
 
 Como o sorteio grava os arquivos dos seis integrantes, a etapa roda uma vez para o grupo. O `Pn` do arquivo de candidatos, do log e do checkpoint é o `run.member` de quem rodou.
 
@@ -101,7 +101,7 @@ Falhas temporárias (rede, rate limit esgotado) e outros erros permanentes fazem
 1. Os aprovados de cada linguagem são ordenados por `repo_id`.
 2. O sorteador é derivado da semente (`run.seed`, padrão 42) com o rótulo `repos:<linguagem>` e sorteia 24 aprovados sem reposição. O resultado só depende da semente e do conjunto de aprovados, não da ordem em que os candidatos foram avaliados.
 3. A posição no sorteio (1 a 24) vai para `posicao_sorteio`. As primeiras 20 posições (`selection.starters_per_language`) são titulares e as 4 últimas (`selection.reserves_per_language`) são reservas.
-4. A divisão entre os integrantes segue a posição: ímpares para o primeiro da dupla e pares para o segundo (Java: P1 e P2; TypeScript: P3 e P4; Python: P5 e P6). Cada integrante fica com 10 titulares e 2 reservas.
+4. A divisão entre os integrantes segue a posição: ímpares para o primeiro da dupla e pares para o segundo (TypeScript: P3 e P4; Python: P5 e P6; P1 e P2 ficam sem repositórios até o Plano 10 redistribuir os integrantes). Cada integrante fica com 10 titulares e 2 reservas.
 
 O sorteio é uma unidade de checkpoint própria (`draw-repositories`, unidade `sorteio`). Ele só roda quando **todos** os candidatos da busca atual, de todas as linguagens, estão `ok`. Se algum falhou, o log registra `draw postponed: N candidates failed` e o sorteio fica para a próxima execução. Com `--only` o sorteio nunca roda (`draw skipped (--only)`), porque sortear sem parte dos candidatos mudaria o resultado. Se uma linguagem tiver menos de 24 aprovados, a etapa aborta com a contagem (`<linguagem>: N approved candidates, 24 needed for the draw`) e código 1.
 
@@ -212,7 +212,6 @@ Arquivo de produção, por linguagem:
 
 | Linguagem | É produção |
 |---|---|
-| Java | `.java`, exceto nomes terminados em `Test.java`, `Tests.java`, `TestCase.java` ou `IT.java` (quando a letra antes de `IT` não é maiúscula), pastas de raiz `test`, `tests` e `buildSrc`, e `src/<conjunto>/` com `test`, `it`, `integrationTest`, `testFixtures`, `androidTest` ou `jmh` |
 | TypeScript | `.ts`, `.tsx`, `.mts` e `.cts`, exceto declarações (`.d.ts`), `*.config.ts`, arquivos com `.test.` ou `.spec.` no nome e pastas `__tests__`, `__mocks__`, `test`, `tests`, `e2e` e `fixtures` |
 | Python | `.py`, exceto pastas `tests`, `test`, `testing`, `docs`, `examples` e `benchmarks`, e arquivos `conftest.py`, `setup.py`, `noxfile.py`, `tests.py`, `test.py`, `test_*.py`, `*_test.py` e `*_tests.py` |
 
@@ -255,7 +254,7 @@ uv run revarq-collect-prs --config revarq.toml --only apache__kafka --force
 
 ## Etapa 5: extrair as arestas de dependência
 
-**O que faz.** Para cada commit que interessa, faz o checkout, roda o extrator da linguagem (Depends, dependency-cruiser ou grimp) e grava as dependências entre arquivos de produção do repositório.
+**O que faz.** Para cada commit que interessa, faz o checkout, roda o extrator da linguagem (dependency-cruiser ou grimp) e grava as dependências entre arquivos de produção do repositório.
 
 ```bash
 uv run revarq-extract-edges --config revarq.toml
@@ -263,7 +262,7 @@ uv run revarq-extract-edges --config revarq.toml
 
 **Lê.** `repos_Pn.csv` (só titulares checados), `releases_Pn.csv`, `pr_dados_Pn.csv` e os clones. Não usa token.
 
-**Escreve.** `dados/arestas_Pn.csv`. Colunas: `repo_id`, `commit_sha`, `arquivo_origem`, `arquivo_destino`, `extrator`. Os caminhos são relativos à raiz do repositório e `arquivo_origem` é o arquivo que importa. O `extrator` guarda a ferramenta e a versão, por exemplo `depends 0.9.7`, `dependency-cruiser 18.5.0 (typescript 5.9.3)` ou `grimp <versão>`.
+**Escreve.** `dados/arestas_Pn.csv`. Colunas: `repo_id`, `commit_sha`, `arquivo_origem`, `arquivo_destino`, `extrator`. Os caminhos são relativos à raiz do repositório e `arquivo_origem` é o arquivo que importa. O `extrator` guarda a ferramenta e a versão, por exemplo `dependency-cruiser 18.5.0 (typescript 5.9.3)` ou `grimp <versão>`.
 
 **Unidade: um commit.** A unidade é `owner__name@<sha>`. Os commits de cada repositório são os 6 das releases (`R0` a `R5`) e, para cada PR com `amostra_delta = 1`, o `parent_sha` e o `merge_commit_sha`, sem repetição. Cada unidade substitui as linhas daquele par repositório e commit.
 
@@ -271,7 +270,7 @@ uv run revarq-extract-edges --config revarq.toml
 
 **"Extraído sem arestas" × "não extraído".** Um commit sem nenhuma linha em `arestas_Pn.csv` pode ser as duas coisas. Quem separa os casos é o checkpoint: unidade `ok` na etapa `extract-edges` significa que o commit foi extraído e, se não há linhas, o resultado tem zero arestas. Sem a unidade `ok`, o commit não foi extraído. As etapas 6 e 7 dependem dessa distinção. Por isso não edite `arestas_Pn.csv` nem `logs/progresso_Pn.csv` à mão.
 
-**Falhas.** Erro da ferramenta (saída inválida, tempo limite, código de saída diferente de zero) ou do checkout falha só aquela unidade, com o motivo no checkpoint. Executável ausente (por exemplo, `java` ou `npx`) é erro de configuração e encerra o comando com código 2. Se não for possível listar os commits de um repositório (releases inconsistentes), aparece uma unidade `owner__name@unlisted` com falha e a orientação `fix releases_Pn.csv`.
+**Falhas.** Erro da ferramenta (saída inválida, tempo limite, código de saída diferente de zero) ou do checkout falha só aquela unidade, com o motivo no checkpoint. Executável ausente (por exemplo, `npx`) é erro de configuração e encerra o comando com código 2. Se não for possível listar os commits de um repositório (releases inconsistentes), aparece uma unidade `owner__name@unlisted` com falha e a orientação `fix releases_Pn.csv`.
 
 **Exemplos.**
 
@@ -283,7 +282,7 @@ uv run revarq-extract-edges --config revarq.toml --only apache__kafka
 uv run revarq-extract-edges --config revarq.toml --only apache__kafka --force
 ```
 
-> A instalação do Depends, do dependency-cruiser e do grimp, e as limitações de cada um, estão na página de [extratores](extratores.md). O clone é parcial (`--filter=blob:none`): o checkout de um commit novo busca os arquivos sob demanda e por isso usa a rede.
+> A instalação do dependency-cruiser e do grimp, e as limitações de cada um, estão na página de [extratores](extratores.md). O clone é parcial (`--filter=blob:none`): o checkout de um commit novo busca os arquivos sob demanda e por isso usa a rede.
 
 ## Etapa 6: agregar o acoplamento por módulo
 
@@ -490,3 +489,9 @@ O Plano 9 corrige a coleta do piloto no próprio pipeline. Os dados do piloto pa
 - `dr` e `ar` passam a dividir por `n_arquivos_producao` (nova coluna de `pr_dados`), e não mais por todos os arquivos do PR (protocolo 6.4). `arquivos_discutidos` conta só arquivos de produção, para `ar` continuar em [0, 1].
 - Efeito esperado: DR e AR menores ou iguais aos do piloto no numerador (menos comentários) e maiores no quociente de PRs com muitos arquivos de teste ou documentação (denominador menor). `n_revisores` e `n_iteracoes` não mudam.
 - Compatibilidade: um `pr_dados_Pn.csv` sem a coluna `n_arquivos_producao` é recusado na leitura (`format`); recolete com um `data_dir` novo.
+
+### Java removido (L15/D1)
+
+- O extrator mais lento e instável do piloto saiu: `Language` tem só `typescript` e `python`, e foram removidos o extrator, o detector de módulos e a regra de arquivos de produção da linguagem, a instalação no `Dockerfile` e a verificação nos scripts.
+- A cota por linguagem (`starters_per_language`, `reserves_per_language`) continua igual para as duas linguagens restantes: 20 titulares e 4 reservas cada, ou seja, 40 titulares e 8 reservas em vez de 60 e 12. P1 e P2, que recebiam a linguagem removida, ficam sem repositórios até o Plano 10.
+- Um arquivo de dados com a linguagem removida é recusado na leitura com `ContractViolation` citando L15/D1. As chaves `extractors.depends_jar`, `extractors.depends_heap`, `extractors.java_executable` e `github.manifest_files.java` do `revarq.toml` são recusadas com `ConfigurationError`; apague-as do arquivo.

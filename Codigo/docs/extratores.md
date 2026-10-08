@@ -1,28 +1,12 @@
 # Extratores de dependências
 
-As etapas 3 e 5 usam um extrator por linguagem para obter as dependências entre arquivos (decisão D8): Depends para Java, dependency-cruiser para TypeScript e grimp para Python. Nenhum compila o projeto. Esta página explica como instalar cada um e como o pipeline define o módulo (D2) em cada linguagem. Voltar para o [README](../README.md). Para ter tudo pronto em um contêiner, veja a página do [Docker](docker.md).
+As etapas 3 e 5 usam um extrator por linguagem para obter as dependências entre arquivos (decisão D8): dependency-cruiser para TypeScript e grimp para Python. Nenhum compila o projeto. Esta página explica como instalar cada um e como o pipeline define o módulo (D2) em cada linguagem. Voltar para o [README](../README.md). Para ter tudo pronto em um contêiner, veja a página do [Docker](docker.md).
 
 > Nada disso foi executado contra repositórios reais ainda. Os extratores foram testados com saídas salvas e comandos simulados.
 
-Você só precisa instalar o que for usar: Java e Depends só para repositórios Java, Node só para TypeScript. O grimp vem junto com `uv sync`. Todos precisam de `git`.
+Você só precisa instalar o que for usar: Node só para TypeScript. O grimp vem junto com `uv sync`. Todos precisam de `git`.
 
-## Java: Depends
-
-1. Instale um Java (um JRE basta). O `depends.Main` do JAR da versão 0.9.7 tem bytecode de Java 8, e conferimos que o JAR abre com `--help` em um Java 25.
-2. Baixe o release v0.9.7 em `https://github.com/multilang-depends/depends/releases/tag/v0.9.7`. O release traz vários arquivos `.zip`; conferimos o `depends-0.9.7-package-20221104a.zip`, que contém `depends-0.9.7/depends.jar`.
-3. **Renomeie o JAR para incluir a versão:** `depends-0.9.7.jar`. O pipeline descobre a versão do Depends (gravada na coluna `extrator`) pelo `Implementation-Version` do manifesto, depois pelo nome do arquivo e por fim pelo nome da pasta (`depends-<versão>`). O manifesto do JAR 0.9.7 não tem `Implementation-Version`, então o nome do arquivo precisa conter a versão. Sem versão, o comando falha com `cannot determine the Depends version; rename the jar to depends-<version>.jar`.
-4. Aponte `extractors.depends_jar` no `revarq.toml` para o JAR (caminho relativo ao arquivo de configuração ou absoluto):
-
-```toml
-[extractors]
-depends_jar = "../ferramentas/depends/depends-0.9.7.jar"
-depends_heap = "4g"
-java_executable = "java"
-```
-
-Se o arquivo não existe, o comando termina com `extractors.depends_jar not found` e código 2.
-
-O pipeline roda o equivalente a `java -Xmx<depends_heap> -jar <jar> java <pasta> deps -f json -g file -d <temporária>` (granularidade de arquivo, saída JSON) e descarta as arestas com uma ponta fora do repositório. `depends_heap` aceita dígitos seguidos de `m` ou `g`. O plano piloto prevê que repositórios grandes podem precisar de mais memória; aumente `depends_heap` se o Depends falhar por falta dela.
+O Java está fora do escopo do estudo (protocolo L15/D1): o pipeline cobre só Python e TypeScript e recusa dados e configuração que o mencionem.
 
 ## TypeScript: dependency-cruiser
 
@@ -47,7 +31,6 @@ Os detectores listam os módulos; depois o pipeline remove os que não têm nenh
 
 | Linguagem | Módulo |
 |---|---|
-| Java | Pasta com arquivo de build (`pom.xml`, `build.gradle` ou `build.gradle.kts`; havendo `settings.gradle` ou `settings.gradle.kts` na raiz, qualquer `*.gradle` ou `*.gradle.kts`) **e** código em `src/main/java`, em qualquer nível. Pastas dentro de `buildSrc` ficam de fora. A raiz do repositório recebe o nome `<root>`. Agregadores sem código não contam. |
 | TypeScript | Um módulo por pacote de workspace: `workspaces` do `package.json` (npm/yarn), `pnpm-workspace.yaml` e `lerna.json` (sem `packages`, o padrão `packages/*`). O nome do módulo é o caminho da pasta do pacote. Sem workspace, um único módulo `<root>`. |
 | Python | Pacotes raiz são as pastas com `__init__.py` na raiz ou em `src/` (pastas como `tests`, `docs`, `examples` não contam como raiz). Com um único pacote raiz, o módulo é o pacote e cada subpacote direto (nome pontuado, como `pacote.sub`). Com vários, um módulo por pacote raiz. |
 
@@ -57,7 +40,6 @@ Um repositório precisa de pelo menos `criteria.min_modules` (5) módulos de pro
 
 - **Código Python 2.** O grimp interpreta o código-fonte; um arquivo com erro de sintaxe (como código Python 2) faz o worker falhar com `syntax error in <arquivo>`. O repositório então reprova no C12.
 - **Repositórios TypeScript sem workspace** viram um único módulo `<root>` e reprovam no C11.
-- **Memória do Depends.** Repositórios Java grandes podem estourar a memória padrão. Aumente `extractors.depends_heap`.
 - **Os extratores diferem entre linguagens**, então a análise de acoplamento deve ser lida também por linguagem.
 - **Tempo limite.** Cada execução de extrator tem `extractors.command_timeout_seconds` (1.800 s no exemplo); estourar vira falha da unidade. O git usa `extractors.clone_timeout_seconds`.
 - **Rede.** O `npx` precisa baixar as ferramentas, e o git busca arquivos sob demanda nos clones parciais.
@@ -74,8 +56,8 @@ uv run revarq-check-repo --config revarq.toml --only apache__kafka
 uv run revarq-extract-edges --config revarq.toml --only apache__kafka
 ```
 
-A etapa 3 já exercita o C11 e o C12 (detector de módulos e extrator no último commit). Veja o resultado em `status`, `n_modulos` e `criterio_reprovado` de `repos_Pn.csv` e os motivos em `logs/execucao_Pn.log`. Para ver as arestas, abra `dados/arestas_Pn.csv` depois da etapa 5. Para rodar uma ferramenta direto no clone, por exemplo o Depends, entre em `work/owner__name` (dentro do `run.data_dir`) e use o caminho completo do JAR:
+A etapa 3 já exercita o C11 e o C12 (detector de módulos e extrator no último commit). Veja o resultado em `status`, `n_modulos` e `criterio_reprovado` de `repos_Pn.csv` e os motivos em `logs/execucao_Pn.log`. Para ver as arestas, abra `dados/arestas_Pn.csv` depois da etapa 5. Para rodar uma ferramenta direto no clone, por exemplo o dependency-cruiser, entre em `work/owner__name` (dentro do `run.data_dir`) e rode:
 
 ```bash
-java -Xmx4g -jar /caminho/para/depends-0.9.7.jar java . deps -f json -g file -d /tmp/saida-depends
+npx --yes -p typescript@5.9.3 -p dependency-cruiser@18.5.0 -- dependency-cruiser --no-config --output-type json .
 ```

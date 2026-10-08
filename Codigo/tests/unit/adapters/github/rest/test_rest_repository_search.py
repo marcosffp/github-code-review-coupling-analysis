@@ -21,7 +21,7 @@ def _page(names: list[str], has_next: bool = False) -> HttpResponse:
 
 
 def _search(
-    responses: list[HttpResponse], limit: int, language: Language = Language.JAVA
+    responses: list[HttpResponse], limit: int, language: Language = Language.TYPESCRIPT
 ) -> tuple[tuple[RepoId, ...], FakeHttpClient, FakeRunLogger]:
     fake = FakeHttpClient(responses)
     logger = FakeRunLogger()
@@ -37,17 +37,17 @@ def test_first_request_carries_the_documented_query() -> None:
     params = {key: value[0] for key, value in parse_qs(parts.query).items()}
     assert parts.path == "/search/repositories"
     assert params == {
-        "q": "language:Java stars:>=500 fork:false archived:false",
+        "q": "language:TypeScript stars:>=500 fork:false archived:false",
         "sort": "stars",
         "order": "desc",
         "per_page": "100",
     }
-    assert request.scope == "search-java"
+    assert request.scope == "search-typescript"
 
 
 @pytest.mark.parametrize(
     ("language", "name"),
-    [(Language.JAVA, "Java"), (Language.TYPESCRIPT, "TypeScript"), (Language.PYTHON, "Python")],
+    [(Language.TYPESCRIPT, "TypeScript"), (Language.PYTHON, "Python")],
 )
 def test_language_uses_the_github_name(language: Language, name: str) -> None:
     _, fake, _ = _search([_page(["a/one"])], 100, language)
@@ -90,7 +90,7 @@ def test_invalid_item_is_skipped_and_logged() -> None:
     assert [repo.full_name for repo in found] == ["a/one", "a/two"]
     assert len(logger.failures) == 1
     unit, reason = logger.failures[0]
-    assert unit == "search-java"
+    assert unit == "search-typescript"
     assert "not-a-repo" in reason
 
 

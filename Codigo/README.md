@@ -1,6 +1,6 @@
 # revarq
 
-Pipeline de coleta e análise do piloto do estudo "atividade de revisão de código × acoplamento entre módulos". Ele sorteia repositórios do GitHub (Java, TypeScript e Python), coleta releases e pull requests, extrai as dependências entre arquivos, calcula as métricas (SAR, instabilidade, ΔI) e responde às perguntas de pesquisa RQ1 a RQ4 com tabelas e gráficos.
+Pipeline de coleta e análise do piloto do estudo "atividade de revisão de código × acoplamento entre módulos". Ele sorteia repositórios do GitHub (TypeScript e Python), coleta releases e pull requests, extrai as dependências entre arquivos, calcula as métricas (SAR, instabilidade, ΔI) e responde às perguntas de pesquisa RQ1 a RQ4 com tabelas e gráficos.
 
 Cada etapa é um comando (`revarq-*`). As etapas só se comunicam por arquivos CSV, e rodar uma etapa de novo é seguro: ela retoma de onde parou e não duplica linhas.
 
@@ -15,11 +15,10 @@ A definição do estudo (critérios C1 a C12, janelas, contrato de dados e decis
 - Python 3.12 ou mais novo.
 - [uv](https://docs.astral.sh/uv/) para instalar as dependências.
 - git, para clonar os repositórios analisados.
-- Java (um JRE basta) e o JAR do Depends, para os repositórios Java.
 - Node.js `^22 || ^24 || >=26` (com `npx`), para os repositórios TypeScript.
 - Um ou mais tokens de acesso do GitHub, para as etapas 1, 2 e 4.
 
-Java e Node só são necessários para as linguagens que você for processar. A instalação dos extratores está na página de extratores. Um contêiner com tudo isso está descrito na página do Docker.
+O Node só é necessário para TypeScript. A instalação dos extratores está na página de extratores. Um contêiner com tudo isso está descrito na página do Docker.
 
 ## Instalação
 
@@ -58,7 +57,7 @@ Seções de `revarq.example.toml`:
 | `[run]` | Integrante (`member`), pasta de dados (`data_dir`), semente dos sorteios (`seed`, padrão 42), threads por etapa (`jobs`, de 1 a 32, padrão 1) e, opcionalmente, o arquivo da tabela de `tipo_pr` (`pr_type_table`, ver `tipo_pr.example.toml`). |
 | `[storage]` | Backend de armazenamento (`adapter`). Só existe `csv`. |
 | `[github]` | Variável dos tokens, URLs da API, piso de rate limit, tentativas, tempo limite, tamanho da página de PRs. Subseções `[github.strategies]` (qual API cada consulta usa) e `[github.manifest_files]` (arquivos de build do critério C2). |
-| `[extractors]` | Caminho do JAR do Depends, memória da JVM, versões do dependency-cruiser e do TypeScript, executáveis e tempos limite. |
+| `[extractors]` | Versões do dependency-cruiser e do TypeScript, executáveis e tempos limite. |
 | `[selection]` | Quantos repositórios buscar, titulares, reservas, releases, PRs e PRs da amostra de ΔI. |
 | `[criteria]` | Limiares dos critérios C1 a C12. |
 | `[bots]` | Logins extras tratados como bot. |
@@ -235,7 +234,7 @@ uv run revarq-extract-edges --config revarq.toml --jobs 4
 REVARQ_MEMBER_JOBS=3 REVARQ_JOBS=4 ./scripts/run_pipeline.sh revarq.toml
 ```
 
-> **Mais threads não aumentam o orçamento da API.** O limite do GitHub é por token (5.000 por hora). Com **um** token, usar mais threads nas etapas 1, 2 e 4, que são limitadas pela API, só faz as threads esperarem o mesmo reset. O ganho está nas etapas que gastam CPU e disco: a extração de arestas (5), a checagem dos repositórios (3) e as etapas 6 e 7. Mais tokens em `GITHUB_TOKENS` aumentam o orçamento. Cada repositório em paralelo tem o seu próprio clone em `work/` e o seu próprio extrator; no Java, cada JVM pode usar até `extractors.depends_heap` de memória.
+> **Mais threads não aumentam o orçamento da API.** O limite do GitHub é por token (5.000 por hora). Com **um** token, usar mais threads nas etapas 1, 2 e 4, que são limitadas pela API, só faz as threads esperarem o mesmo reset. O ganho está nas etapas que gastam CPU e disco: a extração de arestas (5), a checagem dos repositórios (3) e as etapas 6 e 7. Mais tokens em `GITHUB_TOKENS` aumentam o orçamento. Cada repositório em paralelo tem o seu próprio clone em `work/` e o seu próprio extrator.
 
 > **Git com `--jobs` alto.** O `checkout` (clone, fetch e busca sob demanda dos blobs) é a parte que usa a rede, e passa por um portão: no máximo `extractors.git_concurrency` checkouts ao mesmo tempo (de 1 a 16, padrão 2). A extração em si continua toda em paralelo. Se o checkout falha por um erro passageiro de rede (conexão resetada, `kex_exchange_identification`, `early EOF`, `RPC failed`, 5xx ou 429), ele é repetido com espera crescente, até `extractors.git_retries` tentativas no total (de 1 a 10, padrão 3; 1 desliga a repetição). Erros permanentes (repositório inexistente, autenticação, SHA inválido) não são repetidos. Reescrever `https://github.com/` para SSH com `url.<base>.insteadOf` no `~/.gitconfig` torna mais provável o GitHub resetar muitas conexões simultâneas; se isso ainda ocorrer, reduza `git_concurrency` para 1.
 
@@ -309,7 +308,7 @@ Codigo/
 - [Etapas](docs/etapas.md): o que cada uma das 11 etapas lê, escreve e decide.
 - [Resiliência](docs/resiliencia.md): cadeia HTTP, checkpoint, `--force`, `--only` e o que fazer quando algo cai.
 - [Análise](docs/analise.md): como rodar e interpretar as tabelas e os gráficos.
-- [Extratores](docs/extratores.md): instalação e uso do Depends, do dependency-cruiser e do grimp.
+- [Extratores](docs/extratores.md): instalação e uso do dependency-cruiser e do grimp.
 - [Docker](docs/docker.md): contêiner opcional com todas as ferramentas.
 
 ## Dados

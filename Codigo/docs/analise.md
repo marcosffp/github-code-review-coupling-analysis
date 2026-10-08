@@ -14,7 +14,7 @@ O comando lê os arquivos consolidados, usa só os repositórios titulares de `r
 
 As tabelas são CSV em UTF-8. Célula vazia significa valor ausente (por exemplo, estatística que não pôde ser calculada). Números decimais saem com 6 dígitos significativos, e não com casas fixas como nos CSVs do contrato.
 
-Escopos: onde a coluna `escopo` existe, o valor é `geral` (todos os titulares) ou a linguagem (`java`, `python`, `typescript`).
+Escopos: onde a coluna `escopo` existe, o valor é `geral` (todos os titulares) ou a linguagem (`python`, `typescript`).
 
 ## RQ1: distribuição da atividade de revisão
 

@@ -149,7 +149,7 @@ def test_selection_evaluates_every_candidate_and_stops_at_the_draw(
 
     candidates = pipeline.backend.reader(CANDIDATES_SCHEMA, _MEMBER.value).read_all()
     assert code == 1
-    assert "java: 0 approved candidates" in capsys.readouterr().err
+    assert "typescript: 0 approved candidates" in capsys.readouterr().err
     assert _names(item.repo_id for item in candidates) == _names(pipeline.world.repos)
     assert all(item.accepted for item in candidates)
     assert not (pipeline.data_dir / "dados" / "repos_P5.csv").exists()

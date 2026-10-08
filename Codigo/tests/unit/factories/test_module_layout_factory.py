@@ -1,13 +1,11 @@
 import pytest
 
-from revarq.adapters.modules.maven_gradle_layout import MavenGradleLayout
 from revarq.adapters.modules.python_package_layout import PythonPackageLayout
 from revarq.adapters.modules.ts_workspace_layout import TsWorkspaceLayout
 from revarq.domain.models.language import Language
 from revarq.factories.module_layout_factory import ModuleLayoutFactory
 
 _EXPECTED = {
-    Language.JAVA: MavenGradleLayout,
     Language.TYPESCRIPT: TsWorkspaceLayout,
     Language.PYTHON: PythonPackageLayout,
 }

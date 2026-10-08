@@ -5,7 +5,6 @@ from types import MappingProxyType
 from typing import Protocol
 
 from revarq.domain.models.language import Language
-from revarq.domain.rules.java_production_files import JavaProductionFiles
 from revarq.domain.rules.python_production_files import PythonProductionFiles
 from revarq.domain.rules.typescript_production_files import TypeScriptProductionFiles
 
@@ -18,7 +17,6 @@ class ProductionFileClassifier(Protocol):
 
 _CLASSIFIERS: Mapping[Language, ProductionFileClassifier] = MappingProxyType(
     {
-        Language.JAVA: JavaProductionFiles(),
         Language.TYPESCRIPT: TypeScriptProductionFiles(),
         Language.PYTHON: PythonProductionFiles(),
     }

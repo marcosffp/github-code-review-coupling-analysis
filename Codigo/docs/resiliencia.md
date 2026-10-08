@@ -72,7 +72,7 @@ Os erros do pipeline são classificados pelo tratamento que recebem (`domain/err
 | `TransientError` | Falha que pode passar se repetida: rede, tempo limite, 5xx, rate limit esgotado | A camada HTTP já repetiu. Se persistir, a unidade fica `falha` no checkpoint com o motivo, o log registra e as outras unidades continuam | 1 no fim da etapa |
 | `PermanentError` | Falha de uma unidade que não muda ao repetir: 4xx, saída inválida de extrator, comando com código de saída diferente de zero ou tempo limite, repositório indisponível | Igual ao anterior: a unidade fica `falha` e o lote continua. Na próxima execução a unidade é tentada de novo | 1 no fim da etapa |
 | `ContractViolation` | Dado que quebra o contrato (arquivo com cabeçalho errado, chave repetida, valor inválido) | Aborta a etapa, sem tentar as unidades seguintes, e imprime `<etapa> aborted: <mensagem>` | 1 |
-| `ConfigurationError` | Configuração inválida ou ausente, token ausente, token rejeitado (401), executável ausente (`java`, `npx`, `git`), JAR do Depends não encontrado, backend desconhecido | Aborta o comando e imprime `configuration error: <mensagem>` em stderr | 2 |
+| `ConfigurationError` | Configuração inválida ou ausente, token ausente, token rejeitado (401), executável ausente (`npx`, `git`), backend desconhecido | Aborta o comando e imprime `configuration error: <mensagem>` em stderr | 2 |
 
 Detalhes:
 
@@ -84,7 +84,7 @@ Detalhes:
 
 ## Processos externos
 
-O `SubprocessRunner` é o único ponto que cria processos (`git`, `java`, `npx` e o worker do grimp). Ele aplica o tempo limite (`extractors.command_timeout_seconds` para os extratores e `extractors.clone_timeout_seconds` para o git, ambos 1.800 segundos no exemplo) e, ao estourar, mata o grupo de processos. Código de saída diferente de zero e tempo limite viram `PermanentError` da unidade, com as últimas 20 linhas do stderr no motivo. Executável não encontrado vira `ConfigurationError`.
+O `SubprocessRunner` é o único ponto que cria processos (`git`, `npx` e o worker do grimp). Ele aplica o tempo limite (`extractors.command_timeout_seconds` para os extratores e `extractors.clone_timeout_seconds` para o git, ambos 1.800 segundos no exemplo) e, ao estourar, mata o grupo de processos. Código de saída diferente de zero e tempo limite viram `PermanentError` da unidade, com as últimas 20 linhas do stderr no motivo. Executável não encontrado vira `ConfigurationError`.
 
 O git roda sem perguntas (`GIT_TERMINAL_PROMPT=0`), e o ambiente herdado perde as variáveis que prendem o git a outro repositório (`GIT_DIR`, `GIT_WORK_TREE` e semelhantes). Os clones ficam em `work/owner__name` e são reaproveitados entre as etapas.
 

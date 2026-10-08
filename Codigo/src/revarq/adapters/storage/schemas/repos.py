@@ -3,10 +3,10 @@
 from typing import Final
 
 from revarq.adapters.storage.codecs.enum_codec import EnumCodec
+from revarq.adapters.storage.codecs.language_codec import LanguageCodec
 from revarq.adapters.storage.codecs.shared import INTEGER, RATIO, REPO_ID, TEXT_LIST
 from revarq.adapters.storage.column import Column
 from revarq.adapters.storage.schema import Schema
-from revarq.domain.models.language import Language
 from revarq.domain.models.member import Member
 from revarq.domain.models.repository_record import RepositoryRecord
 from revarq.domain.models.repository_status import RepositoryStatus
@@ -20,7 +20,7 @@ REPOS_SCHEMA: Final = Schema(
     columns=(
         Column("repo_id", "repo_id", REPO_ID),
         Column("integrante", "member", EnumCodec(Member)),
-        Column("linguagem", "language", EnumCodec(Language)),
+        Column("linguagem", "language", LanguageCodec()),
         Column("n_releases_estaveis", "stable_release_count", INTEGER, optional=True),
         Column("n_prs_merged_total", "merged_pr_total", INTEGER, optional=True),
         Column("pct_prs_com_revisao", "reviewed_pr_ratio", RATIO, optional=True),

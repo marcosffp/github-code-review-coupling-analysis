@@ -1,18 +1,17 @@
 # Docker
 
-O `Codigo/Dockerfile` é opcional. Ele monta uma imagem com Python 3.12, git, um JRE headless, Node 22 (com `npx`), o `uv`, o pacote `revarq` e o Depends v0.9.7. Voltar para o [README](../README.md). A instalação manual das ferramentas está na página de [extratores](extratores.md).
+O `Codigo/Dockerfile` é opcional. Ele monta uma imagem com Python 3.12, git, Node 22 (com `npx`), o `uv` e o pacote `revarq`. Voltar para o [README](../README.md). A instalação manual das ferramentas está na página de [extratores](extratores.md).
 
-> **O build desta imagem não foi testado.** O Docker CLI está instalado na máquina onde o Dockerfile foi escrito, mas o daemon não estava rodando, então nenhum `docker build` foi executado. Conferimos por fora o que dá: a URL e o tamanho do release do Depends (resposta 200, 44.263.718 bytes), o checksum SHA-256 do arquivo, o caminho do JAR dentro do zip, a existência das tags `python:3.12-slim` e `node:22-slim` e da versão `uv` 0.12.21 no PyPI. A cópia do Node (binário e `node_modules` da imagem oficial) e os nomes dos pacotes `apt` seguem a convenção dessas imagens e não foram verificados. Se o build falhar, o erro estará em uma dessas partes.
+> **O build desta imagem não foi testado.** O Docker CLI está instalado na máquina onde o Dockerfile foi escrito, mas o daemon não estava rodando, então nenhum `docker build` foi executado. Conferimos por fora o que dá: a existência das tags `python:3.12-slim` e `node:22-slim` e da versão `uv` 0.12.21 no PyPI. A cópia do Node (binário e `node_modules` da imagem oficial) e os nomes dos pacotes `apt` seguem a convenção dessas imagens e não foram verificados. Se o build falhar, o erro estará em uma dessas partes.
 
 ## O que a imagem contém
 
-- Base `python:3.12-slim`, com `git`, `curl`, `unzip` e `default-jre-headless` instalados por `apt`.
+- Base `python:3.12-slim`, com `git` e `ca-certificates` instalados por `apt`.
 - Node 22 e `npx`, copiados da imagem `node:22-slim`.
-- O Depends v0.9.7, baixado em tempo de build do release oficial (`multilang-depends/depends`, arquivo `depends-0.9.7-package-20221104a.zip`), com o SHA-256 conferido, e o JAR salvo como `/opt/depends/depends-0.9.7.jar`.
 - `uv` 0.12.21 e o projeto instalado em `/app/.venv` com `uv sync --locked --no-dev`. Os comandos `revarq-*` ficam no `PATH`.
 - Usuário comum `revarq` (uid 1000), `WORKDIR /app` e `ENTRYPOINT` vazio: você escolhe o comando a rodar.
 
-O build baixa o Depends do GitHub e usa a rede do `apt`, do PyPI e das imagens base. O `revarq.toml`, os dados e os tokens **não** entram na imagem.
+O build usa a rede do `apt`, do PyPI e das imagens base. O `revarq.toml`, os dados e os tokens **não** entram na imagem.
 
 ## Construir
 
@@ -24,7 +23,7 @@ docker build -t revarq .
 
 ## Configurar
 
-Crie um `revarq.toml` (a partir do `revarq.example.toml`) pensando nos caminhos do contêiner. O arquivo será montado em `/app/revarq.toml`, e `run.data_dir` é relativo a ele. Com `data_dir = "../dados"`, os dados ficam em `/dados`. O JAR do Depends está em um caminho fixo:
+Crie um `revarq.toml` (a partir do `revarq.example.toml`) pensando nos caminhos do contêiner. O arquivo será montado em `/app/revarq.toml`, e `run.data_dir` é relativo a ele. Com `data_dir = "../dados"`, os dados ficam em `/dados`.
 
 ```toml
 [run]
@@ -32,8 +31,6 @@ member = "P1"
 data_dir = "../dados"
 seed = 42
 
-[extractors]
-depends_jar = "/opt/depends/depends-0.9.7.jar"
 ```
 
 As demais chaves seguem o `revarq.example.toml`.

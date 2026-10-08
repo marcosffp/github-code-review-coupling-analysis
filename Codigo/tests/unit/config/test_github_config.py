@@ -42,21 +42,17 @@ def test_boundary_values_are_accepted() -> None:
 
 
 def test_manifest_files_must_cover_every_language() -> None:
-    manifests = {Language.JAVA: ("pom.xml",), Language.TYPESCRIPT: ("package.json",)}
+    manifests = {Language.TYPESCRIPT: ("package.json",)}
 
     with pytest.raises(ConfigurationError, match=r"manifest_files\.python"):
         build_github_config(manifest_files=manifests)
 
 
-@pytest.mark.parametrize("names", [("",), ("sub/pom.xml",), ()])
+@pytest.mark.parametrize("names", [("",), ("sub/package.json",), ()])
 def test_manifest_names_must_be_plain_file_names(names: tuple[str, ...]) -> None:
-    manifests = {
-        Language.JAVA: names,
-        Language.TYPESCRIPT: ("package.json",),
-        Language.PYTHON: ("setup.py",),
-    }
+    manifests = {Language.TYPESCRIPT: names, Language.PYTHON: ("setup.py",)}
 
-    with pytest.raises(ConfigurationError, match=r"manifest_files\.java"):
+    with pytest.raises(ConfigurationError, match=r"manifest_files\.typescript"):
         build_github_config(manifest_files=manifests)
 
 
@@ -64,7 +60,7 @@ def test_manifest_mapping_is_immutable() -> None:
     config = build_github_config()
 
     with pytest.raises(TypeError):
-        config.manifest_files[Language.JAVA] = ("x",)  # type: ignore[index]
+        config.manifest_files[Language.PYTHON] = ("x",)  # type: ignore[index]
 
 
 @pytest.mark.parametrize("value", ["", "   "])
@@ -85,13 +81,9 @@ def test_urls_need_https_scheme_and_host(url: str) -> None:
         build_github_config(api_url=url)
 
 
-@pytest.mark.parametrize("name", [" ", " pom.xml", "pom.xml ", ".", "..", "a/b", "a\\b"])
+@pytest.mark.parametrize("name", [" ", " setup.py", "setup.py ", ".", "..", "a/b", "a\\b"])
 def test_manifest_name_is_rejected_and_quoted(name: str) -> None:
-    manifests = {
-        Language.JAVA: (name,),
-        Language.TYPESCRIPT: ("package.json",),
-        Language.PYTHON: ("setup.py",),
-    }
+    manifests = {Language.TYPESCRIPT: (name,), Language.PYTHON: ("setup.py",)}
 
     with pytest.raises(ConfigurationError, match=re.escape(repr(name))):
         build_github_config(manifest_files=manifests)
@@ -99,10 +91,9 @@ def test_manifest_name_is_rejected_and_quoted(name: str) -> None:
 
 def test_duplicate_manifest_names_are_rejected() -> None:
     manifests = {
-        Language.JAVA: ("pom.xml", "pom.xml"),
-        Language.TYPESCRIPT: ("package.json",),
+        Language.TYPESCRIPT: ("package.json", "package.json"),
         Language.PYTHON: ("setup.py",),
     }
 
-    with pytest.raises(ConfigurationError, match=re.escape(repr("pom.xml"))):
+    with pytest.raises(ConfigurationError, match=re.escape(repr("package.json"))):
         build_github_config(manifest_files=manifests)

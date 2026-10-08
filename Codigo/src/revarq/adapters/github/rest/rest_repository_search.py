@@ -17,7 +17,6 @@ _PATH: Final = "/search/repositories"
 _PAGE_SIZE: Final = 100
 _MAX_LIMIT: Final = 1000
 _GITHUB_LANGUAGE_NAMES: Final = {
-    Language.JAVA: "Java",
     Language.TYPESCRIPT: "TypeScript",
     Language.PYTHON: "Python",
 }

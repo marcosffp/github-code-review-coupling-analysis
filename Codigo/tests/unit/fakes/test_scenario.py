@@ -182,7 +182,7 @@ def test_default_scenario_passes_all_ten_criteria() -> None:
 
 
 _BREAKS = [
-    ("C1", {"language": "Java"}),
+    ("C1", {"language": "Cobol"}),
     ("C2", {"has_build_manifest": False}),
     ("C3", {"stars": 10}),
     ("C3", {"merged_pr_total": 100}),
