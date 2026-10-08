@@ -9,6 +9,7 @@ from revarq.domain.models.edge_record import EdgeRecord
 from revarq.domain.models.inline_comment_record import InlineCommentRecord
 from revarq.domain.models.module_record import ModuleRecord
 from revarq.domain.models.module_summary_record import ModuleSummaryRecord
+from revarq.domain.models.pr_edge_record import PullRequestEdgeRecord
 from revarq.domain.models.pull_request_commit_record import PullRequestCommitRecord
 from revarq.domain.models.pull_request_file_record import PullRequestFileRecord
 from revarq.domain.models.pull_request_record import PullRequestRecord
@@ -44,3 +45,4 @@ class ContractDataset:
     snapshot_edges: tuple[SnapshotEdgeRecord, ...] = ()
     unresolved_imports: tuple[UnresolvedImportRecord, ...] = ()
     snapshot_modules: tuple[SnapshotModuleRecord, ...] = ()
+    pr_edges: tuple[PullRequestEdgeRecord, ...] = ()

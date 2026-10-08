@@ -12,6 +12,10 @@ import httpx
 from revarq.adapters.analysis.analysis_statistics import AnalysisStatistics
 from revarq.adapters.analysis.csv_analysis_sink import CsvAnalysisSink
 from revarq.adapters.analysis.matplotlib_renderer import MatplotlibChartRenderer
+from revarq.adapters.extractors.git_commit_file_lister import GitCommitFileLister
+from revarq.adapters.extractors.git_diff_import_extractor import GitDiffImportExtractor
+from revarq.adapters.extractors.git_object_reader import GitObjectReader
+from revarq.adapters.extractors.ts_import_lister import NodeTsImportLister, npx_node_command
 from revarq.adapters.github.graphql.in_memory_search_tally import InMemorySearchTally
 from revarq.adapters.github.http.http_metrics import HttpMetrics, HttpMetricsSnapshot
 from revarq.adapters.modules.checkout_snapshot_tree import CheckoutSnapshotTree
@@ -22,6 +26,7 @@ from revarq.adapters.progress.record_progress_store import RecordProgressStore
 from revarq.adapters.qc.csv_collection_qc_store import CsvCollectionQcStore
 from revarq.adapters.qc.json_run_metadata_store import JsonRunMetadataStore
 from revarq.adapters.run_logging.file_run_logger import FileRunLogger
+from revarq.adapters.runner.subprocess_bytes_runner import SubprocessBytesRunner
 from revarq.adapters.runner.subprocess_runner import SubprocessRunner
 from revarq.adapters.storage.analysis_loader import AnalysisLoader
 from revarq.adapters.storage.backend import StorageBackend
@@ -34,6 +39,7 @@ from revarq.adapters.storage.schemas.coupling import COUPLING_SCHEMA
 from revarq.adapters.storage.schemas.deltas import DELTAS_SCHEMA
 from revarq.adapters.storage.schemas.edges import EDGES_SCHEMA
 from revarq.adapters.storage.schemas.modules import MODULE_SUMMARIES_SCHEMA, MODULES_SCHEMA
+from revarq.adapters.storage.schemas.pr_edges import PR_EDGES_SCHEMA
 from revarq.adapters.storage.schemas.progress import PROGRESS_SCHEMA
 from revarq.adapters.storage.schemas.pull_request_commits import PULL_REQUEST_COMMITS_SCHEMA
 from revarq.adapters.storage.schemas.pull_request_conversation_comments import (
@@ -64,6 +70,7 @@ from revarq.adapters.system.system_clock import SystemClock
 from revarq.adapters.system.system_environment_probe import SystemEnvironmentProbe
 from revarq.adapters.system.system_sleeper import SystemSleeper
 from revarq.adapters.vcs.git.git_cli_checkout import GitCliCheckout
+from revarq.adapters.vcs.git.network_gate import NetworkGate
 from revarq.adapters.vcs.git.resilient_checkout import ResilientCheckout
 from revarq.application.eligibility_chain import eligibility_chain
 from revarq.application.release_lookup import ReleaseLookup
@@ -85,6 +92,7 @@ from revarq.application.stages.consolidate import Consolidate
 from revarq.application.stages.define_modules import DefineModules
 from revarq.application.stages.export_csv import ExportCsv
 from revarq.application.stages.extract_edges import EdgeInputs, ExtractEdges
+from revarq.application.stages.extract_pr_edges import ExtractPrEdges
 from revarq.application.stages.extract_snapshot_edges import ExtractSnapshotEdges
 from revarq.application.stages.select_repositories import EvaluateCandidates, SelectRepositories
 from revarq.application.stages.validate_data import ExtractabilityOutput, ValidateData
@@ -118,9 +126,11 @@ from revarq.factories.storage_factory import StorageFactory
 from revarq.factories.validation_files import justifications_reader, report_writer, text_writer
 from revarq.ports.clock import Clock, Sleeper
 from revarq.ports.collection_qc_store import CollectionQcStore
+from revarq.ports.commit_file_lister import CommitFileLister
 from revarq.ports.consolidation_file import ConsolidationFile
 from revarq.ports.contract_source import ContractSource
 from revarq.ports.dependency_extractor import DependencyExtractor
+from revarq.ports.diff_import_extractor import DiffImportExtractor
 from revarq.ports.last_snapshot_index import LastSnapshotIndex
 from revarq.ports.module_layout_detector import ModuleLayoutDetector
 from revarq.ports.progress_store import ProgressStore
@@ -158,6 +168,7 @@ _CONSOLIDATED_SCHEMAS: Final[tuple[Schema[Any], ...]] = (
     SNAPSHOT_EDGES_SCHEMA,
     UNRESOLVED_IMPORTS_SCHEMA,
     SNAPSHOT_MODULES_SCHEMA,
+    PR_EDGES_SCHEMA,
 )
 _NO_REASON: Final = "no reason recorded"
 _ALREADY_CSV_NOTICE: Final = (
@@ -181,6 +192,8 @@ class ContainerOverrides:
     pull_requests: PullRequestSource | None = None
     window_commits: WindowCommitSource | None = None
     checkout: RepositoryCheckout | None = None
+    diff_extractor: DiffImportExtractor | None = None
+    commit_files: CommitFileLister | None = None
     extractors: _LanguageChoice[DependencyExtractor] | None = None
     snapshot_extractors: _LanguageChoice[SnapshotExtractor] | None = None
     detectors: _LanguageChoice[ModuleLayoutDetector] | None = None
@@ -488,6 +501,21 @@ class Container:
             logger=self.logger,
         )
 
+    def extract_pr_edges(self) -> ExtractPrEdges:
+        return ExtractPrEdges(
+            roster_reader=self._reader(REPOS_SCHEMA),
+            pull_request_reader=self._reader(PULL_REQUESTS_SCHEMA),
+            file_reader=self._reader(PULL_REQUEST_FILES_SCHEMA),
+            snapshot_trees=CheckoutSnapshotTree(self._snapshot_index, self.checkout),
+            builder_for=FrozenLayoutFactory().for_language,
+            extractor=self._diff_extractor,
+            commit_files=self._commit_files,
+            edges_writer=self._writer(PR_EDGES_SCHEMA),
+            pull_request_writer=self._writer(PULL_REQUESTS_SCHEMA),
+            progress=self.progress,
+            logger=self.logger,
+        )
+
     def validate_data(self) -> ValidateData:
         member = self._config.run.member
         return ValidateData(
@@ -589,6 +617,40 @@ class Container:
         if override is not None:
             return override
         return StorageSnapshotIndex(self._reader(SNAPSHOTS_SCHEMA))
+
+    @cached_property
+    def _object_reader(self) -> GitObjectReader:
+        """Leitor de objetos do git; divide com o checkout o portão de rede (limite e repetição)."""
+        extractors = self._config.extractors
+        network = getattr(self.checkout, "network", None)
+        return GitObjectReader(
+            self._runner,
+            SubprocessBytesRunner(),
+            extractors.git_executable,
+            extractors.clone_timeout_seconds,
+            network=network if isinstance(network, NetworkGate) else None,
+        )
+
+    @cached_property
+    def _diff_extractor(self) -> DiffImportExtractor:
+        extractors = self._config.extractors
+        return _chosen(
+            self._overrides.diff_extractor,
+            lambda: GitDiffImportExtractor(
+                self._object_reader,
+                NodeTsImportLister(
+                    self._runner,
+                    npx_node_command(extractors.npx_executable, extractors.typescript_version),
+                    extractors.command_timeout_seconds,
+                ),
+            ),
+        )
+
+    @cached_property
+    def _commit_files(self) -> CommitFileLister:
+        return _chosen(
+            self._overrides.commit_files, lambda: GitCommitFileLister(self._object_reader)
+        )
 
     @cached_property
     def _qc_store(self) -> CollectionQcStore:

@@ -18,6 +18,7 @@ from revarq.adapters.storage.schemas.coupling import COUPLING_SCHEMA
 from revarq.adapters.storage.schemas.deltas import DELTAS_SCHEMA
 from revarq.adapters.storage.schemas.edges import EDGES_SCHEMA
 from revarq.adapters.storage.schemas.modules import MODULE_SUMMARIES_SCHEMA, MODULES_SCHEMA
+from revarq.adapters.storage.schemas.pr_edges import PR_EDGES_SCHEMA
 from revarq.adapters.storage.schemas.pull_request_commits import PULL_REQUEST_COMMITS_SCHEMA
 from revarq.adapters.storage.schemas.pull_request_conversation_comments import (
     CONVERSATION_COMMENTS_SCHEMA,
@@ -54,6 +55,7 @@ from tests.fakes.detail_builders import (
     review_row,
 )
 from tests.fakes.module_builders import module_row, module_summary
+from tests.fakes.pr_edge_builders import failed_pr_edge_row, pr_edge_row
 
 _MEMBER = Member.P5
 _SUFFIXES = (_MEMBER.value, CONSOLIDATED_SUFFIX)
@@ -81,6 +83,7 @@ def _records(schema: Schema[Any]) -> list[Any]:
         DELTAS_SCHEMA.name: [delta(3), delta(1)],
         MODULES_SCHEMA.name: [module_row("pkg.ç", root="src/pkg/ç"), module_row("core")],
         MODULE_SUMMARIES_SCHEMA.name: [module_summary("o/b"), module_summary("o/a")],
+        PR_EDGES_SCHEMA.name: [pr_edge_row(2), failed_pr_edge_row(1)],
         PULL_REQUEST_METRICS_SCHEMA.name: [pr_metrics(2), pr_metrics(1)],
         RELEASE_METRICS_SCHEMA.name: [release_metrics_record(1), release_metrics_record(0)],
     }

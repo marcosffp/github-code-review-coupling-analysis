@@ -12,6 +12,7 @@ from revarq.adapters.storage.backend import StorageBackend
 from revarq.adapters.storage.csv.csv_storage_backend import CsvStorageBackend
 from revarq.adapters.storage.schema import Schema
 from revarq.adapters.storage.schemas.modules import MODULE_SUMMARIES_SCHEMA, MODULES_SCHEMA
+from revarq.adapters.storage.schemas.pr_edges import PR_EDGES_SCHEMA
 from revarq.adapters.storage.schemas.progress import PROGRESS_SCHEMA
 from revarq.adapters.storage.schemas.pull_request_commits import PULL_REQUEST_COMMITS_SCHEMA
 from revarq.adapters.storage.schemas.pull_request_conversation_comments import (
@@ -44,6 +45,11 @@ from tests.fakes.detail_builders import (
     review_row,
 )
 from tests.fakes.module_builders import module_row, module_summary
+from tests.fakes.pr_edge_builders import (
+    failed_pr_edge_row,
+    pr_edge_row,
+    pr_edge_rows_without_production,
+)
 from tests.fakes.snapshot_edge_builders import edge_row, full_log, log_row, module_count_row
 
 type _Factory = Callable[[Path], StorageBackend]
@@ -406,3 +412,31 @@ def test_the_snapshot_graph_tables_round_trip(
     backend.writer(schema, "P1").overwrite(records)
 
     assert sorted(backend.reader(schema, "P1").read_all(), key=repr) == sorted(records, key=repr)
+
+
+def test_the_pr_edge_rows_of_every_status_round_trip(backend: StorageBackend) -> None:
+    records = [
+        pr_edge_row(1, boundary_delta=-1, boundary_delta_per_file=-0.5, touched_modules=("a", "b")),
+        failed_pr_edge_row(2),
+        pr_edge_rows_without_production(3),
+    ]
+    backend.writer(PR_EDGES_SCHEMA, "P1").overwrite(records)
+
+    assert backend.reader(PR_EDGES_SCHEMA, "P1").read_all() == records
+
+
+def test_a_batch_of_pr_edge_rows_replaces_only_its_pull_requests(backend: StorageBackend) -> None:
+    writer = backend.writer(PR_EDGES_SCHEMA, "P1")
+    writer.overwrite([pr_edge_row(1), pr_edge_row(2), pr_edge_row(3, "a/b")])
+
+    writer.replace_matching(
+        lambda row: row.repo_id.value == "o__r" and row.pr_id in {1, 2},
+        [failed_pr_edge_row(1), pr_edge_row(2, churn_total=3)],
+    )
+
+    read = backend.reader(PR_EDGES_SCHEMA, "P1").read_all()
+    assert sorted((r.repo_id.value, r.pr_id, r.status.value) for r in read) == [
+        ("a__b", 3, "ok"),
+        ("o__r", 1, "falha"),
+        ("o__r", 2, "ok"),
+    ]

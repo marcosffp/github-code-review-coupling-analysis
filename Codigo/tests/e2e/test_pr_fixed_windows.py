@@ -8,6 +8,7 @@ qualidade, a validação e que ``jobs=1`` e ``jobs=4`` gravam o mesmo conteúdo.
 
 import csv
 import io
+import re
 from dataclasses import asdict, replace
 from pathlib import Path
 
@@ -94,10 +95,15 @@ def test_with_study_the_quality_control_and_the_validation_pass(
     adapter: str, tmp_path: Path
 ) -> None:
     run = _run(tmp_path / "run", adapter, study=True)
-    assert run.pipeline() == [0] * len(PIPELINE)
+    # a etapa extract-pr-edges não faz parte da sequência do piloto: até ela rodar, a validação
+    # aponta, e só ela, os PRs da grade fixa sem linha em pr_arestas
+    assert run.pipeline() == [0] * (len(PIPELINE) - 1) + [1]
 
     assert all(row.ok for row in run.qc_rows())
-    assert "fixed_window_matches_merge_date" not in run.validation_report()
+    report = run.validation_report()
+    assert "fixed_window_matches_merge_date" not in report
+    assert "[pr_edges_cover_the_census]" in report
+    assert set(re.findall(r"\[(\w+)\]", report)) == {"pr_edges_cover_the_census"}
 
 
 def test_jobs_one_and_four_export_the_same_bytes(adapter: str, tmp_path: Path) -> None:

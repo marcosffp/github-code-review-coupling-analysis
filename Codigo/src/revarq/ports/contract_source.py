@@ -21,10 +21,10 @@ class LoadedContract:
 
 class ContractSource(Protocol):
     def load(self, member: Member, justified: frozenset[RepoId]) -> LoadedContract:
-        """Lê os dezessete arquivos do integrante, sem levantar por dado ruim.
+        """Lê os dezoito arquivos do integrante, sem levantar por dado ruim.
 
         São os seis do contrato, ``snapshots``, as cinco tabelas de detalhe do PR, as duas do
-        layout de módulos e as três do grafo por snapshot.
+        layout de módulos, as três do grafo por snapshot e ``pr_arestas``.
 
         Chave duplicada e erro de formato viram violações. Arquivo ausente vira
         conjunto vazio. ``justified`` são os repositórios com poucos PRs justificados.

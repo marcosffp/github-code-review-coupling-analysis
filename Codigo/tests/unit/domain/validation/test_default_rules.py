@@ -13,6 +13,8 @@ from revarq.domain.validation.instability_matches_coupling import InstabilityMat
 from revarq.domain.validation.minimum_pull_requests import MinimumPullRequests
 from revarq.domain.validation.modules_cover_the_layout import ModulesCoverTheLayout
 from revarq.domain.validation.no_container_module import NoContainerModule
+from revarq.domain.validation.pr_edges_consistency import PrEdgesConsistency
+from revarq.domain.validation.pr_edges_cover_the_census import PrEdgesCoverTheCensus
 from revarq.domain.validation.snapshots_cover_the_grid import SnapshotsCoverTheGrid
 from revarq.domain.validation.starter_has_all_releases import StarterHasAllReleases
 from revarq.domain.validation.truncation_is_marked import TruncationIsMarked
@@ -22,7 +24,7 @@ from revarq.domain.validation.window_matches_releases import WindowMatchesReleas
 from tests.fakes.contract_builders import edge, valid_dataset
 
 
-def test_there_are_seventeen_rules_in_task_order() -> None:
+def test_there_are_nineteen_rules_in_task_order() -> None:
     kinds = [type(rule) for rule in default_validation_rules()]
 
     assert kinds == [
@@ -43,13 +45,15 @@ def test_there_are_seventeen_rules_in_task_order() -> None:
         ModulesCoverTheLayout,
         NoContainerModule,
         UnresolvedRatioWithinLimit,
+        PrEdgesCoverTheCensus,
+        PrEdgesConsistency,
     ]
 
 
 def test_codes_are_unique() -> None:
     codes = [rule.code for rule in default_validation_rules()]
 
-    assert len(codes) == len(set(codes)) == 17
+    assert len(codes) == len(set(codes)) == 19
 
 
 def test_each_call_returns_a_tuple() -> None:

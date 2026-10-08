@@ -21,6 +21,7 @@ _STAGE_METHODS: Final = frozenset(
         "check_repository",
         "collect_pull_requests",
         "define_modules",
+        "extract_pr_edges",
         "extract_edges",
         "extract_snapshot_edges",
         "aggregate_coupling",
