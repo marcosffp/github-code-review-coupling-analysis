@@ -76,7 +76,7 @@ Os erros do pipeline são classificados pelo tratamento que recebem (`domain/err
 
 Detalhes:
 
-- Dentro de uma unidade, dado ruim de um repositório (`ContractViolation`) é convertido em `PermanentError` daquela unidade nas etapas 2 a 7. Assim um repositório com problema não derruba o lote.
+- Dentro de uma unidade, dado ruim de um repositório (`ContractViolation`) é convertido em `PermanentError` daquela unidade nas etapas 2 a 7 e nas etapas da medição nova. Assim um repositório com problema não derruba o lote.
 - Na etapa 1, o repositório indisponível e o dado ruim viram candidatos rejeitados (`INDISPONIVEL` e `ERRO_DADOS`) e a unidade conclui.
 - Falhas previstas no contrato viram dado: `status = falha_extrator` (C12) e `status_calculo = falha` (ΔI).
 - Uma falha ao gravar o próprio checkpoint aborta a etapa de propósito, para nunca perder o controle do que foi feito.
@@ -104,7 +104,7 @@ Cada etapa divide o trabalho em unidades (veja a tabela de unidades na página d
 | Coluna | Conteúdo |
 |---|---|
 | `etapa` | Nome da etapa, por exemplo `collect-releases` |
-| `unidade` | Por exemplo `apache__kafka`, `apache__kafka@R3` ou `apache__kafka#1234` |
+| `unidade` | Por exemplo `apache__kafka`, `apache__kafka@R3`, `apache__kafka@W07` (snapshot de uma janela fixa) ou `apache__kafka#1234` |
 | `status` | `ok` ou `falha` |
 | `atualizado_em` | Data e hora em UTC |
 | `motivo` | O erro, quando `falha` |
@@ -130,6 +130,16 @@ As linhas filhas de um PR são sempre **trocadas** (apagam-se as do PR e inserem
 
 > As gravações de PR do mesmo integrante são serializadas por uma trava do adaptador, então com `--jobs` maior que 1 as gravações de repositórios diferentes acontecem uma de cada vez; o trabalho caro (rede, git) continua em paralelo.
 
+## Checkpoint por snapshot e por PR (medição nova)
+
+As etapas da medição nova usam unidades finas, cada uma com gravação atômica e retomada sem refazer o que já está gravado (as unidades estão na tabela da página de [etapas](etapas.md)):
+
+- **Por snapshot** (`collect-snapshots` e `extract-snapshot-edges`, unidade `owner__name@W01`). Cada janela é uma unidade. Em `extract-snapshot-edges`, as arestas, os módulos do snapshot e o registro de não resolvidos são trocados juntos (`StorageSnapshotGraphStore`, sobre `write_unit`): no SQLite, uma só transação; no CSV, um arquivo por vez, com as arestas e os módulos primeiro e o registro de não resolvidos por último. Uma unidade só fica `ok` depois dessa gravação, e um snapshot que ficou pela metade (só possível no CSV) é refeito; a regra `unresolved_ratio_within_limit` acusa um snapshot sem o registro completo, e `aggregate-module-windows` não gera linha para uma janela sem `snapshot_modulos`.
+- **Por PR** (`extract-pr-edges`, unidade `owner__name#1234`). Os PRs de um repositório são processados em lotes de 50, na ordem do merge. Cada lote grava primeiro `pr_arestas` e depois só as linhas de `pr_dados` cuja marca `cria_ou_remove_modulo` mudou, e cada gravação é atômica; não há transação entre as duas tabelas. Como a unidade de PR só é marcada `ok` depois das duas gravações, uma queda no meio faz o PR ser refeito, e a regravação é por chave. A retomada pula os PRs `ok` e refaz os `falha`; um PR cuja extração falha (commit ausente, arquivo ilegível) vira linha `falha` em `pr_arestas` e unidade `falha`, sem derrubar o repositório.
+- **Por repositório** (`define-modules`, `aggregate-module-windows`, `validate-diff-local`, unidade `owner__name`). Substituem as linhas do repositório. No `validate-diff-local`, um PR que falha vira linha `falha`, o repositório fica `falha` no checkpoint e as demais linhas ficam gravadas; a retomada pula os repositórios `ok`.
+
+`--force` refaz as unidades escolhidas. Mudar o layout (`define-modules --force`) não invalida sozinho as etapas que o usaram: refaça-as também. Com `--jobs` maior que 1 os repositórios rodam em paralelo e os dados são os mesmos que com `--jobs 1` (menos `tempo_ms` de `pr_arestas`, que mede tempo de relógio).
+
 ## Controle de qualidade da coleta e metadados
 
 Ao concluir cada repositório, a etapa 4 grava uma linha em `logs/qc_coleta_Pn.csv` que compara a soma das buscas do GitHub (`issueCount`) com os PRs que estão no armazenamento, e conta buscas no teto de 1.000 resultados, PRs truncados e PRs descartados por anomalia. A linha só tem `ok = 1` quando as contas fecham; a etapa 8 regrava a linha com a contagem atual do armazenamento e **reprova** (código 1) se algum repositório está com `ok = 0` ou, tendo PRs, não tem linha. O significado de cada coluna está na página de [etapas](etapas.md) (etapa 4). Como a busca é refeita a cada execução (a partir de `brutos/`), uma coleta retomada continua comparável com o total gravado. Se o repositório ganhar PRs entre duas execuções, o controle reprova e a saída é recoletar com `--force`.
@@ -150,7 +160,7 @@ O que não é atômico: gravar os registros e gravar o checkpoint são duas oper
 
 ## Threads dentro de um comando (`--jobs`)
 
-Com `--jobs N` (ou `jobs` em `[run]`), as etapas 1 a 7 usam até `N` threads. A regra de ouro: com a mesma entrada, a saída é idêntica byte a byte, qualquer que seja `N`. Os mecanismos:
+Com `--jobs N` (ou `jobs` em `[run]`), as etapas 1 a 7 e as da medição nova usam até `N` threads. A regra de ouro: com a mesma entrada, a saída é idêntica byte a byte, qualquer que seja `N`. Os mecanismos:
 
 - **Grupos.** O executor de unidades (`UnitOfWorkRunner`) recebe uma função de grupo, que é o repositório. Unidades do mesmo grupo rodam em série, na ordem de entrada; grupos diferentes rodam em paralelo. Isso respeita a regra de uma única escrita por pasta de clone. As etapas 5 a 7 gravam uma vez por repositório, ao terminar o grupo, como na execução serial.
 - **Travas.** Tudo o que as threads dividem passa por decoradores com trava: o checkpoint, o log, e cada leitor e escritor de CSV (`adapters/synchronized.py`). O pool de tokens e os contadores de métricas têm travas próprias. Nada mais é compartilhado: o que cada unidade calcula fica em variáveis locais.
@@ -205,9 +215,12 @@ Cuidados:
 | `execucao_Pn.log` | Texto, uma linha por evento, sempre acrescentada (nunca apagada). Formato: `2025-03-14T18:22:05Z INFO <mensagem>` ou `... FAILURE <unidade>: <motivo>`. Guarda a ordem dos sorteios, as promoções de reserva, os motivos das falhas e avisos como `only 1 eligible pull requests for the delta sample`. |
 | `progresso_Pn.csv` | O checkpoint, descrito acima. |
 | `validacao_Pn.txt` | O relatório da validação (`OK` ou uma linha por violação). Sobrescrito a cada execução. |
+| `extratibilidade_Pn.csv` | A razão de imports não resolvidos por repositório, escrita pela validação quando há dados de snapshot (colunas na página de [etapas](etapas.md#extrair-as-arestas-de-cada-snapshot-extract-snapshot-edges)). |
 | `justificativas_Pn.txt` | Escrito por você: repositórios com menos de 20 PRs coletados aceitos com justificativa. |
 | `qc_coleta_Pn.csv` | Controle de qualidade da coleta de PRs, uma linha por repositório (veja a seção seguinte). CSV com os dois backends. |
 | `metadados_Pn.json` | Metadados da execução (data, hash do código, versões das ferramentas, semente, **nome** da variável do token, contagens de requisições e esperas, unidades com falha). Sobrescrito a cada execução. |
+
+O resumo do gate da extração local ao diff fica em `validacao/diff_local_resumo_Pn.csv`, fora de `logs/`.
 
 Para listar o que falhou em um integrante:
 

@@ -1,8 +1,8 @@
 # Mudanças da coleta
 
-Esta é a página para o grupo: o que a coleta corrigida (Plano 9) muda em relação ao piloto, como começar uma coleta nova, o que fazer com o rate limit e com os tokens, o que o grupo ainda precisa decidir e o que ainda **não** está pronto. As siglas L1 a L30 e D1 a D9 são as lições e as decisões do protocolo da nova coleta. Voltar para o [README](../README.md). Os detalhes de cada etapa estão em [etapas](etapas.md).
+Esta é a página para o grupo: o que a coleta corrigida (Plano 9) muda em relação ao piloto, o que a medição nova (Plano 10: janelas fixas, módulo congelado e respostas de acoplamento por PR) acrescenta e em que ordem rodar, como começar uma coleta nova, o que fazer com o rate limit e com os tokens, o que o grupo ainda precisa decidir e o que ainda **não** está pronto. As siglas L1 a L30 e D1 a D9 são as lições e as decisões do protocolo da nova coleta. Voltar para o [README](../README.md). Os detalhes de cada etapa estão em [etapas](etapas.md).
 
-> Tudo o que está aqui foi conferido no código e nos testes (que usam fakes, sem rede). A coleta corrigida **ainda não foi executada contra o GitHub real**: a consulta nova de PRs, o custo em requisições e o adaptador SQLite com dados reais não foram observados.
+> Tudo o que está aqui foi conferido no código e nos testes (que usam fakes e repositórios git criados em pastas temporárias, sem rede). A coleta corrigida e a medição nova **ainda não foram executadas contra o GitHub real nem sobre clones reais**: a consulta nova de PRs, o custo em requisições, o adaptador SQLite com dados reais, o grimp, o dependency-cruiser e o `npx` com repositórios de verdade não foram observados. A lista do que não foi verificado está em "O que a medição nova não verificou".
 
 ## O que mudou em relação ao piloto
 
@@ -16,13 +16,13 @@ Os dados do piloto passam a ser **exploratórios**. Os números dele não são c
 | DR (L5) | Contava comentários do próprio autor (34,9% dos contados) | `n_comentarios` não conta o autor, bots nem contas removidas (`ghost`); o texto de um review também não entra. `dr` e `ar` dividem por `n_arquivos_producao` |
 | Java (L15, D1) | Incluído (extrator Depends) | **Removido**. Só Python e TypeScript. Dados com `java` e as chaves `extractors.depends_jar`, `depends_heap`, `java_executable` e `github.manifest_files.java` são recusados |
 | Armazenamento (L16) | Um CSV por tipo e por integrante, reescrito inteiro a cada gravação; checkpoint reescrito a cada marca | Adaptador **SQLite** (`storage.adapter = "sqlite"`) atrás das mesmas portas; checkpoint de custo constante também no CSV; cada PR gravado de uma vez com os filhos; retomada sem rebuscar os PRs já gravados |
-| Tabelas novas | Só `pr_dados` | `pr_arquivos`, `reviews`, `comentarios_inline`, `comentarios_conversa` e `commits_pr` (por integrante, com consolidados) |
-| Colunas novas de `pr_dados` | | Entre elas `autor_e_agente_ia`, `teve_revisao_humana`, `n_arquivos_producao` e as 18 do protocolo 7.2 (`titulo`, `rotulos`, `autor_associacao`, `pronto_para_revisao_em`, `primeira_revisao_em`, `mesclado_por`, `pais_do_merge`, `metodo_de_merge`, `numero_no_assunto_do_merge`, `base_ref`, `adicoes`, `delecoes`, `arquivos_alterados_total`, `n_commits`, `truncado`, `em_pilha`, `pr_grande`, `cria_ou_remove_modulo`). A lista completa está na etapa 4 de [etapas](etapas.md) |
+| Tabelas novas | Só `pr_dados` | `pr_arquivos`, `reviews`, `comentarios_inline`, `comentarios_conversa` e `commits_pr` (por integrante, com consolidados); as da medição nova estão em "Medição nova (Plano 10)" |
+| Colunas novas de `pr_dados` | | Entre elas `autor_e_agente_ia`, `teve_revisao_humana`, `n_arquivos_producao` e as 18 do protocolo 7.2 (`titulo`, `rotulos`, `autor_associacao`, `pronto_para_revisao_em`, `primeira_revisao_em`, `mesclado_por`, `pais_do_merge`, `metodo_de_merge`, `numero_no_assunto_do_merge`, `base_ref`, `adicoes`, `delecoes`, `arquivos_alterados_total`, `n_commits`, `truncado`, `em_pilha`, `pr_grande`, `cria_ou_remove_modulo`) e, do Plano 10, `janela_fixa`. A lista completa está na etapa 4 de [etapas](etapas.md) |
 | Controle de qualidade (protocolo 7.12) | Não havia | `logs/qc_coleta_Pn.csv`, uma linha por repositório; a etapa 8 reprova se alguma não fecha |
 | Metadados de execução (7.11) | Não havia | `logs/metadados_Pn.json` (data, hash do código, versões das ferramentas, semente, nome da variável do token, esperas por rate limit, unidades com falha) |
 | Entrega dos CSVs | Os próprios arquivos do pipeline | `revarq-export-csv` grava `exportacao/<esquema>_<sufixo>.csv`, determinístico: o SQLite e o CSV geram os mesmos bytes |
 | Agentes de IA | Não existiam | Lista padrão (`copilot-swe-agent`, `devin-ai-integration[bot]`, `chatgpt-codex-connector[bot]`) somada a `bots.ai_agent_logins`; um agente de IA também conta como bot |
-| Validação | Seis arquivos | Onze arquivos, com as regras novas de contagem de comentários e arquivos, de PR truncado, de linhas filhas sem PR e o controle de qualidade; funciona com `csv` e `sqlite` |
+| Validação | Seis arquivos | Vinte arquivos `_Pn` e 21 regras (onze arquivos e as regras de contagem, de PR truncado, de linhas filhas e o controle de qualidade vieram com o Plano 9; o restante é da medição nova); funciona com `csv` e `sqlite` |
 | Mínimo de PRs (`minimum_pull_requests`, 20) | Sobre a amostra | Sobre o total coletado |
 | Padrão do `revarq.example.toml` | `storage.adapter = "csv"`, `data_dir = "../dados"` | `storage.adapter = "sqlite"`, `data_dir = "../dados_coleta"` |
 
@@ -34,8 +34,9 @@ Chaves de configuração removidas: `selection.prs_per_repo`, `extractors.depend
 2. **Use uma pasta de dados nova e vazia.** Os arquivos do piloto (`../dados`, versionados no repositório) não são lidos: um `pr_dados_Pn.csv` sem as colunas novas, ou com `java`, é recusado na leitura com uma mensagem que aponta a causa. Também não reaproveite um `brutos/` antigo: a consulta de PRs mudou e a chave do cache mudou com ela, então a primeira execução refaz todas as requisições.
 3. Remova do seu `revarq.toml` antigo as chaves removidas (acima), se você partiu de uma cópia antiga.
 4. Defina o token só na variável de ambiente (veja abaixo) e teste com `--only owner__name` em um repositório antes de rodar tudo.
-5. Rode as etapas na ordem (ou `scripts/run_pipeline.sh`; o orquestrador não roda a exportação).
-6. Ao final, rode `uv run revarq-export-csv --config revarq.toml` para gerar os CSVs em `exportacao/`.
+5. Para a medição nova, descomente `[study]` e defina `window_end` (veja "Medição nova (Plano 10)"). Sem `window_end` o pipeline roda só as etapas do piloto.
+6. Rode as etapas na ordem (ou `scripts/run_pipeline.sh` / `.fish`, que já incluem as etapas da medição nova quando `window_end` está configurado e terminam com a exportação).
+7. Sem o orquestrador, rode `uv run revarq-export-csv --config revarq.toml` ao final para gerar os CSVs em `exportacao/`.
 
 Não troque `storage.adapter` no meio de uma coleta: os dados não são migrados entre adaptadores. Não rode dois comandos ao mesmo tempo na mesma pasta de dados e no mesmo integrante. Os arquivos `work/`, `brutos/` e os bancos são grandes; o `.gitignore` ignora `brutos/`, `dados_coleta/work/` e `dados_coleta/**/*.sqlite*`. O que entra no git é decisão do grupo.
 
@@ -61,27 +62,99 @@ Itens do protocolo marcados **[calibrar]** (cortes propostos que um piloto deve 
 - Commits sem PR abaixo de 30% dos commits (5.3).
 - Entre os PRs revisados, 20% a 80% com pelo menos um comentário inline (5.3).
 - Pelo menos 20% das arestas de arquivo cruzando fronteira de módulo (5.5).
+- Os três cortes do `[study]` marcados `[calibrar]` no `revarq.example.toml`: `unresolved_ratio_max` (0,3), `diff_local_gate_prs` (100) e `diff_local_min_agreement` (0,95). Os valores padrão são as propostas do protocolo; o piloto confirma ou ajusta (veja "Medição nova (Plano 10)").
 
 Outros pontos que dependem do grupo ou do código atual:
 
 - **Lista padrão de agentes de IA.** Os três logins acima são um ponto de partida curto e precisam ser **confirmados pelo grupo**; o que faltar entra em `bots.ai_agent_logins`. A comparação ignora maiúsculas e minúsculas.
-- **Divisão do sorteio.** Sem Java, as linguagens são TypeScript (P3 e P4) e Python (P5 e P6): **P1 e P2 não recebem repositórios**. A divisão entre os seis integrantes precisa ser refeita (hoje são 20 titulares e 4 reservas por linguagem, 10 e 2 por integrante da dupla).
+- **Divisão do sorteio.** Sem Java, as linguagens são TypeScript (P3 e P4) e Python (P5 e P6): **P1 e P2 não recebem repositórios**. A divisão entre os seis integrantes e a nova seleção de repositórios ficam para o Plano 12 (hoje são 20 titulares e 4 reservas por linguagem, 10 e 2 por integrante da dupla).
 - **`caminho_anterior` fica vazio** em `pr_arquivos`, porque o GraphQL não informa o caminho anterior de um arquivo renomeado.
 - **`metodo_de_merge` nunca vale `rebase`**: `merge` (2 ou mais pais), `squash` (1 pai e `(#N)` do próprio PR no fim do assunto) ou `unknown`. Confirmar rebase exige comparar com a lista de arquivos do PR.
 - **`primeira_revisao_em`** conta só atividade de humanos que não são o autor (reviews e comentários inline); comentário de conversa não conta.
-- **`em_pilha` é sempre 0** no censo (só entram PRs com base no branch padrão) e **`cria_ou_remove_modulo` fica vazio**. A coluna `janela_fixa` (Plano 10) só é preenchida com `[study]` configurado; `janela` passa a poder ficar vazia, para o PR que só pertence à grade fixa.
+- **`em_pilha` é sempre 0** no censo (só entram PRs com base no branch padrão). **`cria_ou_remove_modulo`** fica vazio até `revarq-extract-pr-edges` rodar (e continua vazio nos PRs cuja extração falhou). A coluna `janela_fixa` só é preenchida com `[study]` configurado; `janela` passa a poder ficar vazia, para o PR que só pertence à grade fixa.
 - **PRs truncados** (`truncado = 1`) ficam no armazenamento e fazem o controle de qualidade da coleta reprovar; é preciso decidir o que fazer com eles (a contagem deve ser reportada).
 - **Critério C9 e amostra de ΔI** ainda usam a regra antiga de elegibilidade.
 
-## O que ainda não está pronto (Plano 10)
 
-Nada disto existe no código; as etapas 5 a 11 continuam as do piloto:
+## Medição nova (Plano 10)
 
-- Janelas fixas de 30 dias (hoje as janelas são por release).
-- Layout de módulos congelado no último snapshot, dono único por arquivo.
-- Respostas de acoplamento em camadas (churn total, entre e intra módulos, delta de fronteira, por arquivo).
-- Extração local ao diff das arestas de cada PR e os gates de extratibilidade (razão de imports não resolvidos, resolução de aliases do TypeScript).
-- Nova seleção de 50 repositórios, disjunta dos 46 do piloto.
-- SAR por ranks percentis, SAR residual e SAR encolhido (hoje é o min-max do piloto, ajustado sobre todos os PRs com arquivo de produção, inclusive bots e PRs sem revisão).
-- Definição da população analítica e das sensibilidades; análise com erros padrão agrupados por repositório, modelos mistos, bootstrap de repositórios e cálculo de poder. A análise da etapa 11 continua a do piloto.
-- Classificador de qualidade da revisão e rotulagem de comentários.
+O Plano 10 acrescenta ao pipeline os dados de medição que o protocolo pede para RQ3 e RQ4: janelas fixas de 30 dias, módulo com dono único e layout congelado, arestas por snapshot com o módulo de cada ponta, os imports não resolvidos e as respostas de acoplamento em camadas por PR. A migração é aditiva: as etapas 1 a 11 do piloto (releases, ΔI, ASI) **não mudaram**, e a coluna `janela_fixa` de `pr_dados` fica ao lado de `janela`. A troca das métricas e da análise para as tabelas novas é o Plano 11. Os detalhes de cada etapa estão em [etapas](etapas.md); a resolução de imports, em [extratores](extratores.md).
+
+### Ordem de execução
+
+Cada integrante roda as etapas do piloto até `revarq-compute-delta` (as etapas novas exigem, no mínimo, `revarq-collect-prs`) e depois, com `[study] window_end` configurado, as etapas da medição nova **nesta ordem**:
+
+| # | Comando | Depende de | Escreve |
+|---|---|---|---|
+| 1 | `revarq-collect-snapshots` | `repos_Pn`, API (token) | `snapshots` (o commit no fim de cada janela) |
+| 2 | `revarq-define-modules` | `snapshots`, clone | `modulos`, `modulos_resumo`, `modulos/<owner__name>/modules.json` |
+| 3 | `revarq-extract-snapshot-edges` | `snapshots`, `modulos`, clone | `arestas_snapshot`, `nao_resolvidos`, `snapshot_modulos` |
+| 4 | `revarq-extract-pr-edges` | `pr_dados`, `pr_arquivos`, `snapshots`, clone (precisa de `collect-prs` e `define-modules`) | `pr_arestas` e a coluna `cria_ou_remove_modulo` de `pr_dados` |
+| 5 | `revarq-aggregate-module-windows` | `snapshot_modulos`, `arestas_snapshot`, `pr_dados`, `pr_arestas` | `modulo_janela` |
+| 6 | `revarq-validate-diff-local` | `pr_arestas`, `modulos`, clone | `diff_local` (em `validacao/`) e `validacao/diff_local_resumo_Pn.csv` |
+| 7 | `revarq-validate` | os vinte arquivos `_Pn` | `logs/validacao_Pn.txt` e `logs/extratibilidade_Pn.csv` |
+| 8 | `revarq-export-csv` | o armazenamento | `exportacao/<esquema>_<sufixo>.csv` |
+
+`revarq-validate` vem **depois** das etapas novas porque confere as tabelas delas (cobertura, razão de não resolvidos, gate). Se `define-modules` for refeito com outro resultado, refaça `extract-snapshot-edges`, `extract-pr-edges` e `aggregate-module-windows` com `--force`. Com `scripts/run_pipeline.sh` ou `.fish`, as etapas 1 a 6 entram sozinhas em cada cadeia, antes de `revarq-validate`, quando o `revarq.toml` tem `window_end` (linha não comentada); sem ele a cadeia é a do piloto, e `revarq-export-csv` é sempre o último passo. A consolidação (etapa 9) também junta as tabelas novas.
+
+### Tabelas e arquivos novos
+
+| Tabela ou arquivo | O que guarda | Etapa |
+|---|---|---|
+| `snapshots` (`snapshots_Pn`) | Um commit por repositório e janela fixa (`sha` vazio se o repositório é mais novo que a janela) | `collect-snapshots` |
+| `modulos`, `modulos_resumo` | Layout congelado no último snapshot (módulo, raiz, regra, número de arquivos) e o resumo por repositório | `define-modules` |
+| `modulos/<owner__name>/modules.json` | O mesmo layout, determinístico e versionável | `define-modules` |
+| `arestas_snapshot` | Arestas arquivo a arquivo do snapshot, com módulo de origem e de destino e o tipo (`intra`, `entre`, `ignorada`) | `extract-snapshot-edges` |
+| `nao_resolvidos` | Imports que não viraram aresta, por snapshot e tipo (`workspace`, `alias`, `externo`), sempre as três linhas | `extract-snapshot-edges` |
+| `snapshot_modulos` | Arquivos por módulo em cada snapshot (zero se o módulo ainda não existia) | `extract-snapshot-edges` |
+| `pr_arestas` | Por PR: `churn_total`, `churn_entre`, `churn_intra`, `delta_fronteira` e os valores por arquivo, módulos tocados e marcas | `extract-pr-edges` |
+| `modulo_janela` | Por módulo e janela com snapshot: `b` (arestas de fronteira), `b_anterior` e os crescimentos relativo, absoluto e por 30 dias | `aggregate-module-windows` |
+| `diff_local` e `validacao/diff_local_resumo_Pn.csv` | Concordância entre a extração local ao diff e a completa, em PRs sorteados | `validate-diff-local` |
+| `logs/extratibilidade_Pn.csv` | Razão de não resolvidos por repositório | `revarq-validate` |
+
+As colunas de cada uma estão em [etapas](etapas.md). Com `storage.adapter = "csv"` as tabelas ficam em `dados/` (e `diff_local` em `validacao/`); com `sqlite`, em tabelas de mesmo nome. A exportação (`revarq-export-csv`) inclui todas.
+
+### Opções de `[study]`
+
+A seção é opcional (comentada no `revarq.example.toml`). Sem a seção, ou sem `window_end`, o pipeline do piloto roda como antes.
+
+| Chave | Padrão | Observação |
+|---|---|---|
+| `window_end` | sem padrão | Data ISO do último dia da grade. Obrigatória para `collect-snapshots`; ativa a janela fixa na coleta de PRs e as etapas novas nos scripts |
+| `window_days` | 30 | Largura da janela, em dias |
+| `window_count` | 24 | Número de janelas |
+| `unresolved_ratio_max` | 0,3 | **[calibrar]**: razão máxima de não resolvidos (`workspace` + `alias`) sobre arestas medidas (G4) |
+| `diff_local_gate_prs` | 100 | **[calibrar]**: PRs por linguagem comparados no gate |
+| `diff_local_min_agreement` | 0,95 | **[calibrar]**: concordância mínima média por linguagem (G6) |
+| `large_pr_files` | 100 | PR com pelo menos este número de arquivos é marcado `pr_grande` |
+
+Os três marcados **[calibrar]** são propostas do protocolo que viraram padrão; o piloto da medição nova deve confirmá-los ou ajustá-los antes da coleta completa, registrando o ajuste. A configuração recusa valores inválidos: `window_days`, `window_count`, `diff_local_gate_prs` e `large_pr_files` precisam ser inteiros positivos, `unresolved_ratio_max` não pode ser negativo e `diff_local_min_agreement` fica em (0, 1].
+
+### Limites conhecidos
+
+- **Só arestas de saída dos arquivos alterados.** A extração local ao diff conta as arestas cuja origem é um arquivo de produção alterado pelo PR. Uma aresta que chega a esse arquivo vinda de um arquivo não alterado não entra, e um PR que remove ou renomeia um arquivo importado por outro não alterado deixa a aresta do outro fora da conta. O gate (`aresta_fora_do_diff`) mede isso.
+- **Renomeações.** Pelo desenho, uma renomeação conta como o caminho antigo removido mais o novo adicionado. Isso depende do caminho anterior, e **`caminho_anterior` fica vazio** com o GraphQL do GitHub (veja acima): nos dados reais o caminho antigo é desconhecido, o arquivo renomeado é lido só no commit de merge e as arestas dele contam como adicionadas, sem as removidas. Pelo mesmo motivo a lista de `git diff --name-only --no-renames` (que traz os dois caminhos) pode não coincidir com `pr_arquivos` em PRs com renomeação, o que afeta a conferência da lista no gate. Isto foi concluído lendo o código (a origem não preenche `previous_path`) e não foi observado com dados reais.
+- **A razão de não resolvidos exclui o `externo`.** O tipo `externo` (pacotes npm, relativos inexistentes) fica gravado e no relatório, mas não entra na razão; senão qualquer repositório TypeScript reprovaria.
+- **Razão agregada.** A razão é somada nos snapshots do repositório. Uma janela ruim pode ficar escondida pelas boas; `nao_resolvidos` guarda a contagem por snapshot, mas a regra confere só o total.
+- **Resolvedor do TypeScript.** Só o `tsconfig.json` mais próximo conta, sem seguir `references`; `extends` para pacote npm é ignorado; todo `package.json` com `name` fora da raiz e de `node_modules` vira pacote do workspace; blobs acima de 2 MiB viram erro do arquivo (a lista completa está em [extratores](extratores.md#extração-local-ao-diff)). O dependency-cruiser aceita um único `--ts-config` por execução, e o que ele deixa sem resolver é resolvido de novo pelo `TsImportResolver`.
+- **O módulo `core` do TypeScript é um acréscimo ao protocolo.** O protocolo define `core` só para Python. Em TypeScript de pacote único, os arquivos soltos de `src/` formam o módulo `core` (regra `ts_src_core`) em vez de ficar sem dono.
+- **Rebase-merge.** O pai de um PR é o primeiro pai do commit de merge. Em PR integrado por rebase, o diff do pai ao merge cobre só o último commit, e `metodo_de_merge` nunca vale `rebase`, então esses PRs não são identificados.
+- **O gate depende de `pr_arestas`.** O sorteio só considera PRs com linha `ok` em `pr_arestas`; mudar `pr_arestas` ou `pr_dados` muda a amostra (use `--force`). Os cortes de tamanho do estrato (50 e 500 linhas) são uma escolha desta implementação.
+- **Valores brutos em `modulo_janela`.** Sem winsorização e sem mínimo de PRs por unidade; ambos são da análise.
+- **ΔI e ASI do piloto continuam** no pipeline até o Plano 11 removê-los.
+
+### O que a medição nova não verificou
+
+Os testes usam fakes e repositórios git criados em pastas temporárias, sem rede e sem token. **Não foi verificado**:
+
+- nada contra o GitHub real: nem o `history(until: ...)` do snapshot (inclusive no instante exato do fim da janela), nem a coleta de PRs com a janela fixa;
+- nada sobre clones reais dos repositórios do estudo: o custo e o tempo de `extract-snapshot-edges` e de `validate-diff-local`, a busca de blobs em clone parcial pela rede e o comportamento do GitHub com os `git fetch` por lote;
+- o grimp, o dependency-cruiser e o `npx` com repositórios reais: os testes das etapas usam extratores falsos nos limites, e que o campo `module` de uma dependência `couldNotResolve` do dependency-cruiser é sempre o especificador escrito no código não foi conferido;
+- o TypeScript real: os testes que precisam de Node com o `typescript` instalado (`ts.preProcessFile`) são pulados quando ele não existe; nesta máquina de desenvolvimento 8 foram pulados;
+- os padrões **[calibrar]** (`unresolved_ratio_max`, `diff_local_gate_prs`, `diff_local_min_agreement`) em dados reais;
+- o `scripts/run_pipeline.fish`: o `fish` não estava instalado, então a edição das etapas novas nele espelha a do `.sh` (testado com executáveis falsos) mas não foi executada.
+
+### O que vem depois
+
+- **Plano 11:** a troca das métricas e da análise para as tabelas novas. SAR por ranks percentis, SAR residual e SAR encolhido (hoje a etapa 10 ainda é o min-max do piloto, ajustado sobre todos os PRs com arquivo de produção, inclusive bots e PRs sem revisão); definição da população analítica e das sensibilidades; análise com erros padrão agrupados por repositório, modelos mistos, bootstrap de repositórios e cálculo de poder; remoção do ΔI e do ASI por release, que ficaram como legado. A análise da etapa 11 continua a do piloto.
+- **Plano 12:** a nova seleção de repositórios (50, disjunta dos 46 do piloto), a divisão entre os integrantes (hoje P1 e P2 ficam sem repositórios) e o classificador de qualidade da revisão com a rotulagem de comentários.
