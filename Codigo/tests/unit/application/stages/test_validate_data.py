@@ -1,6 +1,7 @@
 from dataclasses import replace
 
 from revarq.application.stages.validate_data import ValidateData
+from revarq.domain.models.collection_qc_record import CollectionQcRecord
 from revarq.domain.models.member import Member
 from revarq.domain.models.repo_id import RepoId
 from revarq.domain.validation.contract_dataset import ContractDataset
@@ -15,6 +16,7 @@ from tests.fakes.contract_builders import (
     repository,
     valid_dataset,
 )
+from tests.fakes.in_memory_collection_qc_store import InMemoryCollectionQcStore
 
 
 class _FakeSource:
@@ -73,3 +75,44 @@ def test_a_justification_releases_the_short_repository() -> None:
 
     assert stage.run().passed
     assert source.calls == [(Member.P2, justified)]
+
+
+def _stage_with_quality(
+    store: InMemoryCollectionQcStore, sink: _Sink | None = None
+) -> ValidateData:
+    return ValidateData(
+        _FakeSource(valid_dataset()),
+        default_validation_rules(),
+        sink or _Sink(),
+        frozenset,
+        Member.P1,
+        quality=store,
+    )
+
+
+def test_a_failing_collection_qc_fails_the_validation_naming_the_repository() -> None:
+    sink = _Sink()
+    store = InMemoryCollectionQcStore([CollectionQcRecord(repo(), 20, 25, 0, 0, 0, 0)])
+
+    report = _stage_with_quality(store, sink).run()
+
+    assert not report.passed
+    assert [(v.rule, v.key) for v in report.violations] == [("collection_qc_failed", "o__r")]
+    assert "[collection_qc_failed] qc_coleta.csv o__r: " in sink.texts[0]
+
+
+def test_a_passing_collection_qc_passes_and_rewrites_the_row_with_the_current_storage() -> None:
+    store = InMemoryCollectionQcStore([CollectionQcRecord(repo(), 3, 20, 0, 0, 0, 0)])
+
+    report = _stage_with_quality(store).run()
+
+    assert report.passed
+    assert store.read_all() == [CollectionQcRecord(repo(), 20, 20, 0, 0, 0, 0)]
+
+
+def test_the_collection_qc_is_not_checked_without_a_quality_store() -> None:
+    stage = ValidateData(
+        _FakeSource(valid_dataset()), default_validation_rules(), _Sink(), frozenset, Member.P1
+    )
+
+    assert stage.run().passed
