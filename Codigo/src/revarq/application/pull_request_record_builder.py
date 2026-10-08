@@ -47,6 +47,7 @@ def build_pull_request_record(  # noqa: PLR0913, PLR0917 - um argumento por info
         iteration_count=activity.iteration_count,
         merge_time_hours=activity.merge_time_hours,
         changed_files=activity.changed_files,
+        production_files=activity.production_files,
         discussed_files=activity.discussed_files,
         changed_lines=activity.changed_lines,
         pr_type=pr_type,

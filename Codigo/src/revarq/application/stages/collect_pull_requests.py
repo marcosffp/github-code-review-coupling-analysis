@@ -140,7 +140,7 @@ class CollectPullRequests:
             starter.repo_id,
             starter.member,
             window,
-            measure_review_activity(pr, self._bots),
+            measure_review_activity(pr, self._bots, classifier),
             self._type_classifier.classify(pr.title, pr.labels),
             layouts.layout_at(closing.commit_sha),
             classifier,

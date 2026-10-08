@@ -30,6 +30,7 @@ class PullRequestRecord:
     iteration_count: int
     merge_time_hours: float
     changed_files: int
+    production_files: int
     discussed_files: int
     changed_lines: int
     pr_type: PullRequestType
@@ -43,7 +44,7 @@ class PullRequestRecord:
         require_aware(self.merged_at, "merged_at")
         self._require_non_negative_fields()
         self._require_merge_after_creation()
-        self._require_discussed_within_changed()
+        self._require_files_nested()
         self._require_consistent_module_count()
         self._require_touched_within_total()
 
@@ -55,6 +56,7 @@ class PullRequestRecord:
             "iteration_count": self.iteration_count,
             "merge_time_hours": self.merge_time_hours,
             "changed_files": self.changed_files,
+            "production_files": self.production_files,
             "discussed_files": self.discussed_files,
             "changed_lines": self.changed_lines,
             "total_modules": self.total_modules,
@@ -66,9 +68,11 @@ class PullRequestRecord:
         if self.merged_at < self.created_at:
             raise ContractViolation(f"PR {self.pr_id}: merged_at is before created_at")
 
-    def _require_discussed_within_changed(self) -> None:
-        if self.discussed_files > self.changed_files:
-            raise ContractViolation(f"PR {self.pr_id}: discussed_files exceeds changed_files")
+    def _require_files_nested(self) -> None:
+        if self.production_files > self.changed_files:
+            raise ContractViolation(f"PR {self.pr_id}: production_files exceeds changed_files")
+        if self.discussed_files > self.production_files:
+            raise ContractViolation(f"PR {self.pr_id}: discussed_files exceeds production_files")
 
     def _require_consistent_module_count(self) -> None:
         if self.touched_module_count != len(self.touched_modules):

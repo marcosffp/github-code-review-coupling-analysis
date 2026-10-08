@@ -51,9 +51,9 @@ def _key(pr: PullRequestRecord | DeltaRecord) -> _PullRequestKey:
 
 def _measures(pr: PullRequestRecord) -> _Measures:
     inputs = ReviewActivityInputs(
-        review_density=review_density(pr.comment_count, pr.changed_files),
+        review_density=review_density(pr.comment_count, pr.production_files),
         iteration_rate=iteration_rate(pr.iteration_count, pr.merge_time_hours),
-        relative_coverage=relative_coverage(pr.discussed_files, pr.changed_files),
+        relative_coverage=relative_coverage(pr.discussed_files, pr.production_files),
         reviewer_count=pr.reviewer_count,
     )
     return _Measures(pr, inputs)

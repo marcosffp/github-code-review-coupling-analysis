@@ -197,7 +197,7 @@ uv run revarq-collect-prs --config revarq.toml
 
 **Lê.** `repos_Pn.csv`, `releases_Pn.csv`, a API do GitHub (precisa de token) e os clones (para o layout de módulos).
 
-**Escreve.** `dados/pr_dados_Pn.csv`, substituindo as linhas do repositório. Colunas: `repo_id`, `pr_id`, `integrante`, `janela`, `created_at`, `merged_at`, `merge_commit_sha`, `parent_sha`, `n_revisores`, `n_comentarios`, `n_iteracoes`, `tempo_merge_h`, `arquivos_alterados`, `arquivos_discutidos`, `linhas_alteradas`, `tipo_pr`, `modulos_tocados`, `n_modulos_tocados`, `total_modulos`, `amostra_delta`.
+**Escreve.** `dados/pr_dados_Pn.csv`, substituindo as linhas do repositório. Colunas: `repo_id`, `pr_id`, `integrante`, `janela`, `created_at`, `merged_at`, `merge_commit_sha`, `parent_sha`, `n_revisores`, `n_comentarios`, `n_iteracoes`, `tempo_merge_h`, `arquivos_alterados`, `n_arquivos_producao`, `arquivos_discutidos`, `linhas_alteradas`, `tipo_pr`, `modulos_tocados`, `n_modulos_tocados`, `total_modulos`, `amostra_delta`.
 
 **Coleta.** Busca (GraphQL) os PRs integrados na branch padrão com `merged_at` em `(R0, R5]`. A busca é dividida em intervalos de tempo para ficar abaixo do teto de 1.000 resultados por consulta. Todos os PRs do intervalo vêm completos (reviews, comentários, commits e arquivos), não só os sorteados.
 
@@ -227,11 +227,12 @@ Arquivo de produção, por linguagem:
 | `janela` | `W1` a `W5`, pela data de `merged_at` e as datas das releases |
 | `parent_sha` | Primeiro pai do commit de merge |
 | `n_revisores` | Humanos distintos com review ou comentário de revisão, sem o autor, bots e contas removidas |
-| `n_comentarios` | Comentários de revisão inline, mais reviews com texto, mais comentários da conversa, sem os de bots (D3). Comentários do próprio autor contam |
+| `n_comentarios` | Comentários de revisão inline mais comentários da conversa de humanos que **não são o autor do PR** (login comparado sem diferenciar maiúsculas); bots e contas removidas ficam de fora, e o texto de um review não é contado (L5 do protocolo; ver [o que mudou em relação ao piloto](#o-que-mudou-em-relacao-ao-piloto)) |
 | `n_iteracoes` | Commits do PR com data posterior ao primeiro review de um humano que não é o autor (D4). Sem review, 0 |
 | `tempo_merge_h` | Horas entre `created_at` e `merged_at` |
-| `arquivos_alterados` | Total de arquivos do PR |
-| `arquivos_discutidos` | Arquivos distintos do PR com pelo menos um comentário inline de humano que não é o autor |
+| `arquivos_alterados` | Total de arquivos do PR (todos, inclusive teste e documentação) |
+| `n_arquivos_producao` | Arquivos alterados que são código de produção da linguagem do repositório (tabela acima); é o denominador de `dr` e de `ar` |
+| `arquivos_discutidos` | Arquivos de produção distintos do PR com pelo menos um comentário inline de humano que não é o autor |
 | `linhas_alteradas` | Linhas adicionadas mais removidas |
 | `tipo_pr` | `feat`, `fix`, `refactor`, `chore` ou `other` (D5): primeiro pelo prefixo do título, depois pelas labels; sem correspondência, `other`. A tabela é a de `tipo_pr.example.toml`, ou a do arquivo apontado por `run.pr_type_table` |
 | `modulos_tocados` | Módulos com pelo menos um arquivo de produção alterado, no layout da release que fecha a janela do PR |
@@ -395,7 +396,7 @@ Os limites das regras (6 releases, 20 PRs e 3 PRs de ΔI) são os padrões do c�
 
 Duas violações vêm da leitura, não de regras:
 
-- `format`: o arquivo não pôde ser lido (cabeçalho com colunas faltando, sobrando ou fora de ordem; número de células errado; valor fora do formato, como SHA que não tem 40 caracteres, data fora de UTC, `NA` ou `-` no lugar de vazio; ou registro que quebra uma invariante, como `merged_at` antes de `created_at`, `arquivos_discutidos` maior que `arquivos_alterados` ou `i` fora de [0, 1]). A leitura descarta o arquivo inteiro, então as regras seguintes o veem vazio. Corrija o `format` primeiro.
+- `format`: o arquivo não pôde ser lido (cabeçalho com colunas faltando, sobrando ou fora de ordem; número de células errado; valor fora do formato, como SHA que não tem 40 caracteres, data fora de UTC, `NA` ou `-` no lugar de vazio; ou registro que quebra uma invariante, como `merged_at` antes de `created_at`, `arquivos_discutidos` maior que `n_arquivos_producao`, ou este maior que `arquivos_alterados` ou `i` fora de [0, 1]). A leitura descarta o arquivo inteiro, então as regras seguintes o veem vazio. Corrija o `format` primeiro.
 - `duplicate_key`: a mesma chave aparece mais de uma vez no arquivo.
 
 **Justificativas.** Um titular com menos de 20 PRs só passa se estiver em `logs/justificativas_Pn.txt`, uma linha por repositório no formato `<repo_id>: <motivo>`. Linhas vazias e linhas que começam com `#` são ignoradas. A justificativa vale só para a regra `minimum_pull_requests`. Uma linha mal formada (sem `:`, motivo vazio ou `repo_id` inválido) é erro de configuração, com o número da linha, e o comando termina com código 2. Exemplo do arquivo:
@@ -444,9 +445,9 @@ uv run revarq-compute-metrics --config revarq.toml
 
 | Métrica | Fórmula |
 |---|---|
-| `dr` (densidade de revisão) | `n_comentarios / arquivos_alterados` |
+| `dr` (densidade de revisão) | `n_comentarios / n_arquivos_producao` |
 | `ti` (taxa de iteração) | `n_iteracoes / dias_abertos`, com `dias_abertos = max(tempo_merge_h / 24, 1)` (D6) |
-| `ar` (abrangência relativa) | `arquivos_discutidos / arquivos_alterados` |
+| `ar` (abrangência relativa) | `arquivos_discutidos / n_arquivos_producao` |
 | `sar` (score de atividade de revisão) | `0,25 × norm(dr) + 0,25 × norm(ti) + 0,25 × norm(ar) + 0,25 × norm(n_revisores)` (D1) |
 | `modulos_prop` | `n_modulos_tocados / total_modulos` (com `total_modulos` menor que 1 a etapa aborta) |
 | `delta_i`, `delta_relativo` | Os de `delta_pr_consolidado.csv`, só para PRs com `status_calculo = ok`; vazios nos demais |
@@ -477,3 +478,15 @@ uv run revarq-analyze --config revarq.toml
 **Escreve.** Em `analise/`: `rq1_descritivas.csv`, `rq1_concentracao.csv`, `rq2_asi_por_release.csv`, `rq2_tendencia_por_repo.csv`, `rq2_resumo_linguagem.csv`, `rq3_correlacao.csv`, `rq3_regressao.csv`, `rq4_correlacao.csv` e `rq4_regressao.csv`. Em `graficos/`: `rq1_hist_dr.png`, `rq1_hist_ti.png`, `rq1_hist_ar.png`, `rq1_hist_sar.png`, `rq1_hist_n_revisores.png`, `rq2_asi_linhas.png`, `rq3_sar_delta_relativo.png` e `rq4_sar_delta_release.png`.
 
 As quatro análises rodam em ordem e de forma independente: se uma falha, as outras ainda rodam e, no fim, a etapa termina com código 1 e `analyses failed: rq3` (por exemplo). O significado de cada coluna e como interpretar os números estão na página de [análise](analise.md).
+
+## O que mudou em relação ao piloto
+
+O Plano 9 corrige a coleta do piloto no próprio pipeline. Os dados do piloto passam a ser **exploratórios**: os números abaixo não são comparáveis com os dele, e a nova coleta usa um `data_dir` novo. Cada correção lista o que muda nos números.
+
+### DR sem os comentários do autor (L5)
+
+- `n_comentarios` deixa de contar comentários do próprio autor do PR. No piloto, 34,9% dos comentários contados eram do autor, e um PR sem nenhuma revisão podia ter DR maior que zero. Agora um PR cujos únicos comentários são do autor tem `dr = 0`.
+- O texto de um review (o corpo enviado junto da aprovação ou do pedido de mudanças) deixa de entrar em `n_comentarios`; contam só os comentários inline e os de conversa de humanos que não são o autor. Contas removidas (`ghost`) também ficam de fora, como em `n_revisores` e `arquivos_discutidos`, porque não há como saber se eram o autor.
+- `dr` e `ar` passam a dividir por `n_arquivos_producao` (nova coluna de `pr_dados`), e não mais por todos os arquivos do PR (protocolo 6.4). `arquivos_discutidos` conta só arquivos de produção, para `ar` continuar em [0, 1].
+- Efeito esperado: DR e AR menores ou iguais aos do piloto no numerador (menos comentários) e maiores no quociente de PRs com muitos arquivos de teste ou documentação (denominador menor). `n_revisores` e `n_iteracoes` não mudam.
+- Compatibilidade: um `pr_dados_Pn.csv` sem a coluna `n_arquivos_producao` é recusado na leitura (`format`); recolete com um `data_dir` novo.

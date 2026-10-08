@@ -30,6 +30,7 @@ def _record(
         iteration_count=0,
         merge_time_hours=24.0,
         changed_files=1,
+        production_files=1,
         discussed_files=0,
         changed_lines=1,
         pr_type=PullRequestType.FIX,

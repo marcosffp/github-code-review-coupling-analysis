@@ -87,6 +87,7 @@ def pull_request_record(
         iteration_count=1,
         merge_time_hours=24.0,
         changed_files=2,
+        production_files=2,
         discussed_files=1,
         changed_lines=10,
         pr_type=PullRequestType.FEAT,

@@ -24,6 +24,7 @@ _ACTIVITY = ReviewActivity(
     iteration_count=3,
     merge_time_hours=48.0,
     changed_files=3,
+    production_files=2,
     discussed_files=1,
     changed_lines=40,
 )
@@ -74,6 +75,7 @@ def test_copies_the_review_activity() -> None:
     assert record.iteration_count == 3
     assert record.merge_time_hours == 48.0
     assert record.changed_files == 3
+    assert record.production_files == 2
     assert record.discussed_files == 1
     assert record.changed_lines == 40
 

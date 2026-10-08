@@ -28,6 +28,7 @@ def _valid_fields() -> dict[str, Any]:
         "iteration_count": 1,
         "merge_time_hours": 48.0,
         "changed_files": 4,
+        "production_files": 3,
         "discussed_files": 2,
         "changed_lines": 120,
         "pr_type": PullRequestType.FIX,
@@ -51,8 +52,15 @@ def test_rejects_merge_before_creation() -> None:
         PullRequestRecord(**fields)
 
 
-def test_rejects_more_discussed_than_changed_files() -> None:
-    fields = _valid_fields() | {"discussed_files": 5}
+def test_rejects_more_production_than_changed_files() -> None:
+    fields = _valid_fields() | {"production_files": 5}
+
+    with pytest.raises(ContractViolation, match="production_files"):
+        PullRequestRecord(**fields)
+
+
+def test_rejects_more_discussed_than_production_files() -> None:
+    fields = _valid_fields() | {"discussed_files": 4}
 
     with pytest.raises(ContractViolation, match="discussed_files"):
         PullRequestRecord(**fields)
@@ -90,6 +98,7 @@ def test_marking_delta_sample_returns_new_record() -> None:
         "iteration_count",
         "merge_time_hours",
         "changed_files",
+        "production_files",
         "discussed_files",
         "changed_lines",
         "total_modules",

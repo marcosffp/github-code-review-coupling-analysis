@@ -39,6 +39,7 @@ PULL_REQUESTS_SCHEMA: Final = Schema(
         Column("n_iteracoes", "iteration_count", INTEGER),
         Column("tempo_merge_h", "merge_time_hours", HOURS),
         Column("arquivos_alterados", "changed_files", INTEGER),
+        Column("n_arquivos_producao", "production_files", INTEGER),
         Column("arquivos_discutidos", "discussed_files", INTEGER),
         Column("linhas_alteradas", "changed_lines", INTEGER),
         Column("tipo_pr", "pr_type", EnumCodec(PullRequestType)),
