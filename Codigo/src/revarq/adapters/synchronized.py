@@ -33,6 +33,7 @@ __all__ = [
 ]
 
 _MANY: Final = "replace_matching_many"
+_RECORDS_ONLY: Final = frozenset({"append", "upsert"})
 _LOGGER_OPTIONAL: Final = frozenset({"timing"})
 
 
@@ -60,9 +61,9 @@ def _optional_method(
 class SynchronizedRecordWriter[R]:
     """Escritor de registros com uma trava em todas as gravações.
 
-    Use um único decorador por escritor (veja o módulo). ``replace_matching_many``
-    só existe se o escritor decorado a tiver. O predicado roda sob a trava e não
-    pode chamar este decorador.
+    Use um único decorador por escritor (veja o módulo). ``replace_matching_many``,
+    ``append`` e ``upsert`` só existem se o escritor decorado os tiver. O predicado roda sob a
+    trava e não pode chamar este decorador.
     """
 
     def __init__(self, inner: RecordWriter[R]) -> None:
@@ -79,24 +80,37 @@ class SynchronizedRecordWriter[R]:
         with self._lock:
             self._inner.overwrite(materialized)
 
-    def __getattr__(self, name: str) -> Callable[[Callable[[R], bool], Iterable[R]], None]:
+    def __getattr__(self, name: str) -> Callable[..., None]:
         # `_inner` e `_lock` são gravados no __init__; antes disso, nada é opcional.
-        if name != _MANY:
-            raise AttributeError(name)
-        method = getattr(self._inner, _MANY, None)
+        if name == _MANY:
+            return self._optional(name, self._locked_many)
+        if name in _RECORDS_ONLY:
+            return self._optional(name, self._locked_records)
+        raise AttributeError(name)
+
+    def _optional(
+        self, name: str, wrap: Callable[[Callable[..., None]], Callable[..., None]]
+    ) -> Callable[..., None]:
+        method = getattr(self._inner, name, None)
         if method is None:
             raise AttributeError(name)
-        return self._locked_many(method)
+        return wrap(method)
 
-    def _locked_many(
-        self, method: Callable[[Callable[[R], bool], Iterable[R]], None]
-    ) -> Callable[[Callable[[R], bool], Iterable[R]], None]:
+    def _locked_many(self, method: Callable[..., None]) -> Callable[..., None]:
         def replace_matching_many(predicate: Callable[[R], bool], records: Iterable[R]) -> None:
             materialized = list(records)
             with self._lock:
                 method(predicate, materialized)
 
         return replace_matching_many
+
+    def _locked_records(self, method: Callable[..., None]) -> Callable[..., None]:
+        def write(records: Iterable[R]) -> None:
+            materialized = list(records)
+            with self._lock:
+                method(materialized)
+
+        return write
 
 
 class SynchronizedRecordReader[R]:
@@ -134,6 +148,13 @@ class SynchronizedProgressStore:
     ) -> None:
         with self._lock:
             self._inner.mark(stage, unit, status, reason)
+
+    def close(self) -> None:
+        """Fecha o checkpoint decorado, se ele tiver ``close``, sob a mesma trava."""
+        close = getattr(self._inner, "close", None)
+        if close is not None:
+            with self._lock:
+                close()
 
 
 class SynchronizedRunLogger:

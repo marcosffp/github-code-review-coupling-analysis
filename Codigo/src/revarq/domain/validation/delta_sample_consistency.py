@@ -1,9 +1,14 @@
-"""Regra 3.9: ``amostra_delta`` bate com delta_pr e cada titular tem a amostra esperada."""
+"""Regra 3.9: ``amostra_delta`` bate com delta_pr e cada titular tem a amostra esperada.
+
+A amostra de ΔI continua sendo escolhida entre os PRs que satisfazem a regra antiga de
+elegibilidade (autor humano, revisor humano e arquivo de produção); a coleta, porém, traz todos
+os PRs. Por isso a regra confere também que cada PR marcado cumpre essa elegibilidade.
+"""
 
 from collections import Counter
 
 from revarq.domain.errors import ContractViolation
-from revarq.domain.models.pull_request_record import PullRequestRecord
+from revarq.domain.models.pull_request_record import GHOST_LOGIN, PullRequestRecord
 from revarq.domain.models.repository_status import RepositoryStatus
 from revarq.domain.validation.contract_dataset import ContractDataset
 from revarq.domain.validation.violation import Violation
@@ -26,6 +31,7 @@ class DeltaSampleConsistency:
     def check(self, dataset: ContractDataset) -> list[Violation]:
         return [
             *self._flag_violations(dataset),
+            *self._eligibility_violations(dataset),
             *self._orphan_violations(dataset),
             *self._size_violations(dataset),
         ]
@@ -37,6 +43,20 @@ class DeltaSampleConsistency:
             Violation(self.code, _FILE, f"{pr.repo_id.value}#{pr.pr_id}", _flag_message(pr))
             for pr in ordered
             if pr.in_delta_sample != ((pr.repo_id, pr.pr_id) in with_delta)
+        ]
+
+    def _eligibility_violations(self, dataset: ContractDataset) -> list[Violation]:
+        ordered = sorted(dataset.pull_requests, key=lambda pr: (pr.repo_id.value, pr.pr_id))
+        return [
+            Violation(
+                self.code,
+                _FILE,
+                f"{pr.repo_id.value}#{pr.pr_id}",
+                "flagged as delta sample but fails the eligibility rule "
+                "(human author, human reviewer and a production file)",
+            )
+            for pr in ordered
+            if pr.in_delta_sample and not _is_eligible(pr)
         ]
 
     def _orphan_violations(self, dataset: ContractDataset) -> list[Violation]:
@@ -69,6 +89,11 @@ class DeltaSampleConsistency:
             for repo_id in starters
             if sampled[repo_id] != self.expected
         ]
+
+
+def _is_eligible(pr: PullRequestRecord) -> bool:
+    human_author = not pr.author_is_bot and pr.author_login != GHOST_LOGIN
+    return human_author and pr.had_human_review and pr.production_files >= 1
 
 
 def _flag_message(pr: PullRequestRecord) -> str:

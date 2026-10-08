@@ -234,17 +234,7 @@ function require_rosters
 end
 
 function preflight
-    set -l depends_jar (uv run python -c 'import sys, tomllib; from pathlib import Path; p=Path(sys.argv[1]); c=tomllib.loads(p.read_text()); print((p.parent / c["extractors"]["depends_jar"]).resolve())' "$config_path")
-    if test $status -ne 0; or test (count $depends_jar) -eq 0
-        emit err 'could not read extractors.depends_jar'
-        exit 2
-    end
-    if not test -f "$depends_jar"
-        emit err 'missing Depends JAR: %s' "$depends_jar"
-        printf 'download Depends v0.9.7 and update extractors.depends_jar before retrying\n' >&2
-        exit 2
-    end
-    for executable in git java npx
+    for executable in git npx
         if not command -q $executable
             emit err 'missing executable: %s' "$executable"
             exit 2

@@ -3,7 +3,6 @@
 import math
 import re
 from dataclasses import dataclass
-from pathlib import Path
 
 from revarq.domain.errors import ConfigurationError
 
@@ -12,15 +11,11 @@ __all__ = ["DEFAULT_GIT_CONCURRENCY", "DEFAULT_GIT_RETRIES", "ExtractorsConfig"]
 DEFAULT_GIT_CONCURRENCY = 2
 DEFAULT_GIT_RETRIES = 3
 
-_HEAP_PATTERN = re.compile(r"[0-9]+[mMgG]")
 _VERSION_PATTERN = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
 
 
 @dataclass(frozen=True, slots=True)
 class ExtractorsConfig:
-    depends_jar: Path
-    depends_heap: str
-    java_executable: str
     dependency_cruiser_version: str
     typescript_version: str
     npx_executable: str
@@ -31,9 +26,6 @@ class ExtractorsConfig:
     git_retries: int = DEFAULT_GIT_RETRIES
 
     def __post_init__(self) -> None:
-        _require_matching(
-            "extractors.depends_heap", self.depends_heap, _HEAP_PATTERN, "digits followed by m or g"
-        )
         _require_matching(
             "extractors.dependency_cruiser_version",
             self.dependency_cruiser_version,
@@ -46,7 +38,6 @@ class ExtractorsConfig:
             _VERSION_PATTERN,
             "a MAJOR.MINOR.PATCH version",
         )
-        _require_executable("extractors.java_executable", self.java_executable)
         _require_executable("extractors.npx_executable", self.npx_executable)
         _require_executable("extractors.git_executable", self.git_executable)
         _require_positive_timeout(

@@ -141,7 +141,7 @@ def test_failure_promotes_and_checks_the_reserve() -> None:
         _row("r1", _RESERVE, position=21),
         _row("r2", _RESERVE, position=22),
     ]
-    harness = _Harness(rows, extractor_failures={"a": "depends crashed"})
+    harness = _Harness(rows, extractor_failures={"a": "extractor crashed"})
 
     summary = harness.stage.run(StageOptions())
 
@@ -152,7 +152,7 @@ def test_failure_promotes_and_checks_the_reserve() -> None:
     assert result["r1"].module_count == len(MODULES)
     assert result["r2"].status is _RESERVE
     assert summary.completed == (_repo("a").value, _repo("r1").value)
-    assert harness.logger.failures == [(_repo("a").value, "C12: depends crashed")]
+    assert harness.logger.failures == [(_repo("a").value, "C12: extractor crashed")]
 
 
 def test_too_few_modules_rejects_with_c11() -> None:

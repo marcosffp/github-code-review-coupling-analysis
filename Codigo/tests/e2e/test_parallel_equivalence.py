@@ -137,7 +137,7 @@ def _full_run(
     root: Path, monkeypatch: pytest.MonkeyPatch, *options: str, toml_jobs: int | None = None
 ) -> _Run:
     run = _prepare(root, monkeypatch, toml_jobs=toml_jobs)
-    assert run.command(select_repos, *options) == 1  # o sorteio aborta: faltam Java e TypeScript
+    assert run.command(select_repos, *options) == 1  # o sorteio aborta: falta TypeScript
     _draw_in_place_of_the_stage(run)
     assert run.stages(*options) == [0] * len(_STAGES)
     return run
@@ -166,6 +166,11 @@ def test_the_serial_run_covers_every_stage_and_the_promotion_chain(serial: _Run)
         "dados/repos_P5.csv",
         "dados/releases_P5.csv",
         "dados/pr_dados_P5.csv",
+        "dados/pr_arquivos_P5.csv",
+        "dados/reviews_P5.csv",
+        "dados/comentarios_inline_P5.csv",
+        "dados/comentarios_conversa_P5.csv",
+        "dados/commits_pr_P5.csv",
         "dados/arestas_P5.csv",
         "dados/acoplamento_P5.csv",
         "dados/delta_pr_P5.csv",

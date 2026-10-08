@@ -21,7 +21,6 @@ def test_code() -> None:
 @pytest.mark.parametrize(
     ("expected", "github_name"),
     [
-        (Language.JAVA, "Java"),
         (Language.TYPESCRIPT, "TypeScript"),
         (Language.PYTHON, "Python"),
     ],
@@ -39,20 +38,20 @@ def test_ignores_case(name: str) -> None:
 
 
 def test_fails_for_a_different_language() -> None:
-    result = LanguageCriterion(Language.JAVA).evaluate(_evidence("Python"))
+    result = LanguageCriterion(Language.TYPESCRIPT).evaluate(_evidence("Python"))
 
     assert result.passed is False
     assert "Python" in result.detail
-    assert "java" in result.detail
+    assert "typescript" in result.detail
 
 
 def test_fails_when_the_language_is_unknown() -> None:
-    result = LanguageCriterion(Language.JAVA).evaluate(_evidence(None))
+    result = LanguageCriterion(Language.TYPESCRIPT).evaluate(_evidence(None))
 
     assert result.passed is False
     assert "None" in result.detail
 
 
-@pytest.mark.parametrize("name", ["", " Java", "Java ", "JavaScript"])
+@pytest.mark.parametrize("name", ["", " TypeScript", "TypeScript ", "TypeScripts"])
 def test_does_not_accept_near_matches(name: str) -> None:
-    assert LanguageCriterion(Language.JAVA).evaluate(_evidence(name)).passed is False
+    assert LanguageCriterion(Language.TYPESCRIPT).evaluate(_evidence(name)).passed is False

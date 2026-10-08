@@ -13,6 +13,7 @@ from revarq.domain.models.conversation_comment import ConversationComment
 from revarq.domain.models.pull_request_commit import PullRequestCommit
 from revarq.domain.models.review import Review
 from revarq.domain.models.review_comment import ReviewComment
+from revarq.domain.models.review_state import ReviewState
 from revarq.domain.models.sha import Sha
 
 _FIXTURE = Path(__file__).parents[4] / "fixtures" / "github" / "pull_request_node.json"
@@ -45,29 +46,38 @@ def test_maps_the_full_fixture() -> None:
     assert pr.parent_sha == Sha("2" * 40)
     assert pr.labels == ("refactor",)
     assert pr.reviews == (
-        Review(Account("bob"), datetime(2025, 3, 2, 10, 0, tzinfo=UTC), "Looks good"),
+        Review(
+            Account("bob"),
+            datetime(2025, 3, 2, 10, 0, tzinfo=UTC),
+            "Looks good",
+            state=ReviewState.APPROVED,
+        ),
     )
     assert pr.review_comments == (
         ReviewComment(
             Account("bob"),
-            "src/main/java/pay/Gateway.java",
+            "src/pay/gateway.py",
             datetime(2025, 3, 2, 9, 30, tzinfo=UTC),
+            resolved=True,
         ),
         ReviewComment(
             Account("alice"),
-            "src/main/java/pay/Gateway.java",
+            "src/pay/gateway.py",
             datetime(2025, 3, 2, 9, 45, tzinfo=UTC),
+            resolved=True,
         ),
     )
     assert pr.conversation_comments == (
-        ConversationComment(Account("alice"), datetime(2025, 3, 1, 12, 0, tzinfo=UTC)),
+        ConversationComment(
+            Account("alice"), datetime(2025, 3, 1, 12, 0, tzinfo=UTC), body="Ready for review"
+        ),
     )
     assert pr.commits == (
         PullRequestCommit(Sha("a" * 40), datetime(2025, 2, 28, 18, 0, tzinfo=UTC)),
         PullRequestCommit(Sha("b" * 40), datetime(2025, 3, 1, 8, 0, tzinfo=UTC)),
     )
     assert pr.files == (
-        ChangedFile("src/main/java/pay/Gateway.java", 120, 15),
+        ChangedFile("src/pay/gateway.py", 120, 15),
         ChangedFile("README.md", 3, 0),
     )
 
@@ -97,21 +107,21 @@ def test_ghost_author_and_ghost_review_author() -> None:
 
 
 def test_thread_path_is_used_for_its_comments() -> None:
-    threads = {"nodes": [_thread("src/A.java", "src/Other.java")]}
+    threads = {"nodes": [_thread("src/a.py", "src/other.py")]}
     node = {**_node(), "reviewThreads": threads}
 
     pr = pull_request_from_node(JsonReader(node))
 
-    assert [comment.path for comment in pr.review_comments] == ["src/A.java"]
+    assert [comment.path for comment in pr.review_comments] == ["src/a.py"]
 
 
 def test_null_thread_path_falls_back_to_comment_path() -> None:
-    threads = {"nodes": [_thread(None, "src/Other.java")]}
+    threads = {"nodes": [_thread(None, "src/other.py")]}
     node = {**_node(), "reviewThreads": threads}
 
     pr = pull_request_from_node(JsonReader(node))
 
-    assert [comment.path for comment in pr.review_comments] == ["src/Other.java"]
+    assert [comment.path for comment in pr.review_comments] == ["src/other.py"]
 
 
 def test_null_merge_commit() -> None:
@@ -158,7 +168,7 @@ def test_null_connection_is_permanent_error_naming_it(connection: str) -> None:
 
 
 def test_null_thread_comments_connection_is_permanent_error() -> None:
-    thread = {"path": "src/A.java", "comments": None}
+    thread = {"path": "src/a.py", "comments": None}
     node = {**_node(), "reviewThreads": {"nodes": [thread]}}
     expected = r"reviewThreads\.nodes\[0\]\.comments: connection is null"
 

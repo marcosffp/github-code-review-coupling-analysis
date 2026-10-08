@@ -1,18 +1,24 @@
 """Mapeamento de autores do GraphQL para contas."""
 
+from collections.abc import Mapping
+from types import MappingProxyType
+
 from revarq.adapters.github.mapping.json_reader import JsonReader
-from revarq.domain.models.account import Account
+from revarq.domain.models.account import Account, AccountKind
 
 __all__ = ["account_from_actor"]
 
-_BOT_TYPENAME = "Bot"
+_KINDS: Mapping[str, AccountKind] = MappingProxyType(
+    {"User": AccountKind.USER, "Bot": AccountKind.BOT, "Organization": AccountKind.ORGANIZATION}
+)
 
 
 def account_from_actor(actor: JsonReader | None) -> Account | None:
-    """``None`` representa um usuário apagado (ghost)."""
+    """``None`` representa um usuário apagado (ghost, tipo ``unknown`` no protocolo).
+
+    Tipos que o estudo não distingue (``Mannequin``, contas de empresa) viram ``unknown``.
+    """
     if actor is None:
         return None
-    return Account(
-        login=actor.string("login"),
-        is_bot_type=actor.string("__typename") == _BOT_TYPENAME,
-    )
+    kind = _KINDS.get(actor.string("__typename"), AccountKind.UNKNOWN)
+    return Account(login=actor.string("login"), kind=kind)

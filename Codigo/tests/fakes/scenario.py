@@ -31,11 +31,13 @@ from revarq.domain.models.module_layout import ModuleLayout
 from revarq.domain.models.pull_request import PullRequest
 from revarq.domain.models.repo_id import RepoId
 from revarq.domain.models.repository_metadata import RepositoryMetadata
+from revarq.domain.models.review_state import ReviewState
 from revarq.domain.models.sha import Sha
 from revarq.domain.models.tag import Tag
 from tests.fakes.builders import (
     account,
     changed_file,
+    commit,
     conversation_comment,
     pull_request,
     review,
@@ -69,6 +71,10 @@ _OUTSIDE_WINDOWS = (
     (WINDOWS, timedelta(days=20)),
 )
 _AUTHORS = ("dev-ana", "dev-bia", "dev-caio")
+# texto difícil de propósito: vírgula, aspas, quebra de linha e emoji passam pelos dois adaptadores
+_REVIEW_TEXT = 'looks good, but "mind the edge case"\nthanks \U0001f600'
+_COMMENT_TEXT = 'why not use a set here?\r\nsee: "a, b"'
+
 _BOT_AUTHOR = "dependabot[bot]"
 _BOT_REVIEWER = "github-actions[bot]"
 _PRE_RELEASES = ("v0.9.0-rc1", "v1.6.0-beta.1", "v2.0.0-alpha", "v2.0.0-rc2")
@@ -134,21 +140,60 @@ def _changed_files(number: int, kind: _Kind) -> tuple[ChangedFile, ...]:
     return (changed_file(f"widgets/{module}/main.py", 12, 3), test_file)
 
 
-def _reviewed(reviewer: Account, files: Sequence[ChangedFile], at: datetime) -> dict[str, Any]:
+def _reviewed(
+    number: int, reviewer: Account, files: Sequence[ChangedFile], at: datetime
+) -> dict[str, Any]:
     return {
         "reviews": (
-            review(reviewer.login, at, "looks good"),
-            review(_BOT_REVIEWER, at, "automated checks passed"),
+            review(
+                reviewer.login,
+                at,
+                _REVIEW_TEXT,
+                id=f"R_{number}_1",
+                state=ReviewState.APPROVED,
+                commit_sha=_sha(0x5000, number),
+                author_association="MEMBER",
+            ),
+            review(
+                _BOT_REVIEWER,
+                at,
+                "automated checks passed",
+                id=f"R_{number}_2",
+                state=ReviewState.COMMENTED,
+            ),
         ),
-        "review_comments": (review_comment(reviewer.login, files[0].path, at),),
-        "conversation_comments": (conversation_comment(reviewer.login, at),),
+        "review_comments": (
+            review_comment(
+                reviewer.login,
+                files[0].path,
+                at,
+                _COMMENT_TEXT,
+                id=f"C_{number}_1",
+                line=3,
+                thread_id=f"T_{number}_1",
+                review_id=f"R_{number}_1",
+            ),
+        ),
+        "conversation_comments": (
+            conversation_comment(reviewer.login, at, _COMMENT_TEXT, id=f"I_{number}_1"),
+        ),
     }
 
 
-def _unreviewed(author: Account, at: datetime) -> dict[str, Any]:
+def _unreviewed(number: int, author: Account, at: datetime) -> dict[str, Any]:
     return {
-        "reviews": (review(_BOT_REVIEWER, at, "automated checks passed"),),
-        "conversation_comments": (conversation_comment(author.login, at),),
+        "reviews": (
+            review(
+                _BOT_REVIEWER,
+                at,
+                "automated checks passed",
+                id=f"R_{number}_1",
+                state=ReviewState.COMMENTED,
+            ),
+        ),
+        "conversation_comments": (
+            conversation_comment(author.login, at, "thanks", id=f"I_{number}_1"),
+        ),
     }
 
 
@@ -157,7 +202,12 @@ def _build_pr(number: int, moment: datetime, kind: _Kind, reviewer: Account | No
     author = account(_BOT_AUTHOR, bot=True) if bot else account(_AUTHORS[number % len(_AUTHORS)])
     files = _changed_files(number, kind)
     at = moment - timedelta(days=1)
-    discussion = _unreviewed(author, at) if reviewer is None else _reviewed(reviewer, files, at)
+    discussion = (
+        _unreviewed(number, author, at)
+        if reviewer is None
+        else _reviewed(number, reviewer, files, at)
+    )
+    first = moment - timedelta(days=2) + timedelta(hours=1)
     return pull_request(
         number=number,
         title=f"change {number}",
@@ -168,6 +218,7 @@ def _build_pr(number: int, moment: datetime, kind: _Kind, reviewer: Account | No
         merge_commit_sha=_sha(0x2000, number),
         parent_sha=_sha(0x3000, number),
         files=files,
+        commits=(commit(first, "1", author.login), commit(first + timedelta(hours=1), "2")),
         **discussion,
     )
 

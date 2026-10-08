@@ -24,7 +24,6 @@ __all__ = ["DrawRepositories", "draw_repositories"]
 
 _MEMBER_PAIRS: Mapping[Language, tuple[Member, Member]] = MappingProxyType(
     {
-        Language.JAVA: (Member.P1, Member.P2),
         Language.TYPESCRIPT: (Member.P3, Member.P4),
         Language.PYTHON: (Member.P5, Member.P6),
     }

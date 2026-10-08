@@ -53,9 +53,9 @@ def test_roster_detector_picks_the_detector_of_the_single_language() -> None:
 
 
 def test_roster_detector_refuses_several_languages_when_built() -> None:
-    records = [_record("a", Language.PYTHON), _record("b", Language.JAVA)]
+    records = [_record("a", Language.PYTHON), _record("b", Language.TYPESCRIPT)]
 
-    with pytest.raises(ContractViolation, match="single language, found: java, python"):
+    with pytest.raises(ContractViolation, match="single language, found: python, typescript"):
         RosterLayoutDetector(records, lambda _language: FakeLayoutDetector({}))
 
 

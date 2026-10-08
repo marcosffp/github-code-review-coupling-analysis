@@ -13,9 +13,8 @@ from tests.fakes.contract_builders import pull_request_record, repo
 from tests.fakes.fake_analysis import FakeAnalysisSink, FakeChartRenderer, FakeStatisticalTests
 
 _LANGUAGES = {
-    repo("o/j"): Language.JAVA,
-    repo("o/p"): Language.PYTHON,
-    repo("o/t"): Language.TYPESCRIPT,
+    repo("o/j"): Language.PYTHON,
+    repo("o/p"): Language.TYPESCRIPT,
 }
 _METRIC_SLUGS = ("dr", "ti", "ar", "sar", "n_revisores")
 
@@ -75,16 +74,14 @@ def test_descriptive_table_has_a_row_per_scope_and_metric_in_a_fixed_order() -> 
         "assimetria",
     )
     assert [(row[0], row[1]) for row in rows] == [
-        (scope, metric)
-        for scope in ("geral", "java", "python", "typescript")
-        for metric in _METRIC_SLUGS
+        (scope, metric) for scope in ("geral", "python", "typescript") for metric in _METRIC_SLUGS
     ]
 
 
 def test_descriptives_receive_the_values_of_each_scope() -> None:
     stats, _, sink = _run(_data(_SARS, _REVIEWERS))
 
-    # ordem das chamadas: geral (dr, ti, ar, sar, n_revisores), java, python, typescript.
+    # ordem das chamadas: geral (dr, ti, ar, sar, n_revisores), python (j), typescript (p).
     # PRs ordenados por (repo, pr): j1, j2, p1; dr = 2*sar, ti = 3*sar, ar = 0,5 (padrão).
     assert stats.descriptives_calls[:5] == [
         [1.0, 0.5, 0.25],
@@ -93,14 +90,15 @@ def test_descriptives_receive_the_values_of_each_scope() -> None:
         [0.5, 0.25, 0.125],
         [1.0, 3.0, 2.0],
     ]
-    assert stats.descriptives_calls[15:] == [[], [], [], [], []]
+    assert stats.descriptives_calls[10:] == [[0.25], [0.375], [0.5], [0.125], [2.0]]
     _, rows = sink.tables["rq1_descritivas"]
-    java_sar = next(row for row in rows if row[:2] == ("java", "sar"))
-    assert java_sar == ("java", "sar", 2, 0.75, 1.0, 0.25, 2.0, 3.0, 4.0, 0.5, 5.0)
+    python_sar = next(row for row in rows if row[:2] == ("python", "sar"))
+    assert python_sar == ("python", "sar", 2, 0.75, 1.0, 0.25, 2.0, 3.0, 4.0, 0.5, 5.0)
 
 
 def test_scope_without_pull_requests_has_n_zero_and_empty_cells() -> None:
-    _, _, sink = _run(_data(_SARS, _REVIEWERS))
+    only_python = {key: sar for key, sar in _SARS.items() if key[0] == "o/j"}
+    _, _, sink = _run(_data(only_python, _REVIEWERS))
 
     _, rows = sink.tables["rq1_descritivas"]
     typescript = [row for row in rows if row[0] == "typescript"]
@@ -130,15 +128,16 @@ def test_top_group_rounds_up() -> None:
     _, rows = sink.tables["rq1_concentracao"]
     assert rows[0][:3] == ("geral", 3, 1)
     assert rows[0][3] == pytest.approx(4 / 7, abs=1e-12)
-    assert rows[1][:3] == ("java", 2, 1)
+    assert rows[1][:3] == ("python", 2, 1)
     assert rows[1][3] == pytest.approx(0.5 / 0.75, abs=1e-12)
 
 
 def test_concentration_of_empty_scope_has_no_fraction() -> None:
-    _, _, sink = _run(_data(_SARS, _REVIEWERS))
+    only_python = {key: sar for key, sar in _SARS.items() if key[0] == "o/j"}
+    _, _, sink = _run(_data(only_python, _REVIEWERS))
 
     _, rows = sink.tables["rq1_concentracao"]
-    assert rows[3] == ("typescript", 0, 0, None)
+    assert rows[2] == ("typescript", 0, 0, None)
 
 
 def test_concentration_of_all_zero_sar_has_no_fraction() -> None:
@@ -179,3 +178,20 @@ def test_pull_request_without_metric_is_a_contract_violation() -> None:
 
     with pytest.raises(ContractViolation):
         _run(missing_metric)
+
+
+def test_pull_requests_without_production_files_have_no_metric_and_are_not_paired() -> None:
+    data = _data(_SARS, _REVIEWERS)
+    without_metric = pull_request_record(
+        99, "o/j", production_files=0, discussed_files=0, reviewer_count=0
+    )
+    with_extra = AnalysisInput(
+        data.language_of,
+        data.pr_metrics,
+        data.release_metrics,
+        (*data.pull_requests, without_metric),
+    )
+
+    _, _, sink = _run(with_extra)
+
+    assert sink.tables["rq1_descritivas"][1][0][2] == 3

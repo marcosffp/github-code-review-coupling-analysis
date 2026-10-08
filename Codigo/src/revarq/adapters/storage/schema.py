@@ -12,11 +12,18 @@ __all__ = ["Schema"]
 
 @dataclass(frozen=True, slots=True)
 class Schema[R]:
+    """Descrição declarativa de um arquivo do contrato.
+
+    ``journal`` marca um arquivo de acréscimo: cada gravação acrescenta uma linha e, para a
+    mesma chave, a última linha vale (usado no checkpoint de progresso).
+    """
+
     name: str
     folder: str
     record_type: Callable[..., R]
     columns: tuple[Column[Any], ...]
     key: tuple[str, ...]
+    journal: bool = False
 
     def __post_init__(self) -> None:
         self._require_unique_columns()

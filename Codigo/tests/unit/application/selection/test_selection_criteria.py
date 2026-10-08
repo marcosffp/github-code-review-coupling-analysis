@@ -19,11 +19,11 @@ def test_codes_are_c1_to_c10_in_order() -> None:
 
 
 def test_c1_uses_the_language_of_the_search() -> None:
-    java = selection_criteria(AcceptanceThresholds(), Language.JAVA)
+    typescript = selection_criteria(AcceptanceThresholds(), Language.TYPESCRIPT)
     python = selection_criteria(AcceptanceThresholds(), Language.PYTHON)
     evidence = FakeEvidence()  # linguagem principal "Python"
 
-    assert _result(java, "C1", evidence) is False
+    assert _result(typescript, "C1", evidence) is False
     assert _result(python, "C1", evidence) is True
 
 

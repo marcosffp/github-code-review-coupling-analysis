@@ -5,7 +5,7 @@
   "isArchived": false,
   "isMirror": true,
   "description": "A widget toolkit",
-  "primaryLanguage": {"name": "Java"},
+  "primaryLanguage": {"name": "Python"},
   "defaultBranchRef": {
     "name": "main",
     "target": {
@@ -17,14 +17,11 @@
   "repositoryTopics": {
     "nodes": [
       {"topic": {"name": "widgets"}},
-      {"topic": {"name": "java"}}
+      {"topic": {"name": "python"}}
     ]
   },
   "manifest_0": null,
-  "manifest_1": null,
+  "manifest_1": {"__typename": "Blob", "oid": "0123456789abcdef0123456789abcdef01234567"},
   "manifest_2": null,
-  "manifest_3": {"__typename": "Blob", "oid": "0123456789abcdef0123456789abcdef01234567"},
-  "manifest_4": null,
-  "manifest_5": null,
-  "manifest_6": null
+  "manifest_3": null
 }

@@ -65,7 +65,7 @@ def test_derive_differs_from_parent() -> None:
     assert SeededSampler(42).derive("W1").sample(_ITEMS, 10) != SeededSampler(42).sample(_ITEMS, 10)
 
 
-def test_derive_depends_on_parent_seed() -> None:
+def test_derive_follows_the_parent_seed() -> None:
     first = SeededSampler(1).derive("W1").sample(_ITEMS, 10)
 
     assert first != SeededSampler(2).derive("W1").sample(_ITEMS, 10)

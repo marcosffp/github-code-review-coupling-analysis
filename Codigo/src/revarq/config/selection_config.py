@@ -15,7 +15,6 @@ class SelectionConfig:
     starters_per_language: int = 20
     reserves_per_language: int = 4
     releases_per_repo: int = 6
-    prs_per_repo: int = 20
     delta_sample_size: int = 3
     stop_when_ready: bool = False
 
@@ -32,10 +31,6 @@ class SelectionConfig:
             )
         if self.releases_per_repo < 2:  # noqa: PLR2004 - uma janela precisa de duas releases
             raise ConfigurationError("selection.releases_per_repo must be at least 2")
-        if self.delta_sample_size > self.prs_per_repo:
-            raise ConfigurationError(
-                "selection.delta_sample_size must not exceed selection.prs_per_repo"
-            )
         if self.starters_per_language + self.reserves_per_language > self.search_limit:
             raise ConfigurationError(
                 "selection.starters_per_language + selection.reserves_per_language "

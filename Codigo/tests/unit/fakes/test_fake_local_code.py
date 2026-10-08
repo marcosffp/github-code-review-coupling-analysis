@@ -62,9 +62,9 @@ def test_extractor_returns_edges_with_tool_and_records_the_call() -> None:
 
 
 def test_extractor_uses_the_given_tool_name() -> None:
-    fake = FakeExtractor({_ROOT: []}, tool="depends 0.9.7")
+    fake = FakeExtractor({_ROOT: []}, tool="grimp 9.9")
 
-    assert fake.extract(_ROOT, ()).tool == "depends 0.9.7"
+    assert fake.extract(_ROOT, ()).tool == "grimp 9.9"
 
 
 def test_extractor_raises_the_configured_failure() -> None:

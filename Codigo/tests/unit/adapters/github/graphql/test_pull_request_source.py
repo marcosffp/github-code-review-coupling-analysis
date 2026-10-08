@@ -2,6 +2,7 @@ import json
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -66,11 +67,12 @@ def _run(
     start: datetime = _START,
     end: datetime = _END,
     page_size: int = 2,
+    known: frozenset[int] = frozenset(),
 ) -> tuple[tuple[PullRequest, ...], FakeHttpClient, FakeRunLogger]:
     fake = FakeHttpClient(responses)
     logger = FakeRunLogger()
     source = GraphQLPullRequestSource(GraphQLClient(fake, _ENDPOINT), logger, page_size)
-    return source.merged_between(_REPO, "main", start, end), fake, logger
+    return source.merged_between(_REPO, "main", start, end, known=known), fake, logger
 
 
 def _variables(fake: FakeHttpClient, index: int) -> dict[str, object]:
@@ -169,6 +171,28 @@ def test_a_merged_node_without_merged_at_is_logged_not_dropped_silently() -> Non
 
     assert prs == ()
     assert logger.failures == [("acme__widget", "PR #11: merged pull request has no mergedAt")]
+
+
+def test_known_pull_requests_are_neither_completed_nor_mapped_nor_logged() -> None:
+    broken_but_known = _node(7)
+    del broken_but_known["title"]
+    truncated_but_known = _node(8)
+    truncated_but_known["comments"] = {
+        "totalCount": 99,
+        "pageInfo": {"hasNextPage": True, "endCursor": "x"},
+        "nodes": [],
+    }
+
+    prs, fake, logger = _run(
+        _count(3),
+        _page([_node(6), broken_but_known, truncated_but_known], count=3),
+        page_size=10,
+        known=frozenset({7, 8}),
+    )
+
+    assert [pr.number for pr in prs] == [6]
+    assert len(fake.requests) == 2  # a contagem e a página; nenhuma conexão foi completada
+    assert logger.failures == []
 
 
 def test_a_client_permanent_error_propagates() -> None:
@@ -348,6 +372,73 @@ def _truncated_files() -> dict[str, object]:
         "pageInfo": {"hasNextPage": True, "endCursor": "f1"},
         "nodes": [{"path": "a", "additions": 1, "deletions": 0}],
     }
+
+
+_RICH_FIXTURE = Path(__file__).parents[4] / "fixtures" / "github" / "pull_request_node_rich.json"
+
+
+def _rich_node(number: int = 77) -> dict[str, Any]:
+    node: dict[str, Any] = json.loads(_RICH_FIXTURE.read_text(encoding="utf-8"))
+    node["number"] = number
+    node["createdAt"] = "2025-01-01T00:00:00Z"
+    node["mergedAt"] = _iso(_INSIDE)
+    return node
+
+
+def _review_node(identifier: str) -> dict[str, object]:
+    return {
+        "id": identifier,
+        "author": None,
+        "authorAssociation": "NONE",
+        "state": "COMMENTED",
+        "body": f"text {identifier}",
+        "submittedAt": "2025-03-02T10:00:00Z",
+        "commit": None,
+    }
+
+
+def test_rich_pull_request_keeps_text_and_ids_end_to_end() -> None:
+    prs, _, logger = _run(_count(1), _page([_rich_node()], count=1))
+
+    assert logger.failures == []
+    (pr,) = prs
+    assert pr.truncated is False
+    assert pr.reviews[0].body.startswith("The billing module")
+    assert pr.review_comments[0].id == "PRRC_1"
+    assert pr.conversation_comments[0].body == "Ready for review."
+
+
+def test_a_truncated_connection_that_completes_is_not_marked_truncated() -> None:
+    node = _rich_node()
+    node["reviews"] = {
+        "pageInfo": {"hasNextPage": True, "endCursor": "r1"},
+        "nodes": [_review_node("PRR_a")],
+    }
+    extra = [_review_node("PRR_a"), _review_node("PRR_b")]
+
+    prs, fake, logger = _run(_count(1), _page([node], count=1), _extra("reviews", extra))
+
+    assert logger.failures == []
+    assert [review.id for review in prs[0].reviews] == ["PRR_a", "PRR_b"]
+    assert prs[0].truncated is False
+    assert len(fake.requests) == 3
+
+
+def test_a_connection_github_cannot_complete_marks_the_pull_request_truncated() -> None:
+    node = _rich_node()
+    node["commits"]["totalCount"] = 400  # o GitHub entrega no máximo 250 commits por PR
+    node["commits"]["pageInfo"] = {"hasNextPage": True, "endCursor": "c1"}
+    commits = [
+        {"commit": {"oid": f"{i:040x}", "committedDate": "2025-03-01T00:00:00Z", "author": None}}
+        for i in range(1, 251)
+    ]
+
+    prs, _, logger = _run(_count(1), _page([node], count=1), _extra("commits", commits))
+
+    assert logger.failures == []
+    assert prs[0].truncated is True
+    assert prs[0].commit_count == 400
+    assert len(prs[0].commits) == 250
 
 
 @pytest.mark.parametrize("page_size", [0, -1, 101])

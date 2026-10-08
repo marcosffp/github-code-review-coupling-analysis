@@ -20,22 +20,18 @@ _FIXTURE = Path(__file__).parents[4] / "fixtures" / "github" / "repository_metad
 _ENDPOINT = "https://api.github.com/graphql"
 _REPO = RepoId("acme", "widgets")
 _MANIFESTS: dict[Language, tuple[str, ...]] = {
-    Language.JAVA: ("pom.xml", "build.gradle", "build.gradle.kts"),
     Language.TYPESCRIPT: ("package.json",),
     Language.PYTHON: ("pyproject.toml", "setup.py", "setup.cfg"),
 }
 _ALIASES = tuple(
     f"manifest_{index}: object(expression: $manifest_{index}) {{ __typename }}"
-    for index in range(7)
+    for index in range(4)
 )
 _MANIFEST_VARIABLES = {
-    "manifest_0": "HEAD:build.gradle",
-    "manifest_1": "HEAD:build.gradle.kts",
-    "manifest_2": "HEAD:package.json",
-    "manifest_3": "HEAD:pom.xml",
-    "manifest_4": "HEAD:pyproject.toml",
-    "manifest_5": "HEAD:setup.cfg",
-    "manifest_6": "HEAD:setup.py",
+    "manifest_0": "HEAD:package.json",
+    "manifest_1": "HEAD:pyproject.toml",
+    "manifest_2": "HEAD:setup.cfg",
+    "manifest_3": "HEAD:setup.py",
 }
 
 
@@ -82,7 +78,7 @@ def test_query_header_variables_and_scope() -> None:
 def _query_and_variables(file_name: str) -> tuple[object, object]:
     fake = FakeHttpClient([json_response({"data": {"repository": _fixture()}})])
     source = GraphQLRepositoryInfoSource(
-        GraphQLClient(fake, _ENDPOINT), {Language.JAVA: (file_name,)}
+        GraphQLClient(fake, _ENDPOINT), {Language.PYTHON: (file_name,)}
     )
     source.metadata(_REPO)
     body = _body(fake)
@@ -112,7 +108,7 @@ def test_metadata_is_mapped_from_the_fixture() -> None:
     assert metadata.merged_pr_total == 812
     assert metadata.default_branch == "main"
     assert metadata.has_build_manifest is True
-    assert metadata.topics == ("widgets", "java")
+    assert metadata.topics == ("widgets", "python")
 
 
 def test_null_repository_is_a_permanent_error() -> None:
@@ -141,7 +137,7 @@ def test_query_selects_every_field_the_mapper_reads() -> None:
     assert isinstance(pruned, dict)
     metadata = repository_metadata_from_json(_REPO, JsonReader(pruned), _MANIFESTS)
     assert metadata.has_build_manifest is True
-    assert metadata.topics == ("widgets", "java")
+    assert metadata.topics == ("widgets", "python")
     assert metadata.last_commit_at.year == 2026
 
 

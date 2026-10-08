@@ -14,7 +14,7 @@ def test_review_density(comments: int, files: int, expected: float) -> None:
     assert review_density(comments, files) == pytest.approx(expected)
 
 
-def test_review_density_rejects_zero_changed_files() -> None:
+def test_review_density_rejects_zero_production_files() -> None:
     with pytest.raises(ContractViolation):
         review_density(1, 0)
 
@@ -32,12 +32,12 @@ def test_relative_coverage(discussed: int, expected: float) -> None:
     assert relative_coverage(discussed, 4) == pytest.approx(expected)
 
 
-def test_relative_coverage_rejects_discussed_above_changed() -> None:
+def test_relative_coverage_rejects_discussed_above_production() -> None:
     with pytest.raises(ContractViolation):
         relative_coverage(5, 4)
 
 
-def test_relative_coverage_rejects_zero_changed_files() -> None:
+def test_relative_coverage_rejects_zero_production_files() -> None:
     with pytest.raises(ContractViolation):
         relative_coverage(0, 0)
 
