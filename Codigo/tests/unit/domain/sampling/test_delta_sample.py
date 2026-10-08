@@ -11,6 +11,7 @@ from revarq.domain.models.sha import Sha
 from revarq.domain.models.window_index import WindowIndex
 from revarq.domain.sampling.delta_sample import select_delta_sample
 from revarq.domain.sampling.seeded_sampler import SeededSampler
+from tests.fakes.contract_builders import pull_request_detail_fields
 
 
 def _record(
@@ -25,11 +26,16 @@ def _record(
         merged_at=datetime(2024, 1, 2, tzinfo=UTC),
         merge_commit_sha=Sha("a" * 40),
         parent_sha=Sha("b" * 40),
+        author_login="alice",
+        author_is_bot=False,
+        author_is_ai_agent=False,
         reviewer_count=1,
+        had_human_review=True,
         comment_count=1,
         iteration_count=0,
         merge_time_hours=24.0,
         changed_files=1,
+        production_files=1,
         discussed_files=0,
         changed_lines=1,
         pr_type=PullRequestType.FIX,
@@ -37,6 +43,7 @@ def _record(
         touched_module_count=len(modules),
         total_modules=3,
         in_delta_sample=False,
+        **pull_request_detail_fields(),
     )
 
 

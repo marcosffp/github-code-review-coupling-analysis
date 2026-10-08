@@ -65,7 +65,7 @@ _STAGES_AFTER_SELECTION: tuple[_Command, ...] = (
 )
 _APPENDED_LOG = "execucao_P5.log"
 _RELEASES = 6
-_PRS_PER_REPO = 20
+_PRS_PER_REPO = 35  # censo: 30 elegíveis, 4 de bot e 1 só de testes por repositório
 
 
 @dataclass(frozen=True, slots=True)
@@ -149,7 +149,7 @@ def test_selection_evaluates_every_candidate_and_stops_at_the_draw(
 
     candidates = pipeline.backend.reader(CANDIDATES_SCHEMA, _MEMBER.value).read_all()
     assert code == 1
-    assert "java: 0 approved candidates" in capsys.readouterr().err
+    assert "typescript: 0 approved candidates" in capsys.readouterr().err
     assert _names(item.repo_id for item in candidates) == _names(pipeline.world.repos)
     assert all(item.accepted for item in candidates)
     assert not (pipeline.data_dir / "dados" / "repos_P5.csv").exists()

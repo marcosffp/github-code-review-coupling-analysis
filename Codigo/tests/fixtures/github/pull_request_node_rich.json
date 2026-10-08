@@ -1,0 +1,187 @@
+{
+  "id": "PR_kwDORich0001",
+  "number": 77,
+  "title": "Move the gateway into billing",
+  "additions": 130,
+  "deletions": 20,
+  "changedFiles": 4,
+  "isDraft": false,
+  "author": {"__typename": "User", "login": "alice"},
+  "authorAssociation": "MEMBER",
+  "mergedBy": {"login": "carol"},
+  "createdAt": "2025-03-01T09:00:00Z",
+  "mergedAt": "2025-03-03T15:30:00Z",
+  "baseRefName": "main",
+  "mergeCommit": {
+    "oid": "1111111111111111111111111111111111111111",
+    "messageHeadline": "Move the gateway into billing (#77)",
+    "parents": {
+      "totalCount": 1,
+      "nodes": [{"oid": "2222222222222222222222222222222222222222"}]
+    }
+  },
+  "readyForReviewEvents": {"nodes": []},
+  "convertToDraftEvents": {"nodes": []},
+  "labels": {
+    "pageInfo": {"hasNextPage": false, "endCursor": null},
+    "nodes": [{"name": "refactor"}]
+  },
+  "reviews": {
+    "pageInfo": {"hasNextPage": false, "endCursor": null},
+    "nodes": [
+      {
+        "id": "PRR_1",
+        "author": {"__typename": "User", "login": "bob"},
+        "authorAssociation": "MEMBER",
+        "state": "CHANGES_REQUESTED",
+        "body": "The billing module must not import payments.",
+        "submittedAt": "2025-03-02T10:00:00Z",
+        "commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
+      },
+      {
+        "id": "PRR_2",
+        "author": {"__typename": "User", "login": "bob"},
+        "authorAssociation": "MEMBER",
+        "state": "APPROVED",
+        "body": "",
+        "submittedAt": "2025-03-03T09:00:00Z",
+        "commit": {"oid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}
+      },
+      {
+        "id": "PRR_3",
+        "author": {"__typename": "Bot", "login": "coverage-bot"},
+        "authorAssociation": "NONE",
+        "state": "COMMENTED",
+        "body": "Coverage: 91%",
+        "submittedAt": "2025-03-03T09:05:00Z",
+        "commit": null
+      },
+      {
+        "id": "PRR_4",
+        "author": {"__typename": "User", "login": "dave"},
+        "authorAssociation": "CONTRIBUTOR",
+        "state": "PENDING",
+        "body": "draft text, not submitted",
+        "submittedAt": null,
+        "commit": null
+      }
+    ]
+  },
+  "reviewThreads": {
+    "pageInfo": {"hasNextPage": false, "endCursor": null},
+    "nodes": [
+      {
+        "id": "PRRT_1",
+        "path": "src/billing/gateway.py",
+        "isResolved": true,
+        "isOutdated": false,
+        "resolvedBy": {"login": "carol"},
+        "comments": {
+          "pageInfo": {"hasNextPage": false, "endCursor": null},
+          "nodes": [
+            {
+              "id": "PRRC_1",
+              "author": {"__typename": "User", "login": "bob"},
+              "authorAssociation": "MEMBER",
+              "body": "This creates a cycle with payments.",
+              "createdAt": "2025-03-02T09:30:00Z",
+              "path": "src/billing/gateway.py",
+              "line": 12,
+              "replyTo": null,
+              "pullRequestReview": {"id": "PRR_1"}
+            },
+            {
+              "id": "PRRC_2",
+              "author": {"__typename": "User", "login": "alice"},
+              "authorAssociation": "MEMBER",
+              "body": "Good point, moved.",
+              "createdAt": "2025-03-02T09:45:00Z",
+              "path": "src/billing/gateway.py",
+              "line": 12,
+              "replyTo": {"id": "PRRC_1"},
+              "pullRequestReview": {"id": "PRR_1"}
+            }
+          ]
+        }
+      },
+      {
+        "id": "PRRT_2",
+        "path": "src/billing/ledger.py",
+        "isResolved": false,
+        "isOutdated": true,
+        "resolvedBy": null,
+        "comments": {
+          "pageInfo": {"hasNextPage": false, "endCursor": null},
+          "nodes": [
+            {
+              "id": "PRRC_3",
+              "author": null,
+              "authorAssociation": "NONE",
+              "body": "Left by an account that was deleted.",
+              "createdAt": "2025-03-02T11:00:00Z",
+              "path": "src/billing/ledger.py",
+              "line": null,
+              "replyTo": null,
+              "pullRequestReview": null
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "comments": {
+    "pageInfo": {"hasNextPage": false, "endCursor": null},
+    "nodes": [
+      {
+        "id": "IC_1",
+        "author": {"__typename": "User", "login": "alice"},
+        "authorAssociation": "MEMBER",
+        "body": "Ready for review.",
+        "createdAt": "2025-03-01T12:00:00Z"
+      },
+      {
+        "id": "IC_2",
+        "author": {"__typename": "Bot", "login": "release-bot"},
+        "authorAssociation": "NONE",
+        "body": "Preview deployed.",
+        "createdAt": "2025-03-01T12:30:00Z"
+      }
+    ]
+  },
+  "commits": {
+    "totalCount": 3,
+    "pageInfo": {"hasNextPage": false, "endCursor": null},
+    "nodes": [
+      {
+        "commit": {
+          "oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "committedDate": "2025-02-28T18:00:00Z",
+          "author": {"user": {"login": "alice"}}
+        }
+      },
+      {
+        "commit": {
+          "oid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "committedDate": "2025-03-01T08:00:00Z",
+          "author": {"user": null}
+        }
+      },
+      {
+        "commit": {
+          "oid": "cccccccccccccccccccccccccccccccccccccccc",
+          "committedDate": "2025-03-02T12:00:00Z",
+          "author": null
+        }
+      }
+    ]
+  },
+  "files": {
+    "pageInfo": {"hasNextPage": false, "endCursor": null},
+    "nodes": [
+      {"path": "src/billing/gateway.py", "additions": 100, "deletions": 15, "changeType": "RENAMED"},
+      {"path": "src/billing/ledger.py", "additions": 27, "deletions": 5, "changeType": "MODIFIED"},
+      {"path": "src/payments/old.py", "additions": 0, "deletions": 0, "changeType": "DELETED"},
+      {"path": "tests/test_gateway.py", "additions": 3, "deletions": 0, "changeType": "ADDED"}
+    ]
+  }
+}

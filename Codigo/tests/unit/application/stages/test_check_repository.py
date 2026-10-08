@@ -81,11 +81,11 @@ def test_c11_counts_only_modules_with_production_files() -> None:
 def test_fails_c12_with_the_reason_when_the_extractor_fails() -> None:
     scenario = Scenario()
     root = _latest_root(scenario)
-    extractor = FakeExtractor({}, failures={root: PermanentError("depends crashed")})
+    extractor = FakeExtractor({}, failures={root: PermanentError("extractor crashed")})
 
     result = _check(scenario, extractor=extractor)
 
-    assert result == RepositoryCheck(len(MODULES), "C12", "depends crashed")
+    assert result == RepositoryCheck(len(MODULES), "C12", "extractor crashed")
 
 
 def test_fails_c12_when_the_checkout_fails() -> None:

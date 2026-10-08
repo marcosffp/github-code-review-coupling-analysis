@@ -42,8 +42,17 @@ from tests.fakes.scenario import NOW, Scenario
 
 _THRESHOLDS = AcceptanceThresholds()
 _PER_LANGUAGE = 26
-_TOTAL = 3 * _PER_LANGUAGE
+_TOTAL = len(Language) * _PER_LANGUAGE
 _DRAW_UNIT = (DrawRepositories.STAGE, DrawRepositories.UNIT)
+# 20 titulares e 4 reservas por linguagem, divididos em dois integrantes por linguagem.
+_DRAWN_BY_MEMBER = {
+    Member.P1: 0,
+    Member.P2: 0,
+    Member.P3: 12,
+    Member.P4: 12,
+    Member.P5: 12,
+    Member.P6: 12,
+}
 
 
 def _repo(language: Language, number: int) -> RepoId:
@@ -67,7 +76,7 @@ class _FlakyInfo:
 
 
 class _World:
-    """Três linguagens com 26 repositórios cada, todos com os dados do cenário padrão."""
+    """Uma busca por linguagem com 26 repositórios cada, todos com os dados do cenário padrão."""
 
     def __init__(self) -> None:
         self.scenario = Scenario()
@@ -156,22 +165,23 @@ def test_happy_path_evaluates_every_candidate_then_draws() -> None:
     assert DrawRepositories.UNIT in summary.completed
     assert not summary.has_failures
     assert len(world.candidates.read_all()) == _TOTAL
-    for writer in world.writers.values():
-        assert len(writer.read_all()) == 12
+    assert {
+        member: len(writer.read_all()) for member, writer in world.writers.items()
+    } == _DRAWN_BY_MEMBER
     drawn = world.drawn()
-    assert sum(record.status is RepositoryStatus.STARTER for record in drawn) == 60
-    assert sum(record.status is RepositoryStatus.RESERVE for record in drawn) == 12
+    assert sum(record.status is RepositoryStatus.STARTER for record in drawn) == 40
+    assert sum(record.status is RepositoryStatus.RESERVE for record in drawn) == 8
     assert len(_messages(world, "draw ")) == len(Language)
     assert world.status(*_DRAW_UNIT) is ProgressStatus.OK
 
 
 def test_a_pending_failure_postpones_the_draw() -> None:
     world = _World()
-    world.info.down = {_repo(Language.JAVA, 3)}
+    world.info.down = {_repo(Language.TYPESCRIPT, 3)}
 
     summary = world.stage.run(StageOptions())
 
-    assert summary.failed == ("java:java__repo-03",)
+    assert summary.failed == ("typescript:typescript__repo-03",)
     assert world.drawn() == []
     assert world.status(*_DRAW_UNIT) is None
     assert world.logger.infos == ["draw postponed: 1 candidates failed"]
@@ -179,21 +189,21 @@ def test_a_pending_failure_postpones_the_draw() -> None:
 
 def test_the_draw_runs_once_the_failed_candidate_is_evaluated() -> None:
     world = _World()
-    world.info.down = {_repo(Language.JAVA, 3)}
+    world.info.down = {_repo(Language.TYPESCRIPT, 3)}
     world.stage.run(StageOptions())
     world.info.down = set()
 
     second = world.stage.run(StageOptions())
 
-    assert second.completed == ("java:java__repo-03", DrawRepositories.UNIT)
+    assert second.completed == ("typescript:typescript__repo-03", DrawRepositories.UNIT)
     assert len(second.skipped) == _TOTAL - 1
-    assert all(len(writer.read_all()) == 12 for writer in world.writers.values())
+    assert {member: len(w.read_all()) for member, w in world.writers.items()} == _DRAWN_BY_MEMBER
 
 
 def test_only_never_draws_even_when_everything_is_evaluated() -> None:
     world = _World()
 
-    summary = world.stage.run(StageOptions(only=frozenset({_repo(Language.JAVA, 0)})))
+    summary = world.stage.run(StageOptions(only=frozenset({_repo(Language.TYPESCRIPT, 0)})))
 
     assert len(summary.completed) == 1
     assert world.drawn() == []
@@ -203,7 +213,7 @@ def test_only_never_draws_even_when_everything_is_evaluated() -> None:
 
 def test_an_earlier_failure_followed_by_only_does_not_draw_with_a_partial_pool() -> None:
     world = _World()
-    broken = _repo(Language.JAVA, 3)
+    broken = _repo(Language.TYPESCRIPT, 3)
     world.info.down = {broken}
     world.stage.run(StageOptions())
     world.info.down = set()
@@ -211,7 +221,7 @@ def test_an_earlier_failure_followed_by_only_does_not_draw_with_a_partial_pool()
     summary = world.stage.run(StageOptions(only=frozenset({_repo(Language.PYTHON, 0)})))
 
     assert not summary.has_failures
-    assert world.status(EvaluateCandidates.STAGE, f"java:{broken}") is ProgressStatus.FAILURE
+    assert world.status(EvaluateCandidates.STAGE, f"typescript:{broken}") is ProgressStatus.FAILURE
     assert world.drawn() == []
     assert world.status(*_DRAW_UNIT) is None
     assert world.logger.infos[-1] == "draw skipped (--only)"
@@ -219,13 +229,13 @@ def test_an_earlier_failure_followed_by_only_does_not_draw_with_a_partial_pool()
 
 def test_the_draw_is_gated_by_the_progress_of_the_whole_search_not_by_this_run() -> None:
     world = _World()
-    world.stage.run(StageOptions(only=frozenset({_repo(Language.JAVA, 0)})))
+    world.stage.run(StageOptions(only=frozenset({_repo(Language.TYPESCRIPT, 0)})))
     world.logger.infos.clear()
 
     summary = world.stage.run(StageOptions())
 
     assert len(summary.completed) == _TOTAL
-    assert len(world.drawn()) == 72
+    assert len(world.drawn()) == 48
 
 
 class _FailingWriter(InMemoryRecords[RepositoryRecord]):
@@ -235,7 +245,7 @@ class _FailingWriter(InMemoryRecords[RepositoryRecord]):
 
 def test_a_failed_draw_unit_is_reported_in_the_summary() -> None:
     world = _World()
-    world.writers[Member.P1] = _FailingWriter()
+    world.writers[Member.P3] = _FailingWriter()
 
     summary = world.stage.run(StageOptions())
 
@@ -248,12 +258,12 @@ def test_a_completed_draw_is_not_redone_unless_forced() -> None:
     world = _World()
     world.stage.run(StageOptions())
     first = world.drawn()
-    world.writers[Member.P1].overwrite([])
+    world.writers[Member.P3].overwrite([])
     world.logger.infos.clear()
 
     world.stage.run(StageOptions())
 
-    assert world.writers[Member.P1].read_all() == []
+    assert world.writers[Member.P3].read_all() == []
     assert _messages(world, "draw ") == []
 
     world.stage.run(StageOptions(force=True))
@@ -264,11 +274,11 @@ def test_a_completed_draw_is_not_redone_unless_forced() -> None:
 def test_force_with_only_does_not_redraw() -> None:
     world = _World()
     world.stage.run(StageOptions())
-    world.writers[Member.P1].overwrite([])
+    world.writers[Member.P3].overwrite([])
 
-    world.stage.run(StageOptions(force=True, only=frozenset({_repo(Language.JAVA, 0)})))
+    world.stage.run(StageOptions(force=True, only=frozenset({_repo(Language.TYPESCRIPT, 0)})))
 
-    assert world.writers[Member.P1].read_all() == []
+    assert world.writers[Member.P3].read_all() == []
 
 
 def test_candidates_from_older_searches_are_not_drawn() -> None:
@@ -284,4 +294,4 @@ def test_candidates_from_older_searches_are_not_drawn() -> None:
 
     current = {_repo(language, n) for language in Language for n in range(_PER_LANGUAGE)}
     assert {record.repo_id for record in world.drawn()} <= current
-    assert len(world.drawn()) == 72
+    assert len(world.drawn()) == 48

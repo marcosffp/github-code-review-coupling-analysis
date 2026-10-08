@@ -23,4 +23,5 @@ PROGRESS_SCHEMA: Final = Schema(
         Column("motivo", "reason", TEXT, optional=True),
     ),
     key=("etapa", "unidade"),
+    journal=True,
 )

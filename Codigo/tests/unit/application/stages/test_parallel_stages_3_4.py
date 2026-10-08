@@ -2,6 +2,7 @@
 
 import contextlib
 import threading
+from collections.abc import Collection
 from datetime import datetime
 from pathlib import Path
 
@@ -23,6 +24,7 @@ from revarq.domain.models.release_record import ReleaseRecord
 from revarq.domain.models.repo_id import RepoId
 from revarq.domain.models.repository_record import RepositoryRecord
 from revarq.domain.models.repository_status import RepositoryStatus
+from revarq.domain.rules.ai_agent_detector import AiAgentDetector
 from revarq.domain.rules.bot_detector import BotDetector
 from revarq.domain.rules.production_files import production_files_for
 from revarq.domain.rules.pull_request_type_classifier import PullRequestTypeClassifier
@@ -34,6 +36,7 @@ from revarq.ports.pull_request_source import PullRequestSource
 from revarq.ports.storage import RecordReader
 from tests.fakes.fake_github import FakePullRequestSource, FakeRepositoryInfo
 from tests.fakes.fake_local_code import FakeCheckout, FakeExtractor, FakeLayoutDetector
+from tests.fakes.in_memory_pull_request_store import InMemoryPullRequestStore
 from tests.fakes.in_memory_records import InMemoryRecords
 from tests.fakes.scenario import Scenario
 from tests.fakes.synchronized_ports import (
@@ -241,7 +244,7 @@ class _Collect:
                 for repo in repos
             ]
         )
-        self.records: InMemoryRecords[PullRequestRecord] = InMemoryRecords()
+        self.records = InMemoryPullRequestStore()
         self.shared = SharedPorts()
         probe = _SCENARIO.checkout
         files = {
@@ -267,9 +270,9 @@ class _Collect:
             bots=BotDetector(),
             type_classifier=PullRequestTypeClassifier(DEFAULT_PR_TYPE_TABLE),
             sampler=SeededSampler(42),
-            prs_per_repo=20,
+            ai_agents=AiAgentDetector(),
             delta_sample_size=3,
-            records=synchronized_writer(self.records),
+            store=self.records,
             progress=self.shared.progress,
             logger=self.shared.logger,
         )
@@ -286,10 +289,16 @@ class _MeetingPullRequests:
         self._barrier = barrier
 
     def merged_between(
-        self, repo: RepoId, base_branch: str, start: datetime, end: datetime
+        self,
+        repo: RepoId,
+        base_branch: str,
+        start: datetime,
+        end: datetime,
+        *,
+        known: Collection[int] = (),
     ) -> tuple[PullRequest, ...]:
         self._barrier.wait()  # só passa se vários repositórios chegarem juntos
-        return self._inner.merged_between(repo, base_branch, start, end)
+        return self._inner.merged_between(repo, base_branch, start, end, known=known)
 
 
 _NAMES = ("a", "b", "c", "d", "e", "f")
@@ -304,7 +313,9 @@ def test_stage_4_with_four_jobs_matches_the_serial_run() -> None:
     assert parallel_summary == serial_summary
     assert len(parallel_summary.completed) == len(_NAMES)
     assert parallel.saved() == serial.saved()
-    assert len(parallel.saved()) == 20 * len(_NAMES)
+    assert len(parallel.saved()) == 35 * len(
+        _NAMES
+    )  # o censo: 6 elegíveis por janela, 4 bots e 1 só de testes
     assert parallel.shared.progress_snapshot() == serial.shared.progress_snapshot()
 
 

@@ -16,7 +16,6 @@ from revarq.domain.models.repo_id import RepoId
 _FIXTURE = Path(__file__).parents[4] / "fixtures" / "github" / "repository_metadata.json"
 _REPO = RepoId("acme", "widgets")
 _MANIFESTS: dict[Language, tuple[str, ...]] = {
-    Language.JAVA: ("pom.xml", "build.gradle", "build.gradle.kts"),
     Language.TYPESCRIPT: ("package.json",),
     Language.PYTHON: ("pyproject.toml", "setup.py", "setup.cfg"),
 }
@@ -30,20 +29,17 @@ def _fixture() -> dict[str, object]:
 def test_manifest_query_files_is_sorted_union_without_repeats() -> None:
     files = manifest_query_files(
         {
-            Language.JAVA: ("pom.xml", "build.gradle"),
-            Language.PYTHON: ("pyproject.toml", "pom.xml"),
+            Language.TYPESCRIPT: ("package.json", "setup.py"),
+            Language.PYTHON: ("pyproject.toml", "setup.py"),
         }
     )
 
-    assert files == ("build.gradle", "pom.xml", "pyproject.toml")
+    assert files == ("package.json", "pyproject.toml", "setup.py")
 
 
 def test_manifest_query_files_is_stable_for_full_config() -> None:
     assert manifest_query_files(_MANIFESTS) == (
-        "build.gradle",
-        "build.gradle.kts",
         "package.json",
-        "pom.xml",
         "pyproject.toml",
         "setup.cfg",
         "setup.py",
@@ -59,11 +55,11 @@ def test_maps_all_fields_from_fixture() -> None:
     assert metadata.is_archived is False
     assert metadata.is_mirror is True
     assert metadata.description == "A widget toolkit"
-    assert metadata.primary_language == "Java"
+    assert metadata.primary_language == "Python"
     assert metadata.default_branch == "main"
     assert metadata.last_commit_at == datetime(2026, 2, 3, 4, 5, 6, tzinfo=UTC)
     assert metadata.merged_pr_total == 812
-    assert metadata.topics == ("widgets", "java")
+    assert metadata.topics == ("widgets", "python")
     assert metadata.has_build_manifest is True
 
 
@@ -88,7 +84,8 @@ def test_manifest_of_another_language_does_not_count() -> None:
     node = {
         **_fixture(),
         "primaryLanguage": {"name": "Python"},
-        "manifest_3": {"__typename": "Blob", "oid": "x"},
+        "manifest_0": {"__typename": "Blob", "oid": "x"},
+        "manifest_1": None,
     }
 
     metadata = repository_metadata_from_json(_REPO, JsonReader(node), _MANIFESTS)
@@ -97,7 +94,7 @@ def test_manifest_of_another_language_does_not_count() -> None:
 
 
 def test_manifest_that_is_a_blob_counts() -> None:
-    node = {**_fixture(), "manifest_3": {"__typename": "Blob"}}
+    node = {**_fixture(), "manifest_1": {"__typename": "Blob"}}
 
     metadata = repository_metadata_from_json(_REPO, JsonReader(node), _MANIFESTS)
 
@@ -105,7 +102,7 @@ def test_manifest_that_is_a_blob_counts() -> None:
 
 
 def test_manifest_that_is_a_directory_does_not_count() -> None:
-    node = {**_fixture(), "manifest_3": {"__typename": "Tree"}}
+    node = {**_fixture(), "manifest_1": {"__typename": "Tree"}}
 
     metadata = repository_metadata_from_json(_REPO, JsonReader(node), _MANIFESTS)
 
@@ -116,7 +113,7 @@ def test_language_name_comparison_ignores_case() -> None:
     node = {
         **_fixture(),
         "primaryLanguage": {"name": "TypeScript"},
-        "manifest_2": {"__typename": "Blob", "oid": "x"},
+        "manifest_0": {"__typename": "Blob", "oid": "x"},
     }
 
     metadata = repository_metadata_from_json(_REPO, JsonReader(node), _MANIFESTS)
@@ -157,9 +154,9 @@ def test_absent_manifest_alias_is_permanent_error_not_false() -> None:
 
 def test_absent_alias_is_reported_even_after_a_present_manifest() -> None:
     node = _fixture()
-    del node["manifest_0"]
+    del node["manifest_2"]
 
-    with pytest.raises(PermanentError, match=r"manifest_0: missing field"):
+    with pytest.raises(PermanentError, match=r"manifest_2: missing field"):
         repository_metadata_from_json(_REPO, JsonReader(node), _MANIFESTS)
 
 

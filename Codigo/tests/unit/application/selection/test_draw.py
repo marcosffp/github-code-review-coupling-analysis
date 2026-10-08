@@ -20,6 +20,8 @@ from tests.fakes.in_memory_records import InMemoryRecords
 _STARTERS = 20
 _RESERVES = 4
 _POOL = 30
+# Com duas linguagens, P1 e P2 ficam sem repositórios.
+_DRAWING_MEMBERS = (Member.P3, Member.P4, Member.P5, Member.P6)
 
 
 def _candidate(language: Language, number: int, accepted: bool = True) -> CandidateRecord:
@@ -69,7 +71,6 @@ def test_each_language_gets_twenty_starters_and_four_reserves() -> None:
 def test_odd_positions_go_to_the_first_member_and_even_to_the_second() -> None:
     drawn = _draw(_candidates())
     pairs = {
-        Language.JAVA: (Member.P1, Member.P2),
         Language.TYPESCRIPT: (Member.P3, Member.P4),
         Language.PYTHON: (Member.P5, Member.P6),
     }
@@ -85,16 +86,16 @@ def test_draw_positions_run_from_one_to_twenty_four_per_language() -> None:
     for language in Language:
         positions = [r.draw_position for r in drawn if r.language is language]
         assert positions == list(range(1, 25))
-    for index, member in enumerate(Member):
+    for index, member in enumerate(_DRAWING_MEMBERS):
         first = 1 if index % 2 == 0 else 2
         mine = [r.draw_position for r in drawn if r.member is member]
         assert mine == list(range(first, 25, 2))
 
 
-def test_every_member_gets_ten_starters_and_two_reserves() -> None:
+def test_every_drawing_member_gets_ten_starters_and_two_reserves() -> None:
     drawn = _draw(_candidates())
 
-    for member in Member:
+    for member in _DRAWING_MEMBERS:
         mine = [record for record in drawn if record.member is member]
         assert sum(r.status is RepositoryStatus.STARTER for r in mine) == 10
         assert sum(r.status is RepositoryStatus.RESERVE for r in mine) == 2
@@ -131,9 +132,9 @@ def test_too_few_approved_candidates_fail_with_the_counts() -> None:
 
 
 def test_a_language_without_candidates_fails_too() -> None:
-    candidates = [c for c in _candidates() if c.language is not Language.JAVA]
+    candidates = [c for c in _candidates() if c.language is not Language.PYTHON]
 
-    with pytest.raises(ContractViolation, match=r"java.*0.*24"):
+    with pytest.raises(ContractViolation, match=r"python.*0.*24"):
         _draw(candidates)
 
 
@@ -172,28 +173,35 @@ def test_stage_writes_each_member_file_with_their_share() -> None:
     summary = harness.stage.run(StageOptions(), harness.current())
 
     assert summary.completed == ("sorteio",)
-    for writer in harness.writers.values():
-        assert len(writer.read_all()) == 12
+    shares = {member: len(writer.read_all()) for member, writer in harness.writers.items()}
+    assert shares == {
+        Member.P1: 0,
+        Member.P2: 0,
+        Member.P3: 12,
+        Member.P4: 12,
+        Member.P5: 12,
+        Member.P6: 12,
+    }
     assert harness.progress.status_of("draw-repositories", "sorteio") is ProgressStatus.OK
 
 
 def test_stage_is_checkpointed_and_force_draws_again() -> None:
     harness = _Harness(_candidates())
     harness.stage.run(StageOptions(), harness.current())
-    harness.writers[Member.P1].overwrite([_stale_record()])
+    harness.writers[Member.P3].overwrite([_stale_record()])
 
     skipped = harness.stage.run(StageOptions(), harness.current())
     forced = harness.stage.run(StageOptions(force=True), harness.current())
 
     assert skipped.skipped == ("sorteio",)
     assert forced.completed == ("sorteio",)
-    assert len(harness.writers[Member.P1].read_all()) == 12
+    assert len(harness.writers[Member.P3].read_all()) == 12
     assert all(r.status is not RepositoryStatus.REJECTED for r in harness.drawn())
 
 
 def _stale_record() -> RepositoryRecord:
     return RepositoryRecord(
-        RepoId("old", "repo"), Member.P1, Language.JAVA, RepositoryStatus.REJECTED
+        RepoId("old", "repo"), Member.P3, Language.TYPESCRIPT, RepositoryStatus.REJECTED
     )
 
 
@@ -205,7 +213,7 @@ def test_stage_ignores_candidates_outside_the_current_search() -> None:
     harness.stage.run(StageOptions(), current)
 
     assert {record.repo_id for record in harness.drawn()} <= current
-    assert len(harness.drawn()) == 72
+    assert len(harness.drawn()) == 48
 
 
 def test_stale_candidates_do_not_make_up_for_missing_current_ones() -> None:

@@ -2,8 +2,8 @@
 
 from datetime import UTC, datetime
 
-from revarq.domain.models.account import Account
 from revarq.domain.models.pull_request import PullRequest
+from revarq.domain.review_activity.authorship import is_pr_author
 from revarq.domain.rules.bot_detector import BotDetector
 
 __all__ = ["count_iterations"]
@@ -29,12 +29,6 @@ def _first_reviewer_time(pr: PullRequest, bots: BotDetector) -> datetime | None:
     times = [
         review.submitted_at.astimezone(UTC)
         for review in pr.reviews
-        if bots.is_human(review.author) and not _is_author(pr.author, review.author)
+        if bots.is_human(review.author) and not is_pr_author(pr.author, review.author)
     ]
     return min(times, default=None)
-
-
-def _is_author(author: Account | None, account: Account | None) -> bool:
-    if author is None or account is None:
-        return False
-    return author.login.lower() == account.login.lower()

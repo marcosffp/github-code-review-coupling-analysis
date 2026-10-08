@@ -12,7 +12,6 @@ search_limit = 1000
 starters_per_language = 20
 reserves_per_language = 4
 releases_per_repo = 6
-prs_per_repo = 20
 delta_sample_size = 3
 """
 

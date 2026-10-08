@@ -25,7 +25,6 @@ releases = "graphql"
 pull_requests = "graphql"
 
 [github.manifest_files]
-java = ["pom.xml", "build.gradle", "build.gradle.kts"]
 typescript = ["package.json"]
 python = ["pyproject.toml", "setup.py", "setup.cfg"]
 """
@@ -52,7 +51,6 @@ def build_github_config(**overrides: object) -> GitHubConfig:
             pull_requests=GitHubStrategy.GRAPHQL,
         ),
         manifest_files={
-            Language.JAVA: ("pom.xml", "build.gradle", "build.gradle.kts"),
             Language.TYPESCRIPT: ("package.json",),
             Language.PYTHON: ("pyproject.toml", "setup.py", "setup.cfg"),
         },

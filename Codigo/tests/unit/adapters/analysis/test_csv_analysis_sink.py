@@ -24,11 +24,11 @@ def test_floats_use_six_significant_digits_and_missing_is_empty(tmp_path: Path) 
     sink.table(
         "rq1_x",
         ["escopo", "n", "media", "vazio"],
-        [("geral", 3, 0.1234567, None), ("java", 0, 2.0, None), ("x", 10, -0.0, None)],
+        [("geral", 3, 0.1234567, None), ("python", 0, 2.0, None), ("x", 10, -0.0, None)],
     )
 
     content = (tmp_path / "analise" / "rq1_x.csv").read_bytes().decode("utf-8")
-    assert content == "escopo,n,media,vazio\ngeral,3,0.123457,\njava,0,2,\nx,10,0,\n"
+    assert content == "escopo,n,media,vazio\ngeral,3,0.123457,\npython,0,2,\nx,10,0,\n"
 
 
 def test_tiny_values_keep_their_significant_digits(tmp_path: Path) -> None:

@@ -92,6 +92,16 @@ def test_pull_request_without_metrics_is_a_contract_violation() -> None:
         release_metrics([], [], [_pr(1, 1)], releases(2))
 
 
+def test_pull_request_without_production_files_is_left_out_of_the_period_mean() -> None:
+    only_tests = pull_request_record(
+        2, window=WindowIndex(1), production_files=0, discussed_files=0
+    )
+
+    _, r1 = release_metrics([], [_metrics(1, 0.2)], [_pr(1, 1), only_tests], releases(2))
+
+    assert r1.mean_sar_period == pytest.approx(0.2)
+
+
 def test_coupling_of_unknown_release_is_a_contract_violation() -> None:
     with pytest.raises(ContractViolation, match=r"R5.*revarq-validate"):
         release_metrics([coupling(5)], [], [], releases(2))
