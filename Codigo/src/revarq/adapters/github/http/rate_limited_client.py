@@ -9,6 +9,7 @@ from revarq.adapters.github.http.http_types import HttpRequest, HttpResponse
 from revarq.adapters.github.http.rate_limit_headers import (
     RateLimitStatus,
     is_rate_limited,
+    is_secondary_message,
     is_secondary_rate_limit,
     rate_limit_status,
     retry_after_seconds,
@@ -88,7 +89,7 @@ class RateLimitedClient:
             status = self._record_budget(token, resource, response)
             if not is_rate_limited(response):
                 return response
-            secondary = is_secondary_rate_limit(response)
+            secondary = is_secondary_rate_limit(response) or is_secondary_message(response)
             consecutive_secondary = consecutive_secondary + 1 if secondary else 0
             delay = self._backoff(response, status, consecutive_secondary)
             if delay is not None:

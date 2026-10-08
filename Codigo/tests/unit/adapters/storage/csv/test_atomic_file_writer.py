@@ -1,6 +1,7 @@
 import os
 import stat
 import threading
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -96,3 +97,26 @@ def test_concurrent_writes_to_the_same_destination_use_distinct_temporary_files(
     assert len(set(temporaries)) == 2
     assert target.read_text(encoding="utf-8") in contents.values()
     assert sorted(tmp_path.iterdir()) == [target]
+
+
+def test_write_chunks_joins_the_chunks_in_order(tmp_path: Path) -> None:
+    target = tmp_path / "x.csv"
+
+    AtomicFileWriter().write_chunks(target, iter(["a,b\n", "1,2\n", "3,4\n"]))
+
+    assert target.read_text(encoding="utf-8") == "a,b\n1,2\n3,4\n"
+
+
+def test_write_chunks_keeps_the_previous_content_when_the_chunks_fail(tmp_path: Path) -> None:
+    target = tmp_path / "x.csv"
+    target.write_text("old\n", encoding="utf-8")
+
+    def chunks() -> Iterator[str]:
+        yield "new\n"
+        raise ValueError("boom")
+
+    with pytest.raises(ValueError, match="boom"):
+        AtomicFileWriter().write_chunks(target, chunks())
+
+    assert target.read_text(encoding="utf-8") == "old\n"
+    assert [path.name for path in tmp_path.iterdir()] == ["x.csv"]

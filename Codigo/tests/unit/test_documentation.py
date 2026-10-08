@@ -71,6 +71,15 @@ def test_documents_include_readme_and_pages() -> None:
     assert {"README.md", "etapas.md", "analise.md"} <= names
 
 
+def test_collection_changes_page_is_linked_and_names_the_export_command() -> None:
+    page = _PROJECT / "docs" / "mudancas_da_coleta.md"
+    readme = (_PROJECT / "README.md").read_text(encoding="utf-8")
+
+    assert page.exists()
+    assert "docs/mudancas_da_coleta.md" in readme
+    assert "revarq-export-csv" in page.read_text(encoding="utf-8")
+
+
 def test_link_checker_reports_a_broken_link(tmp_path: Path) -> None:
     (tmp_path / "docs").mkdir()
     (tmp_path / "README.md").write_text(

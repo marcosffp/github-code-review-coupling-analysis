@@ -23,11 +23,17 @@ class CsvRecordWriter[R]:
     o envolve em ``SynchronizedRecordWriter`` (o ``Container`` faz isso). As linhas são
     ordenadas pela chave codificada (ordem textual)."""
 
-    def __init__(self, path: Path, schema: Schema[R], file_writer: AtomicFileWriter) -> None:
+    def __init__(
+        self,
+        path: Path,
+        schema: Schema[R],
+        file_writer: AtomicFileWriter,
+        reader: CsvRecordReader[R] | None = None,
+    ) -> None:
         self._path = path
         self._schema = schema
         self._file_writer = file_writer
-        self._reader = CsvRecordReader(path, schema)
+        self._reader = reader if reader is not None else CsvRecordReader(path, schema)
         self._records: list[R] | None = None
 
     def replace_matching(self, predicate: Callable[[R], bool], records: Iterable[R]) -> None:

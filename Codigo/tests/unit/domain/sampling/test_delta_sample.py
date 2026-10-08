@@ -11,6 +11,7 @@ from revarq.domain.models.sha import Sha
 from revarq.domain.models.window_index import WindowIndex
 from revarq.domain.sampling.delta_sample import select_delta_sample
 from revarq.domain.sampling.seeded_sampler import SeededSampler
+from tests.fakes.contract_builders import pull_request_detail_fields
 
 
 def _record(
@@ -42,6 +43,7 @@ def _record(
         touched_module_count=len(modules),
         total_modules=3,
         in_delta_sample=False,
+        **pull_request_detail_fields(),
     )
 
 

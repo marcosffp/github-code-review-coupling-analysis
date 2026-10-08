@@ -1,4 +1,5 @@
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import replace
 
 from revarq.adapters.progress.record_progress_store import RecordProgressStore
@@ -27,6 +28,7 @@ from revarq.domain.sampling.delta_sample import select_delta_sample
 from revarq.domain.sampling.seeded_sampler import SeededSampler
 from tests.fakes.fake_clock import FakeClock
 from tests.fakes.fake_run_logger import FakeRunLogger
+from tests.fakes.in_memory_pull_request_store import InMemoryPullRequestStore
 from tests.fakes.in_memory_records import InMemoryRecords
 from tests.fakes.scenario import MODULES, Scenario
 
@@ -36,18 +38,20 @@ _REPO = RepoId("acme", "widgets")
 
 
 class _Harness:
-    def __init__(
+    def __init__(  # noqa: PLR0913, PLR0917 - um parâmetro por variação do cenário
         self,
         scenario: Scenario | None = None,
         status: RepositoryStatus = RepositoryStatus.STARTER,
         module_count: int | None = 3,
         releases: list[ReleaseRecord] | None = None,
+        fail_on: int | None = None,
+        store: InMemoryPullRequestStore | None = None,
     ) -> None:
         self.scenario = scenario or Scenario()
         repo = self.scenario.repo_id
         selector = ReleaseSelector(StableTagPolicy(), 6)
         self.release_records = releases or list(selector.select(repo, self.scenario.tags))
-        self.records: InMemoryRecords[PullRequestRecord] = InMemoryRecords()
+        self.records = store or InMemoryPullRequestStore(fail_on)
         self.progress_records: InMemoryRecords[ProgressRecord] = InMemoryRecords()
         self.progress = RecordProgressStore(
             self.progress_records, self.progress_records, FakeClock()
@@ -68,7 +72,7 @@ class _Harness:
             sampler=SeededSampler(42),
             ai_agents=AiAgentDetector(),
             delta_sample_size=3,
-            records=self.records,
+            store=self.records,
             progress=self.progress,
             logger=self.logger,
         )
@@ -301,7 +305,7 @@ def test_a_repository_data_error_becomes_a_failure_of_that_unit() -> None:
     assert broken.logger.failures == [(_UNIT, f"{_UNIT}: repository {_REPO} repeats release R1")]
 
 
-def test_a_snapshot_failure_does_not_write_partial_records() -> None:
+def test_a_snapshot_failure_keeps_the_pull_requests_already_saved_and_fails_the_unit() -> None:
     scenario = Scenario()
     harness = _Harness(scenario)
     stale = replace(harness.release_records[-1], commit_sha=Sha("e" * 40))
@@ -311,7 +315,10 @@ def test_a_snapshot_failure_does_not_write_partial_records() -> None:
     summary = failing.run()
 
     assert summary.failed == (_UNIT,)
-    assert failing.records.read_all() == []
+    assert failing.progress.status_of(_STAGE, _UNIT) is ProgressStatus.FAILURE
+    saved = failing.records.read_all()
+    assert saved  # os PRs das janelas anteriores à que falhou
+    assert all(record.window.number < 5 for record in saved)
 
 
 def test_the_draw_is_deterministic_across_runs() -> None:
@@ -336,3 +343,120 @@ def test_an_unchecked_starter_is_skipped_and_logged() -> None:
     assert unchecked.records.read_all() == []
     assert unchecked.logger.infos == [f"{_UNIT}: skipped, not checked yet (run revarq-check-repo)"]
     assert checked.run().completed == (_UNIT,)
+
+
+def test_each_pull_request_is_saved_with_its_children() -> None:
+    harness = _Harness()
+
+    harness.run()
+
+    bundles = harness.records.bundles.values()
+    assert harness.records.saved_order == sorted(harness.records.saved_order)
+    for bundle in bundles:
+        assert all(f.pr_id == bundle.pull_request.pr_id for f in bundle.files)
+        assert len(bundle.files) == bundle.pull_request.changed_files
+    reviewed = [b for b in bundles if b.pull_request.had_human_review]
+    assert all(b.reviews and b.inline_comments and b.conversation_comments for b in reviewed)
+
+
+def test_the_comment_rows_of_every_pull_request_add_up_to_its_comment_count() -> None:
+    harness = _Harness()
+
+    harness.run()
+
+    for bundle in harness.records.bundles.values():
+        inline = sum(row.counts_as_human_comment for row in bundle.inline_comments)
+        conversation = sum(row.counts_as_human_comment for row in bundle.conversation_comments)
+        counted = inline + conversation
+        assert counted == bundle.pull_request.comment_count
+
+
+def test_the_details_of_the_protocol_come_from_the_pull_request() -> None:
+    harness = _Harness()
+
+    harness.run()
+
+    for record in harness.records.read_all():
+        assert record.base_ref == harness.scenario.branch
+        assert record.stacked is False
+        assert record.title.startswith("change ")
+        assert record.first_review_at is not None or not record.had_human_review
+
+
+def test_a_resumed_run_does_not_fetch_the_pull_requests_already_stored() -> None:
+    full = _Harness()
+    full.run()
+    resumed = _Harness(fail_on=20)
+    resumed.run()  # grava os PRs até o 19 e falha no 20
+    stored = {r.pr_id for r in resumed.records.read_all()}
+    assert 0 < len(stored) < len(full.records.read_all())
+    resumed.records.fail_on = None
+
+    summary = resumed.run()
+
+    assert summary.completed == (_UNIT,)
+    second_call = resumed.scenario.pr_source.requested[-1]
+    assert not stored & set(second_call)
+    assert set(second_call) | stored == {r.pr_id for r in full.records.read_all()}
+    assert resumed.records.read_all() == full.records.read_all()
+
+
+def test_a_failure_in_the_middle_leaves_the_earlier_pull_requests_and_not_the_failed_one() -> None:
+    harness = _Harness(fail_on=20)
+
+    summary = harness.run()
+
+    assert summary.failed == (_UNIT,)
+    stored = {r.pr_id for r in harness.records.read_all()}
+    assert stored == set(range(1, 20)) & stored
+    assert 20 not in stored
+    assert harness.progress.status_of(_STAGE, _UNIT) is ProgressStatus.FAILURE
+
+
+def test_the_delta_sample_of_a_resumed_run_equals_that_of_an_uninterrupted_one() -> None:
+    full = _Harness()
+    full.run()
+    resumed = _Harness(fail_on=30)
+    resumed.run()
+    resumed.records.fail_on = None
+    resumed.run()
+
+    flagged = {r.pr_id for r in resumed.records.read_all() if r.in_delta_sample}
+
+    assert flagged == {r.pr_id for r in full.records.read_all() if r.in_delta_sample}
+    assert len(flagged) == 3
+
+
+def test_force_collects_everything_again_from_scratch() -> None:
+    harness = _Harness()
+    harness.run()
+    first = harness.records.read_all()
+    harness.records.saved_order.clear()
+
+    summary = harness.run(StageOptions(force=True))
+
+    assert summary.completed == (_UNIT,)
+    assert sorted(harness.records.saved_order) == [r.pr_id for r in first]
+    assert harness.records.read_all() == first
+
+
+def test_a_second_run_over_stored_pull_requests_fetches_saves_and_rewrites_nothing() -> None:
+    first = _Harness()
+    first.run()
+    first.records.saved_order.clear()
+    second = _Harness(store=first.records)
+    updates: list[int] = []
+    original = first.records.update_records
+
+    def spy(repo: RepoId, records: Sequence[PullRequestRecord]) -> None:
+        updates.append(len(records))
+        original(repo, records)
+
+    first.records.update_records = spy  # type: ignore[method-assign]
+
+    summary = second.run()
+
+    assert summary.completed == (_UNIT,)
+    assert second.scenario.pr_source.requested[-1] == ()
+    assert first.records.saved_order == []
+    assert updates == []

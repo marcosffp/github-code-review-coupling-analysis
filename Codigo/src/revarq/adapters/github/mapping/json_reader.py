@@ -21,6 +21,10 @@ class JsonReader:
     def path(self) -> str:
         return self._path
 
+    def has(self, key: str) -> bool:
+        """Diz se a chave existe (mesmo com ``null``); serve a campos que podem faltar."""
+        return key in self._value
+
     def string(self, key: str) -> str:
         return self._require_string(key, self._raw(key))
 
@@ -30,6 +34,14 @@ class JsonReader:
 
     def integer(self, key: str) -> int:
         raw = self._raw(key)
+        if isinstance(raw, bool) or not isinstance(raw, int):
+            raise self._wrong_type(key, "an integer", raw)
+        return raw
+
+    def optional_integer(self, key: str) -> int | None:
+        raw = self._raw_or_none(key)
+        if raw is None:
+            return None
         if isinstance(raw, bool) or not isinstance(raw, int):
             raise self._wrong_type(key, "an integer", raw)
         return raw

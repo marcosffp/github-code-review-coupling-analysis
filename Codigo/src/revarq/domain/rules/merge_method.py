@@ -29,10 +29,11 @@ from enum import StrEnum
 
 from revarq.domain.errors import ContractViolation
 
-__all__ = ["MergeMethod", "infer_merge_method"]
+__all__ = ["MergeMethod", "cited_pull_request_number", "infer_merge_method"]
 
 _MERGE_COMMIT_PARENTS = 2
 _TRAILING_REFERENCE = re.compile(r"\(#(\d+)\)\s*$")
+_MERGE_PREFIX = re.compile(r"Merge pull request #(\d+)\b")
 
 
 class MergeMethod(StrEnum):
@@ -59,6 +60,18 @@ def _require_valid(parent_count: int, pr_commit_count: int, pr_number: int) -> N
         raise ContractViolation("parent_count and pr_commit_count must not be negative")
     if pr_number < 1:
         raise ContractViolation(f"PR number must be at least 1, got {pr_number}")
+
+
+def cited_pull_request_number(subject: str | None) -> int | None:
+    """Número de PR citado no assunto do commit de merge, ou ``None``.
+
+    Vale a referência ``(#N)`` no fim do assunto (squash) e o prefixo
+    ``Merge pull request #N`` (merge commit do GitHub); qualquer outra citação é ignorada.
+    """
+    if subject is None:
+        return None
+    match = _TRAILING_REFERENCE.search(subject) or _MERGE_PREFIX.match(subject)
+    return None if match is None else int(match.group(1))
 
 
 def _cites_pull_request(subject: str | None, pr_number: int) -> bool:

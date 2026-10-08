@@ -1,11 +1,13 @@
 """Fonte de PRs integrados via busca GraphQL."""
 
-from collections.abc import Iterable, Iterator
+from collections.abc import Collection, Iterable, Iterator
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Final
 
 from revarq.adapters.github.graphql.connection_completion import complete_pull_request
 from revarq.adapters.github.graphql.graphql_client import GraphQLClient
+from revarq.adapters.github.graphql.in_memory_search_tally import InMemorySearchTally
 from revarq.adapters.github.graphql.pull_request_query import (
     fetch_issue_count,
     fetch_search_page,
@@ -19,6 +21,7 @@ from revarq.domain.models.pull_request import PullRequest
 from revarq.domain.models.repo_id import RepoId
 from revarq.domain.models.timestamps import parse_utc_iso
 from revarq.ports.run_logger import RunLogger
+from revarq.ports.search_tally import SearchTally
 
 __all__ = ["GraphQLPullRequestSource"]
 
@@ -27,7 +30,20 @@ _MAX_PAGE_SIZE: Final = 100
 
 
 class GraphQLPullRequestSource:
-    def __init__(self, client: GraphQLClient, logger: RunLogger, page_size: int) -> None:
+    """Busca os PRs integrados e registra em ``tally`` o que as buscas informaram.
+
+    Um subintervalo com exatamente ``_SEARCH_CAP`` resultados também é dividido, para que
+    nenhuma busca fique no teto (o protocolo 7.12 exige zero buscas no teto). Sem ``tally``, a
+    fonte guarda a contabilidade para si.
+    """
+
+    def __init__(
+        self,
+        client: GraphQLClient,
+        logger: RunLogger,
+        page_size: int,
+        tally: SearchTally | None = None,
+    ) -> None:
         if not 1 <= page_size <= _MAX_PAGE_SIZE:
             raise ContractViolation(
                 f"page_size must be between 1 and {_MAX_PAGE_SIZE}, got {page_size}"
@@ -35,29 +51,47 @@ class GraphQLPullRequestSource:
         self._client = client
         self._logger = logger
         self._page_size = page_size
+        self._tally: SearchTally = tally if tally is not None else InMemorySearchTally()
 
     def merged_between(
-        self, repo: RepoId, base_branch: str, start: datetime, end: datetime
+        self,
+        repo: RepoId,
+        base_branch: str,
+        start: datetime,
+        end: datetime,
+        *,
+        known: Collection[int] = (),
     ) -> tuple[PullRequest, ...]:
         scope = repo.value
+        self._tally.begin(repo)
         intervals = search_intervals(
             lambda low, high: fetch_issue_count(
                 self._client, search_query(repo, base_branch, low, high), scope
             ),
             start,
             end,
-            _SEARCH_CAP,
+            _SEARCH_CAP - 1,
         )
-        collector = _Collector(self._client, self._logger, repo, start, end)
+        boundaries = frozenset(moment for interval in intervals for moment in interval)
+        collector = _Collector(
+            _Context(self._client, self._logger, self._tally, repo, start, end),
+            frozenset(known),
+            boundaries,
+        )
         for low, high in intervals:
-            collector.add_all(self._nodes(search_query(repo, base_branch, low, high), scope))
+            collector.add_all(self._nodes(repo, search_query(repo, base_branch, low, high)))
         return collector.result()
 
-    def _nodes(self, query: str, scope: str) -> Iterator[JsonObject]:
+    def _nodes(self, repo: RepoId, query: str) -> Iterator[JsonObject]:
+        scope = repo.value
         cursor: str | None = None
         seen: set[str] = set()
         while True:
             page = fetch_search_page(self._client, query, self._page_size, cursor, scope)
+            if cursor is None:
+                self._tally.record_search(
+                    repo, page.issue_count, at_cap=page.issue_count >= _SEARCH_CAP
+                )
             if page.issue_count > _SEARCH_CAP:
                 raise PermanentError(
                     f"search results grew above the cap ({page.issue_count} > {_SEARCH_CAP}); "
@@ -72,17 +106,38 @@ class GraphQLPullRequestSource:
             cursor = page.end_cursor
 
 
+@dataclass(frozen=True, slots=True)
+class _Context:
+    """O contexto de uma coleta: quem busca, quem registra, de que repositório e que janela."""
+
+    client: GraphQLClient
+    logger: RunLogger
+    tally: SearchTally
+    repo: RepoId
+    start: datetime
+    end: datetime
+
+
 class _Collector:
-    """Acumula os PRs de todos os intervalos: filtra, completa, mapeia e remove repetidos."""
+    """Acumula os PRs de todos os intervalos: filtra, completa, mapeia e remove repetidos.
+
+    Também separa o que a contabilidade das buscas precisa: um PR repetido numa borda de
+    subintervalo, ou integrado exatamente no início do período, é uma sobreposição esperada
+    do qualificador ``merged:`` (inclusivo nas duas pontas); qualquer outro PR fora da janela
+    ou repetido, e todo PR descartado, é anomalia.
+    """
 
     def __init__(
-        self, client: GraphQLClient, logger: RunLogger, repo: RepoId, start: datetime, end: datetime
+        self, context: _Context, known: frozenset[int], boundaries: frozenset[datetime]
     ) -> None:
-        self._client = client
-        self._logger = logger
-        self._repo = repo
-        self._start = start
-        self._end = end
+        self._client = context.client
+        self._logger = context.logger
+        self._tally = context.tally
+        self._repo = context.repo
+        self._start = context.start
+        self._end = context.end
+        self._known = known
+        self._boundaries = boundaries
         self._seen: set[int] = set()
         self._by_number: dict[int, PullRequest] = {}
 
@@ -95,17 +150,31 @@ class _Collector:
         return tuple(sorted(self._by_number.values(), key=lambda pr: pr.number))
 
     def _should_skip(self, raw: JsonObject) -> bool:
-        """Descarta sem completar nem registrar: fora da janela ou já visto."""
+        """Descarta sem completar nem registrar: fora da janela, já visto ou já gravado."""
         merged_at = _lenient_datetime(raw.get("mergedAt"))
         if merged_at is not None and not self._is_in_window(merged_at):
+            self._count_outside_window(merged_at)
             return True
         number = _lenient_number(raw)
         if number is None:
             return False
         if number in self._seen:
+            self._count_repeat(merged_at)
             return True
         self._seen.add(number)
-        return False
+        return number in self._known
+
+    def _count_outside_window(self, merged_at: datetime) -> None:
+        if merged_at == self._start:
+            self._tally.record_edge_overlap(self._repo)
+        else:
+            self._tally.record_anomaly(self._repo)
+
+    def _count_repeat(self, merged_at: datetime | None) -> None:
+        if merged_at in self._boundaries:
+            self._tally.record_edge_overlap(self._repo)
+        else:
+            self._tally.record_anomaly(self._repo)
 
     def _add(self, raw: JsonObject) -> None:
         pull_request = self._map(raw)
@@ -129,6 +198,7 @@ class _Collector:
         return self._start < merged_at <= self._end
 
     def _fail(self, raw: JsonObject, reason: str) -> None:
+        self._tally.record_anomaly(self._repo)
         number = _lenient_number(raw)
         self._logger.failure(self._repo.value, f"PR #{'?' if number is None else number}: {reason}")
 

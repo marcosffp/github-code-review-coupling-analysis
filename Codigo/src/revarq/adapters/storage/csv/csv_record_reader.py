@@ -9,6 +9,10 @@ from revarq.domain.errors import ContractViolation
 __all__ = ["CsvRecordReader"]
 
 _FIRST_DATA_LINE = 2
+_MAX_CELL_SIZE = 2**30
+
+# O limite padrão do módulo ``csv`` (128 KB por célula) rejeitaria o texto de comentários longos.
+csv.field_size_limit(_MAX_CELL_SIZE)
 
 
 class CsvRecordReader[R]:
