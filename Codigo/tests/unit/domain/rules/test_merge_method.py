@@ -1,7 +1,11 @@
 import pytest
 
 from revarq.domain.errors import ContractViolation
-from revarq.domain.rules.merge_method import MergeMethod, infer_merge_method
+from revarq.domain.rules.merge_method import (
+    MergeMethod,
+    cited_pull_request_number,
+    infer_merge_method,
+)
 
 
 @pytest.mark.parametrize(
@@ -55,3 +59,23 @@ def test_values() -> None:
 def test_rejects_invalid_arguments(parents: int, commits: int, number: int) -> None:
     with pytest.raises(ContractViolation):
         infer_merge_method(parents, commits, "x", number)
+
+
+@pytest.mark.parametrize(
+    ("subject", "expected"),
+    [
+        ("Fix parser (#7)", 7),
+        ("Fix parser (#7)  ", 7),
+        ("Revert (#3) (#7)", 7),
+        ("Merge pull request #12 from acme/topic", 12),
+        ("Fix (#7) parser", None),
+        ("Fix parser (# 7)", None),
+        ("Fix parser", None),
+        ("", None),
+        (None, None),
+    ],
+)
+def test_cited_pull_request_number_reads_the_subject(
+    subject: str | None, expected: int | None
+) -> None:
+    assert cited_pull_request_number(subject) == expected

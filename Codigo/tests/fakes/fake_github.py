@@ -1,6 +1,6 @@
 """Fontes do GitHub em memória, que contam as chamadas."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime
 
 from revarq.domain.errors import RepositoryUnavailable
@@ -9,6 +9,7 @@ from revarq.domain.models.pull_request import PullRequest
 from revarq.domain.models.repo_id import RepoId
 from revarq.domain.models.repository_metadata import RepositoryMetadata
 from revarq.domain.models.tag import Tag
+from revarq.ports.search_tally import SearchTally
 
 __all__ = [
     "FakePullRequestSource",
@@ -68,17 +69,43 @@ class FakeReleaseSource:
 
 
 class FakePullRequestSource:
-    def __init__(self, prs: Mapping[RepoId, Sequence[PullRequest]]) -> None:
+    """Devolve os PRs do período, sem os ``known``; ``requested`` guarda o que cada chamada deu.
+
+    Com ``tally``, registra como uma busca real: um único subintervalo cujo total é o de todos
+    os PRs do período, ``known`` inclusive (a busca os vê; só a coleta os pula).
+    """
+
+    def __init__(
+        self, prs: Mapping[RepoId, Sequence[PullRequest]], tally: SearchTally | None = None
+    ) -> None:
         self._prs = prs
+        self._tally = tally
         self.calls = 0
+        self.requested: list[tuple[int, ...]] = []
 
     def merged_between(
-        self, repo: RepoId, base_branch: str, start: datetime, end: datetime
+        self,
+        repo: RepoId,
+        base_branch: str,
+        start: datetime,
+        end: datetime,
+        *,
+        known: Collection[int] = (),
     ) -> tuple[PullRequest, ...]:
         self.calls += 1
         candidates = _require_known(self._prs, repo)
-        inside = [pr for pr in candidates if _merged_in(pr, base_branch, start, end)]
-        return tuple(sorted(inside, key=lambda pr: pr.number))
+        inside = [
+            pr
+            for pr in candidates
+            if _merged_in(pr, base_branch, start, end) and pr.number not in known
+        ]
+        found = tuple(sorted(inside, key=lambda pr: pr.number))
+        self.requested.append(tuple(pr.number for pr in found))
+        if self._tally is not None:
+            searched = sum(1 for pr in candidates if _merged_in(pr, base_branch, start, end))
+            self._tally.begin(repo)
+            self._tally.record_search(repo, searched, at_cap=False)
+        return found
 
 
 def _merged_in(pr: PullRequest, base_branch: str, start: datetime, end: datetime) -> bool:

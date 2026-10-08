@@ -2,6 +2,7 @@
 
 import contextlib
 import threading
+from collections.abc import Collection
 from datetime import datetime
 from pathlib import Path
 
@@ -35,6 +36,7 @@ from revarq.ports.pull_request_source import PullRequestSource
 from revarq.ports.storage import RecordReader
 from tests.fakes.fake_github import FakePullRequestSource, FakeRepositoryInfo
 from tests.fakes.fake_local_code import FakeCheckout, FakeExtractor, FakeLayoutDetector
+from tests.fakes.in_memory_pull_request_store import InMemoryPullRequestStore
 from tests.fakes.in_memory_records import InMemoryRecords
 from tests.fakes.scenario import Scenario
 from tests.fakes.synchronized_ports import (
@@ -242,7 +244,7 @@ class _Collect:
                 for repo in repos
             ]
         )
-        self.records: InMemoryRecords[PullRequestRecord] = InMemoryRecords()
+        self.records = InMemoryPullRequestStore()
         self.shared = SharedPorts()
         probe = _SCENARIO.checkout
         files = {
@@ -270,7 +272,7 @@ class _Collect:
             sampler=SeededSampler(42),
             ai_agents=AiAgentDetector(),
             delta_sample_size=3,
-            records=synchronized_writer(self.records),
+            store=self.records,
             progress=self.shared.progress,
             logger=self.shared.logger,
         )
@@ -287,10 +289,16 @@ class _MeetingPullRequests:
         self._barrier = barrier
 
     def merged_between(
-        self, repo: RepoId, base_branch: str, start: datetime, end: datetime
+        self,
+        repo: RepoId,
+        base_branch: str,
+        start: datetime,
+        end: datetime,
+        *,
+        known: Collection[int] = (),
     ) -> tuple[PullRequest, ...]:
         self._barrier.wait()  # só passa se vários repositórios chegarem juntos
-        return self._inner.merged_between(repo, base_branch, start, end)
+        return self._inner.merged_between(repo, base_branch, start, end, known=known)
 
 
 _NAMES = ("a", "b", "c", "d", "e", "f")
