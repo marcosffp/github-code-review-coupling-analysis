@@ -1,16 +1,20 @@
 """Etapa 11: roda as análises das RQ1 a RQ4 do protocolo e as exploratórias do piloto."""
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
+from revarq.application.analysis.context import AnalysisContext
 from revarq.application.analysis.pilot_rq1 import analyze_pilot_rq1
 from revarq.application.analysis.pilot_rq2 import analyze_pilot_rq2
 from revarq.application.analysis.pilot_rq3 import analyze_pilot_rq3
 from revarq.application.analysis.pilot_rq4 import analyze_pilot_rq4
 from revarq.application.analysis.pilot_sink import PilotSink
+from revarq.application.analysis.power_report import POWER_HEADER, RELIABILITY_HEADER, RqReport
 from revarq.application.analysis.rq1 import analyze_rq1
 from revarq.application.analysis.rq2 import analyze_rq2
+from revarq.application.analysis.rq3 import analyze_rq3
 from revarq.domain.errors import PermanentError, RevarqError
+from revarq.domain.inference.analysis_settings import AnalysisSettings
 from revarq.domain.models.analysis_input import AnalysisInput
 from revarq.domain.models.study_analysis_input import StudyAnalysisInput
 from revarq.ports.analysis_sink import AnalysisSink
@@ -32,6 +36,11 @@ class StudySetup:
 
     source: StudyAnalysisSource
     stats: StudyStatistics
+    settings: AnalysisSettings = field(default_factory=AnalysisSettings)
+    seed: int = 42
+
+    def context(self) -> AnalysisContext:
+        return AnalysisContext(self.stats, self.settings, self.seed)
 
 
 class Analyze:
@@ -66,8 +75,10 @@ class Analyze:
     def run(self) -> None:
         """Roda as análises do protocolo e depois as do piloto, cada uma isolada das outras."""
         pilot = self._pilot_data()
-        analyses = self._study_analyses() + self._pilot_analyses(pilot)
+        reports: list[RqReport] = []
+        analyses = self._study_analyses(reports) + self._pilot_analyses(pilot)
         failed = [name for name, run in analyses if not self._attempt(name, run)]
+        self._write_gates(reports)
         if failed:
             raise PermanentError(f"analyses failed: {', '.join(failed)}")
 
@@ -92,16 +103,28 @@ class Analyze:
             ("piloto_rq4", lambda: analyze_pilot_rq4(data, stats, charts, sink, logger=logger)),
         ]
 
-    def _study_analyses(self) -> list[tuple[str, Callable[[], None]]]:
+    def _study_analyses(self, reports: list[RqReport]) -> list[tuple[str, Callable[[], None]]]:
         study = self._study
         if study is None:
             return []
-        charts, sink = self._charts, self._sink
+        charts, sink, context = self._charts, self._sink, study.context()
         loaded = _Loaded(study.source)
         return [
             ("rq1", lambda: analyze_rq1(loaded.get(), study.stats, charts, sink)),
             ("rq2", lambda: analyze_rq2(loaded.get(), study.stats, charts, sink)),
+            ("rq3", lambda: reports.append(analyze_rq3(loaded.get(), context, charts, sink))),
         ]
+
+    def _write_gates(self, reports: list[RqReport]) -> None:
+        """Grava ``poder`` e ``confiabilidade_sar`` com o que as análises principais entregaram.
+
+        A confiabilidade é a mesma em todas as análises (mesmos dados e semente); vale a da
+        primeira que rodou. Sem nenhuma análise principal, nada é gravado.
+        """
+        if not reports:
+            return
+        self._sink.table("poder", POWER_HEADER, [row for r in reports for row in r.power_rows])
+        self._sink.table("confiabilidade_sar", RELIABILITY_HEADER, reports[0].reliability_rows)
 
     def _attempt(self, name: str, analysis: Callable[[], None]) -> bool:
         try:

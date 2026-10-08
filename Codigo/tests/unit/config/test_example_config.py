@@ -2,6 +2,7 @@ from pathlib import Path
 
 from revarq.config.loader import load_config
 from revarq.config.study_config import StudyConfig
+from revarq.domain.inference.analysis_settings import AnalysisSettings
 from revarq.domain.models.member import Member
 from revarq.domain.rules.pull_request_type_table import DEFAULT_PR_TYPE_TABLE
 from tests.fakes.bots_config_builders import build_bots_config
@@ -84,4 +85,16 @@ def test_uncommenting_the_example_study_section_gives_the_documented_defaults(
     path = tmp_path / "revarq.toml"
     path.write_text(text[:start] + uncommented, encoding="utf-8")
 
-    assert load_config(path).study == build_study_config()
+    config = load_config(path)
+
+    assert config.study == build_study_config()
+    assert config.analysis == AnalysisSettings()
+
+
+def test_example_analysis_section_is_commented_out_and_documents_the_gates() -> None:
+    text = _EXAMPLE.read_text(encoding="utf-8")
+
+    assert load_config(_EXAMPLE).analysis == AnalysisSettings()
+    assert "# [analysis]" in text
+    assert "G8" in text
+    assert "G10" in text

@@ -9,12 +9,17 @@ from typing import Any
 
 import pytest
 
+from revarq.adapters.storage.backend import StorageBackend
 from revarq.adapters.storage.csv.csv_storage_backend import CsvStorageBackend
 from revarq.adapters.storage.schema import Schema
+from revarq.adapters.storage.schemas.module_window_sar_metrics import MODULE_WINDOW_SAR_SCHEMA
+from revarq.adapters.storage.schemas.pr_edges import PR_EDGES_SCHEMA
 from revarq.adapters.storage.schemas.pull_request_metrics import PULL_REQUEST_METRICS_SCHEMA
+from revarq.adapters.storage.schemas.pull_request_sar_metrics import PULL_REQUEST_SAR_SCHEMA
 from revarq.adapters.storage.schemas.pull_requests import PULL_REQUESTS_SCHEMA
 from revarq.adapters.storage.schemas.release_metrics import RELEASE_METRICS_SCHEMA
 from revarq.adapters.storage.schemas.repos import REPOS_SCHEMA
+from revarq.adapters.storage.sqlite.sqlite_storage_backend import SqliteStorageBackend
 from revarq.cli.analyze import main as analyze
 from revarq.domain.models.language import Language
 from revarq.domain.models.pull_request_type import PullRequestType
@@ -22,6 +27,8 @@ from revarq.factories.container import CONSOLIDATED_SUFFIX
 from tests.fakes.analysis_builders import pr_metrics, release_metrics_record
 from tests.fakes.app_config_builders import build_app_config
 from tests.fakes.contract_builders import pull_request_record, repository
+from tests.fakes.rq3_scenarios import Rq3Scenario, rq3_input
+from tests.fakes.sar_builders import module_window_sar_row
 
 _REPOS = (("o/a", Language.PYTHON), ("o/b", Language.PYTHON), ("o/c", Language.TYPESCRIPT))
 _PR_TYPES = (PullRequestType.FEAT, PullRequestType.FIX, PullRequestType.REFACTOR)
@@ -124,3 +131,49 @@ def test_without_the_consolidated_files_the_command_asks_for_the_metrics(
     assert analyze(["--config", str(tmp_path / "revarq.toml")]) == 1
 
     assert "run revarq-compute-metrics first" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("adapter", ["csv", "sqlite"])
+def test_the_protocol_analyses_run_end_to_end_on_either_backend(
+    tmp_path: Path, adapter: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = build_app_config(tmp_path, adapter=adapter, window_end="2024-12-31")
+    with (tmp_path / "revarq.toml").open("a", encoding="utf-8") as handle:
+        handle.write("\n[analysis]\nbootstrap_replicates = 30\n")
+    backend: StorageBackend = (
+        CsvStorageBackend(config.run.data_dir)
+        if adapter == "csv"
+        else SqliteStorageBackend(config.run.data_dir)
+    )
+    census = rq3_input(Rq3Scenario(effect=0.3, repos=6, prs_per_repo=20))
+    backend.writer(PULL_REQUEST_SAR_SCHEMA, CONSOLIDATED_SUFFIX).overwrite(census.pull_requests)
+    backend.writer(PR_EDGES_SCHEMA, CONSOLIDATED_SUFFIX).overwrite(census.pr_edges)
+    units = [
+        module_window_sar_row(module, window, f"o/r{index:02d}", boundary=window + index)
+        for index in range(6)
+        for window in range(1, 9)
+        for module in ("a", "b")
+    ]
+    backend.writer(MODULE_WINDOW_SAR_SCHEMA, CONSOLIDATED_SUFFIX).overwrite(units)
+    arguments = ["--config", str(tmp_path / "revarq.toml")]
+
+    assert analyze(arguments) == 0
+
+    tables = _snapshot(config.run.data_dir / "analise")
+    expected = {
+        "rq1_descritivas.csv",
+        "rq1_concentracao.csv",
+        "rq2_modelos.csv",
+        "rq3_principal.csv",
+        "rq3_secundarias.csv",
+        "rq3_robustez.csv",
+        "poder.csv",
+        "confiabilidade_sar.csv",
+    }
+    assert expected <= set(tables)
+    assert not [name for name in tables if name.startswith("piloto_")]
+    assert b"principal" in tables["rq3_principal.csv"]
+    assert "analyze: 1 completed, 0 skipped, 0 failed" in capsys.readouterr().out
+
+    assert analyze(arguments) == 0
+    assert _snapshot(config.run.data_dir / "analise") == tables

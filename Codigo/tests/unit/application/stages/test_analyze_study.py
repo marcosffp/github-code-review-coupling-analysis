@@ -5,6 +5,7 @@ import pytest
 from revarq.adapters.analysis.analysis_statistics import AnalysisStatistics
 from revarq.application.stages.analyze import Analyze, StudySetup
 from revarq.domain.errors import ContractViolation, PermanentError
+from revarq.domain.inference.analysis_settings import AnalysisSettings
 from revarq.domain.models.analysis_input import AnalysisInput
 from revarq.domain.models.language import Language
 from revarq.domain.models.study_analysis_input import StudyAnalysisInput
@@ -13,7 +14,8 @@ from tests.fakes.analysis_builders import pr_metrics, release_metrics_record
 from tests.fakes.contract_builders import pull_request_record, repo
 from tests.fakes.fake_analysis import FakeAnalysisSink, FakeChartRenderer, FakeStatisticalTests
 from tests.fakes.fake_run_logger import FakeRunLogger
-from tests.fakes.sar_builders import module_window_sar_row, sar_row
+from tests.fakes.rq3_scenarios import Rq3Scenario, rq3_input
+from tests.fakes.sar_builders import module_window_sar_row
 
 _SKIPPED = "pilot analyses skipped: run revarq-compute-metrics first"
 
@@ -59,14 +61,17 @@ def _study_data() -> StudyAnalysisInput:
         for window in range(1, 7)
         for module in ("a", "b")
     ]
-    return StudyAnalysisInput((sar_row(1, "o/r0"), sar_row(2, "o/r0")), (), tuple(units))
+    census = rq3_input(Rq3Scenario(effect=0.3, repos=4, prs_per_repo=20))
+    return StudyAnalysisInput(census.pull_requests, census.pr_edges, tuple(units))
 
 
 def _stage(
     pilot: _PilotSource, study: _StudySource, stats: AnalysisStatistics | None = None
 ) -> tuple[Analyze, FakeAnalysisSink, FakeRunLogger]:
     sink, logger = FakeAnalysisSink(), FakeRunLogger()
-    setup = StudySetup(study, stats or AnalysisStatistics())
+    setup = StudySetup(
+        study, stats or AnalysisStatistics(), AnalysisSettings(bootstrap_replicates=40)
+    )
     stage = Analyze(pilot, FakeStatisticalTests(), FakeChartRenderer(), sink, logger, setup)
     return stage, sink, logger
 
@@ -81,9 +86,10 @@ def test_the_protocol_analyses_write_rq_tables_and_the_pilot_keeps_its_own() -> 
 
     stage.run()
 
-    assert [_has(sink, p) for p in ("rq1_", "rq2_", "piloto_rq1_")] == [True, True, True]
+    assert [_has(sink, p) for p in ("rq1_", "rq2_", "rq3_", "piloto_rq1_")] == [True] * 4
+    assert {"poder", "confiabilidade_sar"} <= set(sink.tables)
     assert study.loads == 1
-    assert logger.infos[:2] == ["rq1 done", "rq2 done"]
+    assert logger.infos[:3] == ["rq1 done", "rq2 done", "rq3 done"]
     assert logger.failures == []
 
 
@@ -111,19 +117,33 @@ def test_a_failing_protocol_analysis_does_not_stop_the_others() -> None:
 def test_missing_study_tables_fail_each_protocol_analysis_without_stopping_the_pilot() -> None:
     stage, sink, logger = _stage(_PilotSource(), _StudySource(StudyAnalysisInput((), (), ())))
 
-    with pytest.raises(PermanentError, match="analyses failed: rq1, rq2"):
+    with pytest.raises(PermanentError, match="analyses failed: rq1, rq2, rq3"):
         stage.run()
 
-    assert [name for name, _ in logger.failures] == ["rq1", "rq2"]
+    assert [name for name, _ in logger.failures] == ["rq1", "rq2", "rq3"]
     assert _has(sink, "piloto_rq1_")
+    assert "poder" not in sink.tables
 
 
 def test_a_loader_error_is_reported_for_every_protocol_analysis_after_one_read() -> None:
     study = _StudySource(error=ContractViolation("duplicated PR metric row"))
     stage, _, logger = _stage(_PilotSource(), study)
 
-    with pytest.raises(PermanentError, match="analyses failed: rq1, rq2"):
+    with pytest.raises(PermanentError, match="analyses failed: rq1, rq2, rq3"):
         stage.run()
 
     assert study.loads == 1
-    assert len(logger.failures) == 2
+    assert len(logger.failures) == 3
+
+
+def test_rq3_failing_alone_leaves_the_other_protocol_analyses_and_no_power_table() -> None:
+    data = _study_data()
+    without_edges = StudyAnalysisInput(data.pull_requests, (), data.module_windows)
+    stage, sink, logger = _stage(_PilotSource(), _StudySource(without_edges))
+
+    with pytest.raises(PermanentError, match="analyses failed: rq3"):
+        stage.run()
+
+    assert [name for name, _ in logger.failures] == ["rq3"]
+    assert [_has(sink, "rq1_"), _has(sink, "rq2_")] == [True, True]
+    assert "poder" not in sink.tables

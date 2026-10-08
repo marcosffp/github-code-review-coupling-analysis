@@ -9,6 +9,7 @@ from revarq.config.loader import load_config
 from revarq.config.study_config import StudyConfig
 from revarq.domain.criteria.acceptance_thresholds import AcceptanceThresholds
 from revarq.domain.errors import ConfigurationError, ContractViolation
+from revarq.domain.inference.analysis_settings import AnalysisSettings
 from revarq.domain.models.member import Member
 from revarq.domain.models.pull_request_type import PullRequestType
 from revarq.domain.rules.pull_request_type_table import DEFAULT_PR_TYPE_TABLE
@@ -419,4 +420,36 @@ def test_study_must_be_a_table(tmp_path: Path) -> None:
     content = 'study = "x"\n' + _VALID
 
     with pytest.raises(ConfigurationError, match=r"study must be a table"):
+        load_config(_write(tmp_path, content))
+
+
+def test_absent_analysis_section_gives_the_protocol_defaults(tmp_path: Path) -> None:
+    config = load_config(_write(tmp_path, _VALID))
+
+    assert config.analysis == AnalysisSettings()
+
+
+def test_analysis_values_are_read_from_the_section(tmp_path: Path) -> None:
+    content = _VALID + (
+        "\n[analysis]\nbootstrap_replicates = 500\nreliability_min = 0.6\nmde_target = 0.2\n"
+    )
+
+    assert load_config(_write(tmp_path, content)).analysis == AnalysisSettings(500, 0.6, 0.2)
+
+
+@pytest.mark.parametrize(
+    ("line", "key"),
+    [
+        ("bootstrap_replicates = 0", "bootstrap_replicates"),
+        ('bootstrap_replicates = "2000"', "bootstrap_replicates"),
+        ("reliability_min = 1.5", "reliability_min"),
+        ("reliability_min = true", "reliability_min"),
+        ("mde_target = 0", "mde_target"),
+        ("mde_target = 1", "mde_target"),
+    ],
+)
+def test_invalid_analysis_value_names_the_key(tmp_path: Path, line: str, key: str) -> None:
+    content = _VALID + f"\n[analysis]\n{line}\n"
+
+    with pytest.raises(ConfigurationError, match=rf"analysis\.{key}"):
         load_config(_write(tmp_path, content))

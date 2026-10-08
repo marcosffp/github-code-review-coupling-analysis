@@ -688,7 +688,8 @@ class Container:
         """As análises do protocolo só rodam com ``[study].window_end``, como as tabelas delas."""
         if self._config.study.window_end is None:
             return None
-        return StudySetup(StudyAnalysisLoader(self.storage, CONSOLIDATED_SUFFIX), statistics)
+        loader = StudyAnalysisLoader(self.storage, CONSOLIDATED_SUFFIX)
+        return StudySetup(loader, statistics, self._config.analysis, self._config.run.seed)
 
     def record_run_metadata(self, stage: str, summary: RunSummary) -> None:
         """Grava em ``logs/metadados_Pn.json`` o resultado da execução da etapa (protocolo 7.11)."""

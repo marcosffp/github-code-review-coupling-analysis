@@ -18,6 +18,7 @@ from revarq.config.study_config import StudyConfig
 from revarq.config.toml_section import TomlSection
 from revarq.domain.criteria.acceptance_thresholds import AcceptanceThresholds
 from revarq.domain.errors import ConfigurationError, ContractViolation
+from revarq.domain.inference.analysis_settings import AnalysisSettings
 from revarq.domain.models.language import Language
 from revarq.domain.models.member import Member
 from revarq.domain.rules.pull_request_type_table import (
@@ -49,6 +50,7 @@ def _parse_root(root: TomlSection, path: Path) -> AppConfig:
         bots=_parse_bots(root.section("bots")),
         pr_type_table=_parse_pr_type_table(root.section("run"), path.parent),
         study=_parse_study(root),
+        analysis=_parse_analysis(root),
     )
 
 
@@ -201,6 +203,24 @@ def _parse_study(root: TomlSection) -> StudyConfig:
         ),
         large_pr_files=_optional_integer(section, "large_pr_files", defaults.large_pr_files),
     )
+
+
+def _parse_analysis(root: TomlSection) -> AnalysisSettings:
+    """A seção ``[analysis]`` é opcional; ausente, valem os padrões do protocolo."""
+    if not root.has("analysis"):
+        return AnalysisSettings()
+    section = root.section("analysis")
+    defaults = AnalysisSettings()
+    try:
+        return AnalysisSettings(
+            bootstrap_replicates=_optional_integer(
+                section, "bootstrap_replicates", defaults.bootstrap_replicates
+            ),
+            reliability_min=_optional_number(section, "reliability_min", defaults.reliability_min),
+            mde_target=_optional_number(section, "mde_target", defaults.mde_target),
+        )
+    except ContractViolation as error:
+        raise ConfigurationError(str(error)) from error
 
 
 def _optional_number(section: TomlSection, key: str, default: float) -> float:

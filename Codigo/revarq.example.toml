@@ -80,3 +80,10 @@ ai_agent_logins = []     # logins de agentes de IA além da lista padrão (marca
 # diff_local_gate_prs = 100        # [calibrar] G6: PRs por linguagem para comparar a extração local ao diff com a completa
 # diff_local_min_agreement = 0.95  # [calibrar] G6: concordância mínima entre as duas extrações
 # large_pr_files = 100             # PR com pelo menos este número de arquivos é marcado como grande
+
+## Análise estatística do protocolo (Plano 11). A seção é opcional: ausente, valem os padrões abaixo.
+## As análises RQ1 a RQ4 do protocolo só rodam com [study].window_end definido; a semente do bootstrap é run.seed.
+# [analysis]
+# bootstrap_replicates = 2000  # reamostragens do bootstrap de repositórios inteiros
+# reliability_min = 0.5        # [calibrar] G8: confiabilidade split-half mínima do SAR por unidade (confiabilidade_sar.csv)
+# mde_target = 0.15            # [calibrar] G10: ρ mínimo detectável conservador aceitável (poder.csv)
