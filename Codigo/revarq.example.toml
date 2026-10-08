@@ -8,7 +8,7 @@ jobs = 1                 # threads por etapa (1 a 32); --jobs N na linha de coma
 # pr_type_table = "tipo_pr.toml"  # opcional: tabela de tipos de PR (ver tipo_pr.example.toml)
 
 [storage]
-adapter = "csv"          # backends disponíveis: csv
+adapter = "csv"          # backends disponíveis: csv, sqlite
 
 [github]
 tokens_env = "GITHUB_TOKENS"          # um ou mais tokens, separados por vírgula

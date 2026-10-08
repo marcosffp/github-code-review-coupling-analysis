@@ -135,7 +135,11 @@ class EvaluateCandidates:
     def _evaluate(self, unit: str, target: _Unit) -> None:
         language, repo = target
         record = self._candidate_or_terminal(unit, repo, language)
-        self._writer.replace_matching(lambda existing: existing.repo_id == repo, [record])
+        upsert = getattr(self._writer, "upsert", None)
+        if upsert is not None:
+            upsert([record])
+        else:
+            self._writer.replace_matching(lambda existing: existing.repo_id == repo, [record])
 
     def _candidate_or_terminal(
         self, unit: str, repo: RepoId, language: Language

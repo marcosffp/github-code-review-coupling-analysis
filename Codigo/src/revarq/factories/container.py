@@ -19,7 +19,6 @@ from revarq.adapters.storage.analysis_loader import AnalysisLoader
 from revarq.adapters.storage.backend import StorageBackend
 from revarq.adapters.storage.consolidation_files import consolidation_file
 from revarq.adapters.storage.contract_loader import CsvContractLoader
-from revarq.adapters.storage.csv.csv_storage_backend import CsvStorageBackend
 from revarq.adapters.storage.schema import Schema
 from revarq.adapters.storage.schemas.candidates import CANDIDATES_SCHEMA
 from revarq.adapters.storage.schemas.coupling import COUPLING_SCHEMA
@@ -63,7 +62,6 @@ from revarq.config.app_config import AppConfig
 from revarq.config.data_paths import DataPaths
 from revarq.domain.criteria.criterion import RepositoryCriterion
 from revarq.domain.criteria.repository_evidence import RepositoryEvidence
-from revarq.domain.errors import ConfigurationError
 from revarq.domain.models.language import Language
 from revarq.domain.models.member import Member
 from revarq.domain.models.progress_status import ProgressStatus
@@ -176,13 +174,33 @@ class Container:
         self.close()
 
     def close(self) -> None:
-        """Compacta o checkpoint, se foi usado, e fecha o cliente HTTP, se algum foi aberto."""
+        """Compacta o checkpoint, se foi usado, e fecha o cliente HTTP e o armazenamento.
+
+        Tudo é fechado mesmo que uma etapa falhe; o primeiro erro é relançado no fim.
+        """
+        errors: list[Exception] = []
+        for closer in (self._close_progress, self._close_http, self._close_storage):
+            try:
+                closer()
+            except Exception as error:
+                errors.append(error)
+        if errors:
+            raise errors[0]
+
+    def _close_progress(self) -> None:
         progress = self.__dict__.get("progress")
         if progress is not None:
             progress.close()
-        if self._http is not None:
-            self._http.close()
-            self._http = None
+
+    def _close_http(self) -> None:
+        http, self._http = self._http, None
+        if http is not None:
+            http.close()
+
+    def _close_storage(self) -> None:
+        close_storage = getattr(self.__dict__.get("storage"), "close", None)
+        if close_storage is not None:
+            close_storage()
 
     @cached_property
     def paths(self) -> DataPaths:
@@ -533,12 +551,7 @@ class Container:
         return selection_criteria(self._config.criteria, language)
 
     def _contract_source(self) -> ContractSource:
-        storage = self.storage
-        if not isinstance(storage, CsvStorageBackend):
-            raise ConfigurationError(
-                "validation reads the contract files and needs the csv adapter"
-            )
-        return CsvContractLoader(storage)
+        return CsvContractLoader(self.storage)
 
     def _consolidation[R](self, schema: Schema[R]) -> ConsolidationFile[R]:
         return consolidation_file(self.storage, schema, CONSOLIDATED_SUFFIX)

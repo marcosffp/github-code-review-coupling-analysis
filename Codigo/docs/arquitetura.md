@@ -79,7 +79,7 @@ Os adapters HTTP do GitHub são decorators empilhados sobre a mesma interface; v
 
 Cada ponto de variação tem uma factory que escolhe o adapter por configuração ou por linguagem.
 
-- **Storage.** `StorageFactory.create(adapter, data_dir)` escolhe o backend pela chave `storage.adapter`. Hoje só existe `csv` (`CsvStorageBackend`). Um nome desconhecido dá `ConfigurationError` listando os disponíveis.
+- **Storage.** `StorageFactory.create(adapter, data_dir)` escolhe o backend pela chave `storage.adapter`. Existem `csv` (`CsvStorageBackend`, um arquivo por schema e por integrante) e `sqlite` (`SqliteStorageBackend`, descrito abaixo). Um nome desconhecido dá `ConfigurationError` listando os disponíveis.
 - **GitHub.** `GitHubSourceFactory` devolve cada porta conforme `[github.strategies]`. O que existe hoje: `repository_search = "rest"`, `repository_info = "graphql"`, `releases = "graphql"` e `pull_requests = "graphql"`. Pedir qualquer outra combinação (por exemplo `releases = "rest"`) dá `ConfigurationError` dizendo que a estratégia ainda não foi implementada e quais existem.
 - **Extratores.** `ExtractorFactory.for_language`: TypeScript usa o dependency-cruiser e Python usa o grimp (decisão D8).
 - **Módulos.** `ModuleLayoutFactory.for_language`: workspace TypeScript e pacotes Python (decisão D2).
@@ -102,11 +102,20 @@ O armazenamento é a única parte do pipeline atrás da porta `RecordReader`/`Re
 3. **Implemente o `StorageBackend`** (`adapters/storage/backend.py`), com `reader(schema, suffix)` e `writer(schema, suffix)`. O `suffix` é `P1` a `P6`, `consolidado` ou `final`: ele separa os arquivos do mesmo schema (por exemplo, uma coluna ou uma tabela por sufixo).
 4. **Registre o backend** em `src/revarq/factories/storage_factory.py`, no mapa `_DEFAULT_BACKENDS` (`{"csv": CsvStorageBackend, "<nome>": MeuBackend}`). Um construtor é um `Callable[[Path], StorageBackend]`: hoje ele só recebe `data_dir`. Se o banco precisa de uma URL de conexão, acrescente a chave em `StorageConfig` (`config/app_config.py`) e em `_parse_storage` (`config/loader.py`) e passe o valor ao construtor; o código atual não faz isso.
 5. **Escolha o backend** no `revarq.toml`: `storage.adapter = "<nome>"`.
-6. **Teste.** `tests/fakes/in_memory_records.py` mostra o comportamento esperado das duas operações. Os testes em `tests/unit/adapters/storage/csv/` são um bom modelo do que verificar (ordem, formato, atomicidade, chaves repetidas).
+6. **Teste.** `tests/fakes/in_memory_records.py` mostra o comportamento esperado das duas operações. `tests/unit/adapters/storage/test_storage_backend_contract.py` é a bateria de contrato: ela roda em todos os backends (ordem pela chave em texto, atomicidade, chaves repetidas, texto grande, tipos); acrescente o seu backend ao dicionário `_FACTORIES`.
 
 O que não passa pelo `StorageBackend` e continua em arquivos, qualquer que seja o backend: o log (`FileRunLogger`), os arquivos brutos em `brutos/`, os clones em `work/`, o relatório de validação, as tabelas e os gráficos da análise (`CsvAnalysisSink`).
 
-Uma restrição conhecida: `revarq-validate` exige o backend `csv`. O `Container` lança `ConfigurationError` se o backend não for o `CsvStorageBackend`, porque o `CsvContractLoader` é o único `ContractSource`. Com outro backend, a validação precisaria de um `ContractSource` próprio.
+### O adapter SQLite (`storage.adapter = "sqlite"`)
+
+`adapters/storage/sqlite/` implementa as mesmas portas. Um arquivo `revarq_<sufixo>.sqlite` por sufixo (`P1` a `P6`, `consolidado`, `final`) dentro de `data_dir`, uma tabela por schema, com nome e colunas do próprio schema. O tipo SQL de cada coluna sai do codec (`INTEGER` para inteiros e flags 0/1, `REAL` para decimais, `TEXT` para o resto, listas em JSON, datas em ISO UTC, `NULL` para o opcional ausente) e a chave natural do schema vira índice único. Nada é escrito por tipo de registro: um schema novo ganha a tabela sozinho. As linhas voltam ordenadas pela chave em texto, como nos CSVs, e os decimais voltam com a precisão do contrato, então os dois adapters entregam os mesmos registros.
+
+- `PRAGMA journal_mode=WAL`, `synchronous=FULL` (uma transação confirmada sobrevive a queda de energia; isso importa porque o checkpoint e os dados ficam em arquivos diferentes) e `foreign_keys=ON`. O arquivo guarda a versão do formato (`user_version`) e uma assinatura de cada tabela (`revarq_tabelas`); versão ou esquema diferentes dão `ContractViolation` com mensagem clara.
+- Uma conexão por arquivo, com uma trava interna (`SqliteDatabase`), compartilhada por leitores e escritores do mesmo arquivo. A trava é adquirida depois da trava dos decoradores `Synchronized*` e nunca o contrário; os predicados rodam sob ela e não podem chamar o adapter.
+- Além de `replace_matching` (qualquer predicado: lê, filtra, apaga e insere em uma transação), `overwrite` e `replace_matching_many`, o escritor tem `upsert(records)`: substitui por chave natural, sem ler a tabela. É uma extensão opcional da porta (`getattr(escritor, "upsert", None)`); o adapter CSV não a tem.
+- `StorageBackend.close()` (opcional) fecha as conexões; o `Container` o chama ao sair.
+- A validação, a consolidação e a carga da análise leem pelo `StorageBackend`, então funcionam com os dois adapters. O que continua em arquivos: log, `brutos/`, `work/`, o relatório de validação e as saídas da análise.
+- Os dados não são trocados entre adapters: ao mudar `storage.adapter`, use outra `data_dir` (a exportação para CSV vem em tarefa própria).
 
 ## Como adicionar outras peças
 

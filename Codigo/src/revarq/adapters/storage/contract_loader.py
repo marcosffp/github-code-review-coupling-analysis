@@ -1,10 +1,11 @@
 """Leitor do contrato de um integrante, com checagem de chave duplicada (3.9)."""
 
 import csv
+import sqlite3
 from collections import Counter
 from typing import Final
 
-from revarq.adapters.storage.csv.csv_storage_backend import CsvStorageBackend
+from revarq.adapters.storage.backend import StorageBackend
 from revarq.adapters.storage.schema import Schema
 from revarq.adapters.storage.schemas.coupling import COUPLING_SCHEMA
 from revarq.adapters.storage.schemas.deltas import DELTAS_SCHEMA
@@ -26,13 +27,19 @@ _FORMAT: Final = "format"
 _WHOLE_FILE: Final = "(arquivo)"
 _NO_KEY: Final = "(vazia)"
 _KEY_SEPARATOR: Final = ","
-_READ_ERRORS: Final = (ContractViolation, OSError, UnicodeDecodeError, csv.Error)
+_READ_ERRORS: Final = (
+    ContractViolation,
+    OSError,
+    UnicodeDecodeError,
+    csv.Error,
+    sqlite3.Error,
+)
 
 
 class CsvContractLoader:
-    """Implementa ``ContractSource`` sobre os arquivos CSV do backend."""
+    """Implementa ``ContractSource`` sobre qualquer backend de storage (CSV ou SQLite)."""
 
-    def __init__(self, backend: CsvStorageBackend) -> None:
+    def __init__(self, backend: StorageBackend) -> None:
         self._backend = backend
 
     def load(self, member: Member, justified: frozenset[RepoId]) -> LoadedContract:

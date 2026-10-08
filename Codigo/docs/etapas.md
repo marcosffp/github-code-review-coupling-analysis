@@ -29,7 +29,7 @@ Unidades de um mesmo repositório nunca rodam ao mesmo tempo, porque o clone em 
 
 **Resumo e códigos de saída.** Ao terminar, o comando imprime `<etapa>: N completed, N skipped, N failed` e uma linha `  failed <unidade>: <motivo>` para cada unidade que falhou. Código 0: sem falhas. Código 1: alguma unidade falhou ou a etapa abortou (a mensagem sai em stderr como `<etapa> aborted: ...`). Código 2: erro de configuração (`configuration error: ...`) ou argumento inválido.
 
-**Unidades e checkpoint.** Cada etapa divide o trabalho em unidades e registra o resultado de cada uma em `logs/progresso_Pn.csv` (colunas `etapa`, `unidade`, `status`, `atualizado_em`, `motivo`). Uma nova execução pula as unidades `ok` e tenta de novo as que falharam. As gravações substituem as linhas da unidade pela chave, então rodar de novo não duplica nada. A página de [resiliência](resiliencia.md) explica o mecanismo. As unidades de cada etapa:
+**Unidades e checkpoint.** Cada etapa divide o trabalho em unidades e registra o resultado de cada uma em `logs/progresso_Pn.csv` (colunas `etapa`, `unidade`, `status`, `atualizado_em`, `motivo`). Uma nova execução pula as unidades `ok` e tenta de novo as que falharam. As gravações substituem as linhas da unidade pela chave, então rodar de novo não duplica nada. Esta página descreve os arquivos CSV; com `storage.adapter = "sqlite"` os mesmos registros ficam em tabelas de `revarq_<sufixo>.sqlite` (uma por schema), com as mesmas colunas, e o checkpoint em uma tabela `progresso`. A página de [resiliência](resiliencia.md) explica o mecanismo. As unidades de cada etapa:
 
 | Etapa | Nome no checkpoint | Unidade |
 |---|---|---|

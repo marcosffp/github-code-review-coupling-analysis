@@ -55,7 +55,7 @@ Seções de `revarq.example.toml`:
 | Seção | O que configura |
 |---|---|
 | `[run]` | Integrante (`member`), pasta de dados (`data_dir`), semente dos sorteios (`seed`, padrão 42), threads por etapa (`jobs`, de 1 a 32, padrão 1) e, opcionalmente, o arquivo da tabela de `tipo_pr` (`pr_type_table`, ver `tipo_pr.example.toml`). |
-| `[storage]` | Backend de armazenamento (`adapter`). Só existe `csv`. |
+| `[storage]` | Backend de armazenamento (`adapter`). `csv` (um arquivo por schema e por integrante) ou `sqlite` (um arquivo `revarq_<sufixo>.sqlite` por integrante dentro de `data_dir`, para escala; veja a [arquitetura](docs/arquitetura.md)). |
 | `[github]` | Variável dos tokens, URLs da API, piso de rate limit, tentativas, tempo limite, tamanho da página de PRs. Subseções `[github.strategies]` (qual API cada consulta usa) e `[github.manifest_files]` (arquivos de build do critério C2). |
 | `[extractors]` | Versões do dependency-cruiser e do TypeScript, executáveis e tempos limite. |
 | `[selection]` | Quantos repositórios buscar, titulares, reservas, releases e PRs da amostra de ΔI. A coleta traz todos os PRs integrados, então não há mais `prs_per_repo`. |
