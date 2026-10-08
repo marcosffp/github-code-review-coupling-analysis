@@ -29,6 +29,15 @@ class SearchTotals:
     searches_at_cap: int
     anomalous_prs: int
 
+    def plus(self, other: "SearchTotals") -> "SearchTotals":
+        """Soma dois totais: as buscas de intervalos diferentes da mesma coleta."""
+        return SearchTotals(
+            self.issue_count_sum + other.issue_count_sum,
+            self.edge_overlaps + other.edge_overlaps,
+            self.searches_at_cap + other.searches_at_cap,
+            self.anomalous_prs + other.anomalous_prs,
+        )
+
     def __post_init__(self) -> None:
         require_non_negative(self.issue_count_sum, "issue_count_sum")
         require_non_negative(self.edge_overlaps, "edge_overlaps")

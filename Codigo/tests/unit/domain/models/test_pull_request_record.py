@@ -152,3 +152,16 @@ def test_rejects_naive_review_dates() -> None:
 
     with pytest.raises(ContractViolation, match="first_review_at"):
         PullRequestRecord(**fields)
+
+
+def test_fixed_window_defaults_to_empty_and_the_release_window_may_be_empty() -> None:
+    assert PullRequestRecord(**_valid_fields()).fixed_window is None
+    only_grid = PullRequestRecord(**(_valid_fields() | {"window": None, "fixed_window": 3}))
+
+    assert (only_grid.window, only_grid.fixed_window) == (None, 3)
+
+
+@pytest.mark.parametrize("value", [0, -1, True])
+def test_rejects_a_fixed_window_below_one(value: int) -> None:
+    with pytest.raises(ContractViolation, match="fixed_window"):
+        PullRequestRecord(**(_valid_fields() | {"fixed_window": value}))

@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import UTC, datetime
 
 from revarq.adapters.storage.schemas.pull_requests import PULL_REQUESTS_SCHEMA
@@ -7,7 +8,7 @@ from revarq.domain.models.pull_request_type import PullRequestType
 from revarq.domain.models.repo_id import RepoId
 from revarq.domain.models.sha import Sha
 from revarq.domain.models.window_index import WindowIndex
-from tests.fakes.contract_builders import pull_request_detail_fields
+from tests.fakes.contract_builders import pull_request_detail_fields, pull_request_record
 
 
 def test_header_matches_data_contract() -> None:
@@ -55,6 +56,7 @@ def test_header_matches_data_contract() -> None:
         "em_pilha",
         "pr_grande",
         "cria_ou_remove_modulo",
+        "janela_fixa",
     )
     assert PULL_REQUESTS_SCHEMA.key == ("repo_id", "pr_id")
     assert (PULL_REQUESTS_SCHEMA.name, PULL_REQUESTS_SCHEMA.folder) == ("pr_dados", "dados")
@@ -144,6 +146,7 @@ def test_missing_optional_details_are_empty_cells() -> None:
         "n_commits",
         "numero_no_assunto_do_merge",
         "cria_ou_remove_modulo",
+        "janela_fixa",
     ):
         assert row[column] == "", column
     assert PULL_REQUESTS_SCHEMA.decode(row) == record
@@ -177,3 +180,21 @@ def _minimal_fields() -> dict[str, object]:
         "total_modules": 0,
         "in_delta_sample": False,
     }
+
+
+def test_fixed_window_round_trips_as_a_plain_number() -> None:
+    record = replace(pull_request_record(1), fixed_window=24)
+
+    row = PULL_REQUESTS_SCHEMA.encode(record)
+
+    assert row["janela_fixa"] == "24"
+    assert PULL_REQUESTS_SCHEMA.decode(row) == record
+
+
+def test_a_pull_request_only_in_the_fixed_grid_has_an_empty_release_window() -> None:
+    record = replace(pull_request_record(1), window=None, fixed_window=3)
+
+    row = PULL_REQUESTS_SCHEMA.encode(record)
+
+    assert (row["janela"], row["janela_fixa"]) == ("", "3")
+    assert PULL_REQUESTS_SCHEMA.decode(row) == record

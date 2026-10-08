@@ -216,7 +216,9 @@ uv run revarq-collect-prs --config revarq.toml
 
 **Lê.** `repos_Pn.csv`, `releases_Pn.csv`, a API do GitHub (precisa de token) e os clones (para o layout de módulos).
 
-**Escreve.** Seis tabelas por integrante, gravadas **PR a PR** (veja "Gravação atômica por PR e retomada" abaixo). `dados/pr_dados_Pn.csv` tem as colunas: `repo_id`, `pr_id`, `integrante`, `janela`, `created_at`, `merged_at`, `merge_commit_sha`, `parent_sha`, `autor_login`, `autor_e_bot`, `autor_e_agente_ia`, `n_revisores`, `teve_revisao_humana`, `n_comentarios`, `n_iteracoes`, `tempo_merge_h`, `arquivos_alterados`, `n_arquivos_producao`, `arquivos_discutidos`, `linhas_alteradas`, `tipo_pr`, `modulos_tocados`, `n_modulos_tocados`, `total_modulos`, `amostra_delta`, `titulo`, `rotulos`, `autor_associacao`, `pronto_para_revisao_em`, `primeira_revisao_em`, `mesclado_por`, `pais_do_merge`, `metodo_de_merge`, `numero_no_assunto_do_merge`, `base_ref`, `adicoes`, `delecoes`, `arquivos_alterados_total`, `n_commits`, `truncado`, `em_pilha`, `pr_grande`, `cria_ou_remove_modulo`.
+**Janela fixa (Plano 10).** Com `[study]` no `revarq.toml` (`window_end` e, se quiser, `window_days` e `window_count`), a busca cobre a **união** do intervalo `(R0, R5]` das releases e da grade de janelas fixas: os dois viram uma busca só se tiverem ponto em comum ou se encostarem, e duas buscas se houver uma lacuna entre eles (a lacuna não é buscada). Um PR fica se tiver ao menos uma das janelas: `janela` (por release, como antes) ou `janela_fixa`; o que não tem nenhuma não é coletado. Os controles de qualidade somam as buscas dos dois intervalos. O PR só da grade tem `janela` vazia, usa o layout de módulos da release mais próxima (`R0` se for anterior a ela, senão a última) e fica fora da amostra de ΔI, que segue só nas janelas por release. A regra `fixed_window_matches_merge_date` da etapa 8 confere `janela_fixa`. `[study] large_pr_files` define o limite de `pr_grande`. Sem `[study]` o resultado é o do piloto, byte a byte, a menos da coluna nova e vazia `janela_fixa`.
+
+**Escreve.** Seis tabelas por integrante, gravadas **PR a PR** (veja "Gravação atômica por PR e retomada" abaixo). `dados/pr_dados_Pn.csv` tem as colunas: `repo_id`, `pr_id`, `integrante`, `janela`, `created_at`, `merged_at`, `merge_commit_sha`, `parent_sha`, `autor_login`, `autor_e_bot`, `autor_e_agente_ia`, `n_revisores`, `teve_revisao_humana`, `n_comentarios`, `n_iteracoes`, `tempo_merge_h`, `arquivos_alterados`, `n_arquivos_producao`, `arquivos_discutidos`, `linhas_alteradas`, `tipo_pr`, `modulos_tocados`, `n_modulos_tocados`, `total_modulos`, `amostra_delta`, `titulo`, `rotulos`, `autor_associacao`, `pronto_para_revisao_em`, `primeira_revisao_em`, `mesclado_por`, `pais_do_merge`, `metodo_de_merge`, `numero_no_assunto_do_merge`, `base_ref`, `adicoes`, `delecoes`, `arquivos_alterados_total`, `n_commits`, `truncado`, `em_pilha`, `pr_grande`, `cria_ou_remove_modulo`, `janela_fixa`.
 
 As tabelas de detalhe têm uma linha por arquivo, review, comentário e commit de cada PR, com chave natural e o texto inteiro (protocolo 7.3 a 7.7):
 
@@ -252,7 +254,7 @@ Arquivo de produção, por linguagem:
 
 | Coluna | Como é calculada |
 |---|---|
-| `janela` | `W1` a `W5`, pela data de `merged_at` e as datas das releases |
+| `janela` | `W1` a `W5`, pela data de `merged_at` e as datas das releases; vazia para o PR que só pertence à grade fixa (veja `janela_fixa`) |
 | `parent_sha` | Primeiro pai do commit de merge |
 | `autor_login` | Login do autor do PR; `ghost` quando a conta foi removida |
 | `autor_e_bot` | `1` se o autor é bot (tipo `Bot`, login terminado em `[bot]`, `bots.extra_logins` ou agente de IA) |
@@ -279,6 +281,7 @@ Arquivo de produção, por linguagem:
 | `adicoes`, `delecoes`, `arquivos_alterados_total`, `n_commits` | Totais informados pelo GitHub (podem passar das linhas gravadas se o PR foi truncado); vazios se a fonte não informou |
 | `truncado`, `pr_grande` | `1` se alguma conexão do PR ficou incompleta; `1` com 100 arquivos ou mais |
 | `cria_ou_remove_modulo` | Vazio até o Plano 10 |
+| `janela_fixa` | Número de 1 a `study.window_count` da janela fixa de 30 dias que contém `merged_at`, ou vazio fora da grade ou sem `[study]` (veja "Janela fixa" abaixo) |
 
 **Gravação atômica por PR e retomada.** Cada PR é gravado com todas as suas linhas de detalhe de uma vez (`PullRequestStore.save`), e a garantia é: **uma linha em `pr_dados` significa que todos os filhos do PR estão gravados**. No SQLite é uma transação nas seis tabelas (nada aparece pela metade). No CSV não há transação entre arquivos: os filhos são gravados primeiro e a linha do PR por último, então uma queda no meio pode deixar linhas filhas sem a linha do PR, e esse PR é refeito (as linhas filhas do PR são sempre trocadas, nunca acumuladas). Veja [resiliência](resiliencia.md#gravação-de-um-pr-e-retomada-da-coleta).
 
@@ -442,7 +445,7 @@ O comando também mostra as violações como unidades que falharam e termina com
 
 Além das regras abaixo, a validação confere o controle de qualidade da coleta de PRs (`logs/qc_coleta_Pn.csv`, descrito na etapa 4): para cada repositório em que `ok` é falso, ou que tem PRs e não tem linha de controle, o relatório traz `[collection_qc_failed] qc_coleta.csv <repo_id>: <motivo>`. A validação regrava o arquivo com a contagem atual do armazenamento.
 
-**As regras.** São treze regras, e cada uma é uma classe de `domain/validation/`:
+**As regras.** São catorze regras, e cada uma é uma classe de `domain/validation/`:
 
 | Regra (código) | O que confere |
 |---|---|
@@ -456,6 +459,7 @@ Além das regras abaixo, a validação confere o controle de qualidade da coleta
 | `child_row_without_pull_request` | Toda linha de `pr_arquivos`, `reviews`, `comentarios_inline`, `comentarios_conversa` e `commits_pr` tem o seu PR em `pr_dados` (sobra de uma gravação interrompida no CSV). |
 | `comment_count_matches_rows` | `n_comentarios` do PR é o número de linhas de comentário (inline e de conversa) de humanos que não são o autor, bots nem contas removidas. |
 | `file_count_matches_rows` | `arquivos_alterados` do PR é o número de linhas de `pr_arquivos` dele. |
+| `fixed_window_matches_merge_date` | `janela_fixa` de cada PR é a janela da grade que contém `merged_at` (vazia fora dela); só confere com `study.window_end` configurado, e então um PR sem `janela` nem `janela_fixa` também é violação. |
 | `snapshots_cover_the_grid` | Cobertura e coerência de `snapshots` (veja a etapa de snapshots): uma linha por janela e repositório do roster quando `[study]` tem `window_end`, datas de commit que não recuam e SHA que só se repete em janelas seguidas. |
 | `truncated_pull_request_unmarked` | Nenhum PR tem menos linhas de arquivo ou de commit do que `arquivos_alterados_total` ou `n_commits` sem estar marcado `truncado`. |
 | `delta_sample_consistency` | `amostra_delta = 1` se e somente se há linha em `delta_pr`, não há `delta_pr` sem PR e cada titular tem exatamente 3 PRs na amostra, e cada PR da amostra cumpre a regra de elegibilidade (autor que não é bot nem `ghost`, revisão humana e arquivo de produção). |

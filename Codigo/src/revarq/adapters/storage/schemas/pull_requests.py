@@ -33,7 +33,7 @@ PULL_REQUESTS_SCHEMA: Final = Schema(
         Column("repo_id", "repo_id", REPO_ID),
         Column("pr_id", "pr_id", INTEGER),
         Column("integrante", "member", EnumCodec(Member)),
-        Column("janela", "window", WINDOW_INDEX),
+        Column("janela", "window", WINDOW_INDEX, optional=True),
         Column("created_at", "created_at", UTC_DATETIME),
         Column("merged_at", "merged_at", UTC_DATETIME),
         Column("merge_commit_sha", "merge_commit_sha", SHA),
@@ -73,6 +73,7 @@ PULL_REQUESTS_SCHEMA: Final = Schema(
         Column("em_pilha", "stacked", FLAG),
         Column("pr_grande", "large", FLAG),
         Column("cria_ou_remove_modulo", "creates_or_removes_module", FLAG, optional=True),
+        Column("janela_fixa", "fixed_window", INTEGER, optional=True),
     ),
     key=("repo_id", "pr_id"),
 )

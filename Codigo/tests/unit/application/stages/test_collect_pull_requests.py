@@ -1,6 +1,7 @@
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import replace
+from datetime import date
 
 from revarq.adapters.progress.record_progress_store import RecordProgressStore
 from revarq.application.release_lookup import ReleaseLookup
@@ -20,6 +21,7 @@ from revarq.domain.models.repository_status import RepositoryStatus
 from revarq.domain.models.sha import Sha
 from revarq.domain.rules.ai_agent_detector import AiAgentDetector
 from revarq.domain.rules.bot_detector import BotDetector
+from revarq.domain.rules.fixed_window_grid import FixedWindowGrid
 from revarq.domain.rules.pull_request_type_classifier import PullRequestTypeClassifier
 from revarq.domain.rules.pull_request_type_table import DEFAULT_PR_TYPE_TABLE
 from revarq.domain.rules.release_selector import ReleaseSelector
@@ -46,6 +48,8 @@ class _Harness:
         releases: list[ReleaseRecord] | None = None,
         fail_on: int | None = None,
         store: InMemoryPullRequestStore | None = None,
+        grid: FixedWindowGrid | None = None,
+        large_pr_files: int = 100,
     ) -> None:
         self.scenario = scenario or Scenario()
         repo = self.scenario.repo_id
@@ -75,6 +79,8 @@ class _Harness:
             store=self.records,
             progress=self.progress,
             logger=self.logger,
+            grid=grid,
+            large_pr_files=large_pr_files,
         )
 
     def run(self, options: StageOptions | None = None) -> RunSummary:
@@ -106,7 +112,13 @@ def test_writes_every_merged_pull_request_of_the_windows_without_a_quota() -> No
     assert summary == RunSummary(completed=(_UNIT,), skipped=(), failed=())
     assert {record.pr_id for record in records} == {pr.number for pr in in_windows}
     # 6 elegíveis por janela, mais 4 de bot e 1 só de testes (todos na W1 a W4)
-    assert Counter(record.window.number for record in records) == {1: 8, 2: 7, 3: 7, 4: 7, 5: 6}
+    assert Counter(record.window.number for record in records if record.window) == {
+        1: 8,
+        2: 7,
+        3: 7,
+        4: 7,
+        5: 6,
+    }
     assert harness.logger.infos == []
 
 
@@ -184,6 +196,7 @@ def test_each_pull_request_falls_in_the_window_of_its_merge_date() -> None:
     releases = harness.release_records
 
     for record in harness.records.read_all():
+        assert record.window is not None
         window = record.window.number
         assert releases[window - 1].release_date < record.merged_at <= releases[window].release_date
 
@@ -318,7 +331,7 @@ def test_a_snapshot_failure_keeps_the_pull_requests_already_saved_and_fails_the_
     assert failing.progress.status_of(_STAGE, _UNIT) is ProgressStatus.FAILURE
     saved = failing.records.read_all()
     assert saved  # os PRs das janelas anteriores à que falhou
-    assert all(record.window.number < 5 for record in saved)
+    assert all(record.window is not None and record.window.number < 5 for record in saved)
 
 
 def test_the_draw_is_deterministic_across_runs() -> None:
@@ -460,3 +473,114 @@ def test_a_second_run_over_stored_pull_requests_fetches_saves_and_rewrites_nothi
     assert second.scenario.pr_source.requested[-1] == ()
     assert first.records.saved_order == []
     assert updates == []
+
+
+# --- janelas fixas (Plano 10, tarefa 403) ---------------------------------------------------
+# releases do cenário: R0 = 2023-01-01T12Z, de 60 em 60 dias, R5 = 2023-10-28T12Z.
+# grade: 6 janelas de 30 dias, (2023-07-05, 2024-01-01]; cruza R3 a R5 e passa de R5.
+_GRID = FixedWindowGrid(date(2023, 12, 31), 30, 6)
+
+
+def _collected_by_window(records: list[PullRequestRecord]) -> dict[str, set[int]]:
+    def ids(has_window: bool, has_fixed: bool) -> set[int]:
+        return {
+            r.pr_id
+            for r in records
+            if (r.window is not None) is has_window and (r.fixed_window is not None) is has_fixed
+        }
+
+    return {
+        "both": ids(True, True),
+        "release_only": ids(True, False),
+        "grid_only": ids(False, True),
+    }
+
+
+def test_without_study_no_fixed_window_is_set_and_one_search_is_made() -> None:
+    harness = _Harness()
+
+    harness.run()
+
+    assert all(record.fixed_window is None for record in harness.records.read_all())
+    assert all(record.window is not None for record in harness.records.read_all())
+    assert harness.scenario.pr_source.calls == 1
+
+
+def test_with_a_grid_the_collection_covers_the_union_of_both_intervals() -> None:
+    harness = _Harness(grid=_GRID)
+
+    summary = harness.run()
+
+    assert not summary.has_failures
+    assert harness.scenario.pr_source.calls == 1  # os dois intervalos se cruzam: uma busca só
+    records = harness.records.read_all()
+    r0, r5 = harness.release_records[0].release_date, harness.release_records[-1].release_date
+    grid_start, grid_end = _GRID.span()
+    expected = {
+        pr.number
+        for pr in harness.scenario.pull_requests
+        if pr.merged_at is not None
+        and (r0 < pr.merged_at <= r5 or grid_start < pr.merged_at <= grid_end)
+    }
+    assert {record.pr_id for record in records} == expected
+    kinds = _collected_by_window(records)
+    assert all(kinds.values()), kinds  # o cenário tem PRs de cada tipo
+
+
+def test_every_pull_request_gets_the_fixed_window_of_its_merge_date() -> None:
+    harness = _Harness(grid=_GRID)
+    harness.run()
+
+    for record in harness.records.read_all():
+        assert record.fixed_window == _GRID.window_of(record.merged_at)
+
+
+def test_the_release_window_is_untouched_by_the_grid() -> None:
+    plain, studied = _Harness(), _Harness(grid=_GRID)
+    plain.run()
+    studied.run()
+
+    plain_windows = {r.pr_id: r.window for r in plain.records.read_all()}
+    studied_windows = {r.pr_id: r.window for r in studied.records.read_all() if r.window}
+    assert studied_windows == plain_windows
+
+
+def test_pull_requests_only_in_the_grid_are_left_out_of_the_delta_sample() -> None:
+    harness = _Harness(grid=_GRID)
+    harness.run()
+
+    records = harness.records.read_all()
+    assert not any(r.in_delta_sample for r in records if r.window is None)
+    assert sum(r.in_delta_sample for r in records) == 3
+
+
+def test_a_pull_request_only_in_the_grid_uses_the_layout_of_the_nearest_release() -> None:
+    harness = _Harness(grid=_GRID)
+    harness.run()
+
+    only_grid = [r for r in harness.records.read_all() if r.window is None]
+    assert only_grid
+    assert all(r.total_modules == len(MODULES) for r in only_grid)
+    assert all(r.touched_module_count >= 1 for r in only_grid)
+
+
+def test_the_grid_is_checkpointed_and_resumes_without_fetching_again() -> None:
+    first = _Harness(grid=_GRID)
+    first.run()
+    saved = first.records.read_all()
+    resumed = _Harness(grid=_GRID, store=first.records)
+
+    resumed.run()
+
+    assert resumed.scenario.pr_source.requested == [()]  # nada novo para completar
+    assert resumed.records.read_all() == saved
+
+
+def test_the_large_threshold_comes_from_the_configuration() -> None:
+    default = _Harness()
+    small = _Harness(large_pr_files=1)
+    default.run()
+    small.run()
+
+    assert not any(r.large for r in default.records.read_all())
+    assert all(r.large for r in small.records.read_all())

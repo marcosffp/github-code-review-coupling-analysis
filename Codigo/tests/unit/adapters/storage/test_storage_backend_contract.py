@@ -312,3 +312,18 @@ def test_two_snapshots_with_the_same_key_are_refused(backend: StorageBackend) ->
         backend.writer(SNAPSHOTS_SCHEMA, "P1").overwrite(
             [snapshot_row(1, "a/a", "a"), snapshot_row(1, "a/a", "b")]
         )
+
+
+def test_the_fixed_window_and_an_empty_release_window_round_trip(backend: StorageBackend) -> None:
+    both = replace(pull_request_record(1), fixed_window=24)
+    only_grid = replace(pull_request_record(2), window=None, fixed_window=1)
+    only_releases = pull_request_record(3)
+
+    backend.writer(PULL_REQUESTS_SCHEMA, "P1").overwrite([both, only_grid, only_releases])
+
+    read = backend.reader(PULL_REQUESTS_SCHEMA, "P1").read_all()
+    assert {r.pr_id: (r.window, r.fixed_window) for r in read} == {
+        1: (both.window, 24),
+        2: (None, 1),
+        3: (only_releases.window, None),
+    }

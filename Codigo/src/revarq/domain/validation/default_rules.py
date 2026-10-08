@@ -22,6 +22,7 @@ from revarq.domain.validation.edge_commits_are_known import EdgeCommitsAreKnown
 from revarq.domain.validation.edge_paths_are_relative import EdgePathsAreRelative
 from revarq.domain.validation.extractor_consistent_per_repo import ExtractorConsistentPerRepo
 from revarq.domain.validation.file_count_matches_rows import FileCountMatchesRows
+from revarq.domain.validation.fixed_window_matches_merge_date import FixedWindowMatchesMergeDate
 from revarq.domain.validation.instability_matches_coupling import InstabilityMatchesCoupling
 from revarq.domain.validation.minimum_pull_requests import MinimumPullRequests
 from revarq.domain.validation.snapshots_cover_the_grid import SnapshotsCoverTheGrid
@@ -49,4 +50,5 @@ def default_validation_rules(grid: FixedWindowGrid | None = None) -> tuple[Valid
         FileCountMatchesRows(),
         TruncationIsMarked(),
         SnapshotsCoverTheGrid(grid),
+        FixedWindowMatchesMergeDate(grid),
     )

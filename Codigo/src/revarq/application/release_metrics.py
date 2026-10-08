@@ -102,6 +102,8 @@ def _sars_by_release(
         sar = sar_of.get((pr.repo_id.value, pr.pr_id))
         if sar is None:
             raise ContractViolation(f"no metrics for pull request {pr.repo_id}#{pr.pr_id}{_HINT}")
+        if pr.window is None:
+            continue  # PR só da grade fixa: não pertence a nenhuma janela por release
         key = (pr.repo_id.value, pr.window.closing_release.position)
         if key not in known:
             raise ContractViolation(

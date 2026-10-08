@@ -69,7 +69,7 @@ Outros pontos que dependem do grupo ou do código atual:
 - **`caminho_anterior` fica vazio** em `pr_arquivos`, porque o GraphQL não informa o caminho anterior de um arquivo renomeado.
 - **`metodo_de_merge` nunca vale `rebase`**: `merge` (2 ou mais pais), `squash` (1 pai e `(#N)` do próprio PR no fim do assunto) ou `unknown`. Confirmar rebase exige comparar com a lista de arquivos do PR.
 - **`primeira_revisao_em`** conta só atividade de humanos que não são o autor (reviews e comentários inline); comentário de conversa não conta.
-- **`em_pilha` é sempre 0** no censo (só entram PRs com base no branch padrão) e **`cria_ou_remove_modulo` fica vazio**.
+- **`em_pilha` é sempre 0** no censo (só entram PRs com base no branch padrão) e **`cria_ou_remove_modulo` fica vazio**. A coluna `janela_fixa` (Plano 10) só é preenchida com `[study]` configurado; `janela` passa a poder ficar vazia, para o PR que só pertence à grade fixa.
 - **PRs truncados** (`truncado = 1`) ficam no armazenamento e fazem o controle de qualidade da coleta reprovar; é preciso decidir o que fazer com eles (a contagem deve ser reportada).
 - **Critério C9 e amostra de ΔI** ainda usam a regra antiga de elegibilidade.
 

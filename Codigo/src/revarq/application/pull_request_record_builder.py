@@ -15,7 +15,7 @@ from revarq.domain.rules.ai_agent_detector import AiAgentDetector
 from revarq.domain.rules.bot_detector import BotDetector
 from revarq.domain.rules.merge_method import cited_pull_request_number, infer_merge_method
 from revarq.domain.rules.production_files import ProductionFileClassifier
-from revarq.domain.rules.pull_request_shape import is_large, is_stacked
+from revarq.domain.rules.pull_request_shape import LARGE_PULL_REQUEST_FILES, is_large, is_stacked
 
 __all__ = ["build_pull_request_record"]
 
@@ -24,7 +24,7 @@ def build_pull_request_record(  # noqa: PLR0913, PLR0917 - um argumento por info
     pr: PullRequest,
     repo: RepoId,
     member: Member,
-    window: WindowIndex,
+    window: WindowIndex | None,
     activity: ReviewActivity,
     pr_type: PullRequestType,
     layout: ModuleLayout,
@@ -34,8 +34,13 @@ def build_pull_request_record(  # noqa: PLR0913, PLR0917 - um argumento por info
     bots: BotDetector,
     ai_agents: AiAgentDetector,
     default_branch: str,
+    fixed_window: int | None = None,
+    large_threshold: int = LARGE_PULL_REQUEST_FILES,
 ) -> PullRequestRecord:
     """Monta o registro; ``layout`` é o da release que fecha a janela do PR.
+
+    ``window`` é vazia para o PR que só pertence à grade fixa, e ``fixed_window`` vazia para o que
+    só pertence às releases; ``large_threshold`` vem de ``[study] large_pr_files``.
 
     Um PR sem data de integração ou sem os SHAs de merge e de pai é dado ruim do repositório.
     Autor bot, agente de IA ou conta removida (``ghost``) é marcado, nunca descartado.
@@ -92,9 +97,10 @@ def build_pull_request_record(  # noqa: PLR0913, PLR0917 - um argumento por info
         commit_count=pr.commit_count,
         truncated=pr.truncated,
         stacked=is_stacked(pr.base_branch, default_branch),
-        large=is_large(_files_of(pr)),
+        large=is_large(_files_of(pr), large_threshold),
         merge_subject_pr_number=cited_pull_request_number(pr.merge_commit_subject),
         creates_or_removes_module=None,
+        fixed_window=fixed_window,
     )
 
 

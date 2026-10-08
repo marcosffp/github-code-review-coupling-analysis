@@ -375,6 +375,7 @@ class Container:
     def collect_pull_requests(self) -> CollectPullRequests:
         roster = self._roster()
         selection = self._config.selection
+        study = self._config.study
         return CollectPullRequests(
             roster=roster,
             releases=self._release_lookup(),
@@ -392,6 +393,8 @@ class Container:
             logger=self.logger,
             search_tally=self.search_tally,
             qc_store=self._qc_store,
+            grid=study.configured_grid(),
+            large_pr_files=study.large_pr_files,
         )
 
     def extract_edges(self) -> ExtractEdges:

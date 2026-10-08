@@ -1,5 +1,5 @@
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -96,3 +96,18 @@ def test_duplicate_release_index_fails_every_access(operation: str) -> None:
 
     with pytest.raises(ContractViolation, match="R0"):
         calls[operation]()
+
+
+def test_nearest_is_r0_up_to_its_date_and_the_last_release_after_it() -> None:
+    lookup = _lookup()
+    first = _release(_A, 0).release_date
+
+    assert lookup.nearest(_A, first - timedelta(days=30)).release_index == ReleaseIndex(0)
+    assert lookup.nearest(_A, first).release_index == ReleaseIndex(0)
+    assert lookup.nearest(_A, first + timedelta(seconds=1)).release_index == ReleaseIndex(2)
+    assert lookup.nearest(_A, first + timedelta(days=400)).release_index == ReleaseIndex(2)
+
+
+def test_nearest_of_an_unknown_repository_is_a_contract_violation() -> None:
+    with pytest.raises(ContractViolation):
+        _lookup().nearest(RepoId("octo", "gamma"), datetime(2024, 1, 1, tzinfo=UTC))

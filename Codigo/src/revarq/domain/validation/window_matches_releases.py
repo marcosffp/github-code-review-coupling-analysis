@@ -79,4 +79,5 @@ def _pr_key(pr: PullRequestRecord) -> str:
 
 def _mismatch_message(pr: PullRequestRecord, expected: WindowIndex | None) -> str:
     expected_label = "no window" if expected is None else expected.label
-    return f"window is {pr.window.label}, releases give {expected_label}"
+    actual_label = "empty" if pr.window is None else pr.window.label
+    return f"window is {actual_label}, releases give {expected_label}"
