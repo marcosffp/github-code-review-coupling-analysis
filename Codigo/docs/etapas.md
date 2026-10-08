@@ -553,6 +553,20 @@ uv run revarq-compute-metrics --config revarq.toml
 
 Um delta repetido, um delta de PR desconhecido, um acoplamento de release desconhecida ou um PR sem métrica abortam a etapa com `ContractViolation` e a sugestão de rodar `revarq-validate`.
 
+**Tabelas novas do protocolo v2 (Plano 11).** As saídas acima são o piloto, mantido como análise exploratória e inalterado. Com `[study].window_end` configurado, a etapa grava também:
+
+- `metricas/metricas_pr_sar_consolidado.csv`, uma linha por PR da população principal (repositórios titulares, `janela_fixa` definida e `n_arquivos_producao ≥ 1`; PRs sem revisão, de bot e de agente de IA ficam, marcados). O nome tem o sufixo `_sar` porque `metricas_pr` é o arquivo legado. Colunas: `repo_id`, `pr_id`, `linguagem`, `janela_fixa`, os componentes `dr`, `ti`, `ar`, `nr`, `n_aprovacoes`, `n_changes_requested`, `horas_ate_primeira_revisao`, `n_comentarios_conversa`, `fracao_comentarios_autor`, os índices `sar`, `sar_minmax`, `sar_winsor`, `sar_residual`, os controles `linhas_alteradas`, `arquivos_alterados`, `n_modulos_tocados`, `tipo_pr`, e as marcas `e_bot`, `e_agente_ia`, `teve_revisao_humana`, `cria_ou_remove_modulo`, `pr_grande`.
+- `metricas/metricas_modulo_janela_consolidado.csv`, uma linha por linha de `modulo_janela`: `repo_id`, `modulo`, `janela`, `linguagem`, `n_prs`, `sar_medio`, `sar_encolhido`, `b`, `b_anterior`, `crescimento_relativo`, `crescimento_absoluto`, `crescimento_por_30_dias`.
+
+| Índice | Definição |
+|---|---|
+| `sar` (principal) | Média dos ranks percentis de `dr`, `ti`, `ar` e `nr` na população principal, todas as linguagens juntas. Rank percentil `(r − 1) / (n − 1)`, com a média dos ranks nos empates |
+| `sar_minmax`, `sar_winsor` | Sensibilidades: o min-max do piloto e o min-max depois de cortar cada componente em p1 e p99 |
+| `sar_residual` | Resíduo do `sar` num OLS sobre `log1p(linhas)`, `log1p(arquivos)`, `n_modulos_tocados`, tipo do PR e repositório (dummies). Vazio no repositório com um só PR da população |
+| `sar_encolhido` | Média do `sar` dos PRs que tocaram o módulo na janela (`pr_arestas` `ok`), encolhida para a média global por `n / (n + k)`, com `k = σ²dentro / τ²entre` estimado pelo método dos momentos. Vazio sem PR ou quando a variância dentro não é estimável |
+
+Sem `[study].window_end`, ou sem PRs com janela fixa, a parte nova é pulada com um aviso (`modulo_janela` ou `pr_arestas` vazios pulam só a segunda tabela). O corte de mínimo de PRs por unidade é da análise: a tabela guarda `n_prs`.
+
 ## Etapa 11: analisar (RQ1 a RQ4)
 
 **O que faz.** Responde às perguntas de pesquisa com tabelas e gráficos, a partir dos arquivos consolidados e das métricas.

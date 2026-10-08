@@ -12,6 +12,7 @@ import httpx
 from revarq.adapters.analysis.analysis_statistics import AnalysisStatistics
 from revarq.adapters.analysis.csv_analysis_sink import CsvAnalysisSink
 from revarq.adapters.analysis.matplotlib_renderer import MatplotlibChartRenderer
+from revarq.adapters.analysis.statsmodels_residuals import StatsmodelsResiduals
 from revarq.adapters.extractors.git_commit_diff_lister import GitCommitDiffLister
 from revarq.adapters.extractors.git_commit_file_lister import GitCommitFileLister
 from revarq.adapters.extractors.git_diff_import_extractor import GitDiffImportExtractor
@@ -40,6 +41,7 @@ from revarq.adapters.storage.schemas.coupling import COUPLING_SCHEMA
 from revarq.adapters.storage.schemas.deltas import DELTAS_SCHEMA
 from revarq.adapters.storage.schemas.diff_local import DIFF_LOCAL_SCHEMA
 from revarq.adapters.storage.schemas.edges import EDGES_SCHEMA
+from revarq.adapters.storage.schemas.module_window_sar_metrics import MODULE_WINDOW_SAR_SCHEMA
 from revarq.adapters.storage.schemas.module_windows import MODULE_WINDOWS_SCHEMA
 from revarq.adapters.storage.schemas.modules import MODULE_SUMMARIES_SCHEMA, MODULES_SCHEMA
 from revarq.adapters.storage.schemas.pr_edges import PR_EDGES_SCHEMA
@@ -52,6 +54,7 @@ from revarq.adapters.storage.schemas.pull_request_files import PULL_REQUEST_FILE
 from revarq.adapters.storage.schemas.pull_request_inline_comments import INLINE_COMMENTS_SCHEMA
 from revarq.adapters.storage.schemas.pull_request_metrics import PULL_REQUEST_METRICS_SCHEMA
 from revarq.adapters.storage.schemas.pull_request_reviews import REVIEWS_SCHEMA
+from revarq.adapters.storage.schemas.pull_request_sar_metrics import PULL_REQUEST_SAR_SCHEMA
 from revarq.adapters.storage.schemas.pull_requests import PULL_REQUESTS_SCHEMA
 from revarq.adapters.storage.schemas.release_metrics import RELEASE_METRICS_SCHEMA
 from revarq.adapters.storage.schemas.releases import RELEASES_SCHEMA
@@ -94,7 +97,14 @@ from revarq.application.stages.collect_pull_requests import CollectPullRequests
 from revarq.application.stages.collect_releases import CollectReleases
 from revarq.application.stages.collect_snapshots import CollectSnapshots
 from revarq.application.stages.compute_delta import ComputeDelta, DeltaInputs
-from revarq.application.stages.compute_metrics import ComputeMetrics, MetricsInputs, MetricsOutputs
+from revarq.application.stages.compute_metrics import (
+    ComputeMetrics,
+    MetricsInputs,
+    MetricsOutputs,
+    SarMetricsInputs,
+    SarMetricsOutputs,
+    SarMetricsSetup,
+)
 from revarq.application.stages.consolidate import Consolidate
 from revarq.application.stages.define_modules import DefineModules
 from revarq.application.stages.export_csv import ExportCsv
@@ -609,7 +619,40 @@ class Container:
                 storage.writer(RELEASE_METRICS_SCHEMA, CONSOLIDATED_SUFFIX)
             ),
         )
-        return ComputeMetrics(inputs, outputs)
+        return ComputeMetrics(inputs, outputs, self._sar_setup())
+
+    def _sar_setup(self) -> SarMetricsSetup | None:
+        """A parte nova do ``compute-metrics``; sem ``[study].window_end`` ela é pulada."""
+        if self._config.study.window_end is None:
+            self.logger.info(
+                "warning: metricas_pr_sar and metricas_modulo_janela skipped: "
+                "study.window_end is not set in [study]"
+            )
+            return None
+        storage = self.storage
+
+        def reader[R](schema: Schema[R]) -> RecordReader[R]:
+            return _synchronized_reader(storage.reader(schema, CONSOLIDATED_SUFFIX))
+
+        def writer[R](schema: Schema[R]) -> RecordWriter[R]:
+            return _synchronized_writer(storage.writer(schema, CONSOLIDATED_SUFFIX))
+
+        return SarMetricsSetup(
+            SarMetricsInputs(
+                repositories=reader(REPOS_SCHEMA),
+                reviews=reader(REVIEWS_SCHEMA),
+                inline_comments=reader(INLINE_COMMENTS_SCHEMA),
+                conversation_comments=reader(CONVERSATION_COMMENTS_SCHEMA),
+                pr_edges=reader(PR_EDGES_SCHEMA),
+                module_windows=reader(MODULE_WINDOWS_SCHEMA),
+            ),
+            SarMetricsOutputs(
+                pull_request_sar=writer(PULL_REQUEST_SAR_SCHEMA),
+                module_window_sar=writer(MODULE_WINDOW_SAR_SCHEMA),
+            ),
+            StatsmodelsResiduals(),
+            self.logger,
+        )
 
     def export_csv(self) -> ExportCsv:
         files = export_files(
