@@ -12,6 +12,7 @@ from revarq.domain.errors import PermanentError
 __all__ = [
     "RateLimitStatus",
     "is_rate_limited",
+    "is_secondary_message",
     "is_secondary_rate_limit",
     "rate_limit_status",
     "retry_after_seconds",
@@ -106,6 +107,15 @@ def _has_rate_limited_error(response: HttpResponse) -> bool:
     return any(isinstance(e, dict) and e.get("type") == _RATE_LIMITED_TYPE for e in errors)
 
 
+def is_secondary_message(response: HttpResponse) -> bool:
+    """200 que traz só a mensagem de limite secundário, sem ``data`` (o GitHub as envia assim)."""
+    body = _json_object_or_none(response)
+    if body is None or "data" in body:
+        return False
+    message = body.get("message")
+    return isinstance(message, str) and _SECONDARY_MARKER in message.lower()
+
+
 def is_rate_limited(response: HttpResponse) -> bool:
     if response.status in _LIMIT_STATUSES:
         return (
@@ -114,5 +124,7 @@ def is_rate_limited(response: HttpResponse) -> bool:
             or is_secondary_rate_limit(response)
         )
     if response.status == _HTTP_OK:
-        return _budget_exhausted(response) and _has_rate_limited_error(response)
+        return (
+            _budget_exhausted(response) and _has_rate_limited_error(response)
+        ) or is_secondary_message(response)
     return False

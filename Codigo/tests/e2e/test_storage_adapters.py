@@ -21,7 +21,14 @@ from revarq.adapters.storage.schemas.coupling import COUPLING_SCHEMA
 from revarq.adapters.storage.schemas.deltas import DELTAS_SCHEMA
 from revarq.adapters.storage.schemas.edges import EDGES_SCHEMA
 from revarq.adapters.storage.schemas.progress import PROGRESS_SCHEMA
+from revarq.adapters.storage.schemas.pull_request_commits import PULL_REQUEST_COMMITS_SCHEMA
+from revarq.adapters.storage.schemas.pull_request_conversation_comments import (
+    CONVERSATION_COMMENTS_SCHEMA,
+)
+from revarq.adapters.storage.schemas.pull_request_files import PULL_REQUEST_FILES_SCHEMA
+from revarq.adapters.storage.schemas.pull_request_inline_comments import INLINE_COMMENTS_SCHEMA
 from revarq.adapters.storage.schemas.pull_request_metrics import PULL_REQUEST_METRICS_SCHEMA
+from revarq.adapters.storage.schemas.pull_request_reviews import REVIEWS_SCHEMA
 from revarq.adapters.storage.schemas.pull_requests import PULL_REQUESTS_SCHEMA
 from revarq.adapters.storage.schemas.release_metrics import RELEASE_METRICS_SCHEMA
 from revarq.adapters.storage.schemas.releases import RELEASES_SCHEMA
@@ -63,6 +70,11 @@ _MEMBER_SCHEMAS: tuple[Schema[Any], ...] = (
     REPOS_SCHEMA,
     RELEASES_SCHEMA,
     PULL_REQUESTS_SCHEMA,
+    PULL_REQUEST_FILES_SCHEMA,
+    REVIEWS_SCHEMA,
+    INLINE_COMMENTS_SCHEMA,
+    CONVERSATION_COMMENTS_SCHEMA,
+    PULL_REQUEST_COMMITS_SCHEMA,
     EDGES_SCHEMA,
     COUPLING_SCHEMA,
     DELTAS_SCHEMA,
@@ -70,6 +82,11 @@ _MEMBER_SCHEMAS: tuple[Schema[Any], ...] = (
 _CONSOLIDATED_SCHEMAS: tuple[Schema[Any], ...] = (
     RELEASES_SCHEMA,
     PULL_REQUESTS_SCHEMA,
+    PULL_REQUEST_FILES_SCHEMA,
+    REVIEWS_SCHEMA,
+    INLINE_COMMENTS_SCHEMA,
+    CONVERSATION_COMMENTS_SCHEMA,
+    PULL_REQUEST_COMMITS_SCHEMA,
     EDGES_SCHEMA,
     COUPLING_SCHEMA,
     DELTAS_SCHEMA,
@@ -165,6 +182,20 @@ def test_every_stage_runs_to_the_end_and_the_validation_passes(finished: _Run) -
     assert rows["progresso"]
 
 
+def test_the_comment_text_of_every_pull_request_arrives_untouched(finished: _Run) -> None:
+    backend = finished.backend
+    reviews = backend.reader(REVIEWS_SCHEMA, _MEMBER.value).read_all()
+    inline = backend.reader(INLINE_COMMENTS_SCHEMA, _MEMBER.value).read_all()
+    conversation = backend.reader(CONVERSATION_COMMENTS_SCHEMA, CONSOLIDATED_SUFFIX).read_all()
+
+    assert {r.body for r in reviews} == {
+        'looks good, but "mind the edge case"\nthanks \U0001f600',
+        "automated checks passed",
+    }
+    assert {r.body for r in inline} == {'why not use a set here?\r\nsee: "a, b"'}
+    assert 'why not use a set here?\r\nsee: "a, b"' in {r.body for r in conversation}
+
+
 def test_running_everything_again_changes_no_record(finished: _Run) -> None:
     before = finished.rows()
 
@@ -187,7 +218,7 @@ def test_both_adapters_produce_the_same_logical_rows(
     assert results["sqlite"] == results["csv"]
 
 
-def test_the_sqlite_adapter_writes_database_files_and_no_csv(
+def test_the_sqlite_adapter_writes_database_files_and_no_csv_data(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     run = _new_run(tmp_path / "sqlite", "sqlite", monkeypatch)
@@ -198,7 +229,9 @@ def test_the_sqlite_adapter_writes_database_files_and_no_csv(
     data_dir = run.config.run.data_dir
     names = {path.name for path in data_dir.rglob("*.sqlite")}
     assert {"revarq_P5.sqlite", "revarq_consolidado.sqlite", "revarq_final.sqlite"} <= names
-    assert list(data_dir.rglob("*.csv")) == []
+    # a única exceção é o controle de qualidade, que o protocolo (7.12) define como um CSV de log
+    csv_files = sorted(path.relative_to(data_dir).as_posix() for path in data_dir.rglob("*.csv"))
+    assert csv_files == ["logs/qc_coleta_P5.csv"]
 
 
 def test_sqlite_with_four_jobs_gives_the_same_rows_as_one_job(

@@ -32,20 +32,24 @@ def account(login: str = "alice", bot: bool = False) -> Account:
     return Account(login, is_bot_type=bot)
 
 
-def review(login: str | None, at: datetime, body: str = "") -> Review:
-    return Review(_author(login), at, body)
+def review(login: str | None, at: datetime, body: str = "", **details: Any) -> Review:
+    return Review(_author(login), at, body, **details)
 
 
-def review_comment(login: str | None, path: str, at: datetime) -> ReviewComment:
-    return ReviewComment(_author(login), path, at)
+def review_comment(
+    login: str | None, path: str, at: datetime, body: str = "", **details: Any
+) -> ReviewComment:
+    return ReviewComment(_author(login), path, at, body, **details)
 
 
-def conversation_comment(login: str | None, at: datetime) -> ConversationComment:
-    return ConversationComment(_author(login), at)
+def conversation_comment(
+    login: str | None, at: datetime, body: str = "", **details: Any
+) -> ConversationComment:
+    return ConversationComment(_author(login), at, body, **details)
 
 
-def commit(at: datetime, sha_char: str = "c") -> PullRequestCommit:
-    return PullRequestCommit(Sha(sha_char * 40), at)
+def commit(at: datetime, sha_char: str = "c", author_login: str | None = None) -> PullRequestCommit:
+    return PullRequestCommit(Sha(sha_char * 40), at, author_login)
 
 
 def changed_file(path: str, additions: int = 1, deletions: int = 0) -> ChangedFile:

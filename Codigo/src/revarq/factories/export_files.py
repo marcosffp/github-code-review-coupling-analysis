@@ -1,0 +1,102 @@
+"""Os arquivos da exportação: um por esquema coletado e por sufixo (integrante, etc.)."""
+
+from pathlib import Path
+from typing import Any, Final
+
+from revarq.adapters.storage.backend import StorageBackend
+from revarq.adapters.storage.csv.atomic_file_writer import AtomicFileWriter
+from revarq.adapters.storage.csv.csv_table_exporter import CsvTableExporter
+from revarq.adapters.storage.schema import Schema
+from revarq.adapters.storage.schemas.candidates import CANDIDATES_SCHEMA
+from revarq.adapters.storage.schemas.coupling import COUPLING_SCHEMA
+from revarq.adapters.storage.schemas.deltas import DELTAS_SCHEMA
+from revarq.adapters.storage.schemas.edges import EDGES_SCHEMA
+from revarq.adapters.storage.schemas.pull_request_commits import PULL_REQUEST_COMMITS_SCHEMA
+from revarq.adapters.storage.schemas.pull_request_conversation_comments import (
+    CONVERSATION_COMMENTS_SCHEMA,
+)
+from revarq.adapters.storage.schemas.pull_request_files import PULL_REQUEST_FILES_SCHEMA
+from revarq.adapters.storage.schemas.pull_request_inline_comments import INLINE_COMMENTS_SCHEMA
+from revarq.adapters.storage.schemas.pull_request_metrics import PULL_REQUEST_METRICS_SCHEMA
+from revarq.adapters.storage.schemas.pull_request_reviews import REVIEWS_SCHEMA
+from revarq.adapters.storage.schemas.pull_requests import PULL_REQUESTS_SCHEMA
+from revarq.adapters.storage.schemas.release_metrics import RELEASE_METRICS_SCHEMA
+from revarq.adapters.storage.schemas.releases import RELEASES_SCHEMA
+from revarq.adapters.storage.schemas.repos import REPOS_SCHEMA
+from revarq.domain.models.member import Member
+from revarq.ports.csv_export import ExportFile
+
+__all__ = ["EXPORTED_SCHEMAS", "export_files"]
+
+_MEMBER_SCHEMAS: Final[tuple[Schema[Any], ...]] = (
+    CANDIDATES_SCHEMA,
+    REPOS_SCHEMA,
+    RELEASES_SCHEMA,
+    PULL_REQUESTS_SCHEMA,
+    PULL_REQUEST_FILES_SCHEMA,
+    REVIEWS_SCHEMA,
+    INLINE_COMMENTS_SCHEMA,
+    CONVERSATION_COMMENTS_SCHEMA,
+    PULL_REQUEST_COMMITS_SCHEMA,
+    EDGES_SCHEMA,
+    COUPLING_SCHEMA,
+    DELTAS_SCHEMA,
+)
+_CONSOLIDATED_SCHEMAS: Final[tuple[Schema[Any], ...]] = (
+    *_MEMBER_SCHEMAS[1:],
+    PULL_REQUEST_METRICS_SCHEMA,
+    RELEASE_METRICS_SCHEMA,
+)
+_FINAL_SCHEMAS: Final[tuple[Schema[Any], ...]] = (REPOS_SCHEMA,)
+
+EXPORTED_SCHEMAS: Final[tuple[Schema[Any], ...]] = (
+    *_MEMBER_SCHEMAS,
+    PULL_REQUEST_METRICS_SCHEMA,
+    RELEASE_METRICS_SCHEMA,
+)
+
+
+def export_files(
+    backend: StorageBackend,
+    target_dir: Path,
+    member: Member,
+    *,
+    consolidated: str,
+    final: str,
+) -> list[ExportFile]:
+    """Os arquivos a exportar, em ordem estável: ``P1`` a ``P6``, consolidado e final.
+
+    Os arquivos do ``member`` configurado saem sempre (só o cabeçalho, se a tabela estiver vazia).
+    Os dos outros integrantes e os consolidados só saem quando têm linhas. O checkpoint
+    (``progresso``) não é dado coletado e não entra.
+    """
+    builder = _FileBuilder(backend, target_dir)
+    files: list[ExportFile] = []
+    for other in Member:
+        files += builder.files(_MEMBER_SCHEMAS, other.value, required=other is member)
+    files += builder.files(_CONSOLIDATED_SCHEMAS, consolidated, required=False)
+    files += builder.files(_FINAL_SCHEMAS, final, required=False)
+    return files
+
+
+class _FileBuilder:
+    def __init__(self, backend: StorageBackend, target_dir: Path) -> None:
+        self._backend = backend
+        self._target_dir = target_dir
+        self._writer = AtomicFileWriter()
+
+    def files(
+        self, schemas: tuple[Schema[Any], ...], suffix: str, *, required: bool
+    ) -> list[ExportFile]:
+        return [self._file(schema, suffix, required=required) for schema in schemas]
+
+    def _file[R](self, schema: Schema[R], suffix: str, *, required: bool) -> ExportFile:
+        name = f"{schema.name}_{suffix}"
+        exporter = CsvTableExporter(
+            self._backend.reader(schema, suffix),
+            schema,
+            self._target_dir / f"{name}.csv",
+            self._writer,
+            required=required,
+        )
+        return ExportFile(name, schema.name, exporter.export)

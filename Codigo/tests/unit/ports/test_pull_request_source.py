@@ -1,3 +1,4 @@
+from collections.abc import Collection
 from datetime import UTC, datetime
 
 from revarq.domain.models.pull_request import PullRequest
@@ -13,7 +14,13 @@ class _StubPullRequests:
         self.calls: list[tuple[str, datetime, datetime]] = []
 
     def merged_between(
-        self, repo: RepoId, base_branch: str, start: datetime, end: datetime
+        self,
+        repo: RepoId,
+        base_branch: str,
+        start: datetime,
+        end: datetime,
+        *,
+        known: Collection[int] = (),
     ) -> tuple[PullRequest, ...]:
         self.calls.append((base_branch, start, end))
         return (

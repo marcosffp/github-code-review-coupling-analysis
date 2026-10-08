@@ -10,6 +10,13 @@ from revarq.adapters.storage.schema import Schema
 from revarq.adapters.storage.schemas.coupling import COUPLING_SCHEMA
 from revarq.adapters.storage.schemas.deltas import DELTAS_SCHEMA
 from revarq.adapters.storage.schemas.edges import EDGES_SCHEMA
+from revarq.adapters.storage.schemas.pull_request_commits import PULL_REQUEST_COMMITS_SCHEMA
+from revarq.adapters.storage.schemas.pull_request_conversation_comments import (
+    CONVERSATION_COMMENTS_SCHEMA,
+)
+from revarq.adapters.storage.schemas.pull_request_files import PULL_REQUEST_FILES_SCHEMA
+from revarq.adapters.storage.schemas.pull_request_inline_comments import INLINE_COMMENTS_SCHEMA
+from revarq.adapters.storage.schemas.pull_request_reviews import REVIEWS_SCHEMA
 from revarq.adapters.storage.schemas.pull_requests import PULL_REQUESTS_SCHEMA
 from revarq.adapters.storage.schemas.releases import RELEASES_SCHEMA
 from revarq.adapters.storage.schemas.repos import REPOS_SCHEMA
@@ -43,7 +50,7 @@ class CsvContractLoader:
         self._backend = backend
 
     def load(self, member: Member, justified: frozenset[RepoId]) -> LoadedContract:
-        """Lê os seis arquivos ``_Pn``; erro de leitura e chave repetida viram violações.
+        """Lê os onze arquivos ``_Pn``; erro de leitura e chave repetida viram violações.
 
         Os arquivos aparecem nas violações pelo nome do schema (``pr_dados.csv``), o
         integrante já consta no relatório. A violação ``format`` cobre também os
@@ -58,6 +65,11 @@ class CsvContractLoader:
             couplings=self._read(COUPLING_SCHEMA, member, violations),
             deltas=self._read(DELTAS_SCHEMA, member, violations),
             justified_short_repos=justified,
+            files=self._read(PULL_REQUEST_FILES_SCHEMA, member, violations),
+            reviews=self._read(REVIEWS_SCHEMA, member, violations),
+            inline_comments=self._read(INLINE_COMMENTS_SCHEMA, member, violations),
+            conversation_comments=self._read(CONVERSATION_COMMENTS_SCHEMA, member, violations),
+            commits=self._read(PULL_REQUEST_COMMITS_SCHEMA, member, violations),
         )
         return LoadedContract(dataset, tuple(violations))
 

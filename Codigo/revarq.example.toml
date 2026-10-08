@@ -2,13 +2,13 @@
 
 [run]
 member = "P1"            # P1 a P6
-data_dir = "../dados"    # relativo a este arquivo
+data_dir = "../dados_coleta"  # relativo a este arquivo; a coleta nova usa uma pasta nova (../dados é do piloto)
 seed = 42                # semente de todos os sorteios
 jobs = 1                 # threads por etapa (1 a 32); --jobs N na linha de comando sobrepõe
 # pr_type_table = "tipo_pr.toml"  # opcional: tabela de tipos de PR (ver tipo_pr.example.toml)
 
 [storage]
-adapter = "csv"          # backends disponíveis: csv, sqlite
+adapter = "sqlite"       # backends: sqlite (padrão, para o censo) ou csv (reescreve arquivos inteiros por PR)
 
 [github]
 tokens_env = "GITHUB_TOKENS"          # um ou mais tokens, separados por vírgula
