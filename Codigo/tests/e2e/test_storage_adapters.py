@@ -218,7 +218,7 @@ def test_both_adapters_produce_the_same_logical_rows(
     assert results["sqlite"] == results["csv"]
 
 
-def test_the_sqlite_adapter_writes_database_files_and_no_csv(
+def test_the_sqlite_adapter_writes_database_files_and_no_csv_data(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     run = _new_run(tmp_path / "sqlite", "sqlite", monkeypatch)
@@ -229,7 +229,9 @@ def test_the_sqlite_adapter_writes_database_files_and_no_csv(
     data_dir = run.config.run.data_dir
     names = {path.name for path in data_dir.rglob("*.sqlite")}
     assert {"revarq_P5.sqlite", "revarq_consolidado.sqlite", "revarq_final.sqlite"} <= names
-    assert list(data_dir.rglob("*.csv")) == []
+    # a única exceção é o controle de qualidade, que o protocolo (7.12) define como um CSV de log
+    csv_files = sorted(path.relative_to(data_dir).as_posix() for path in data_dir.rglob("*.csv"))
+    assert csv_files == ["logs/qc_coleta_P5.csv"]
 
 
 def test_sqlite_with_four_jobs_gives_the_same_rows_as_one_job(

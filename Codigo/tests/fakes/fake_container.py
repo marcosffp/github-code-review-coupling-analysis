@@ -67,6 +67,7 @@ class FakeContainer:
         self.reasons_asked_for: list[str] = []
         self.closed = False
         self.metrics = metrics
+        self.recorded: list[tuple[str, RunSummary]] = []
 
     def __enter__(self) -> Self:
         return self
@@ -81,6 +82,9 @@ class FakeContainer:
 
     def http_metrics(self) -> HttpMetricsSnapshot | None:
         return self.metrics
+
+    def record_run_metadata(self, stage: str, summary: RunSummary) -> None:
+        self.recorded.append((stage, summary))
 
     def failure_reasons(self, stage: str) -> dict[str, str]:
         self.reasons_asked_for.append(stage)

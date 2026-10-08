@@ -3,10 +3,12 @@
 from dataclasses import dataclass, replace
 from pathlib import Path
 
+from revarq.adapters.github.graphql.in_memory_search_tally import InMemorySearchTally
 from revarq.domain.models.file_edge import FileEdge
 from revarq.domain.models.language import Language
 from revarq.domain.models.module_layout import ModuleLayout
 from revarq.domain.models.repo_id import RepoId
+from revarq.domain.models.run_metadata import RunEnvironment
 from revarq.domain.models.sha import Sha
 from revarq.factories.container import ContainerOverrides
 from tests.fakes.fake_clock import FakeClock
@@ -19,13 +21,22 @@ from tests.fakes.fake_github import (
 from tests.fakes.fake_local_code import FakeCheckout, FakeExtractor, FakeLayoutDetector
 from tests.fakes.scenario import NOW, Scenario
 
-__all__ = ["World", "build_world"]
+__all__ = ["FIXED_CODE_HASH", "World", "build_world"]
+
+FIXED_CODE_HASH = "c0de" * 10
 
 _OWNER = "acme"
 _NAMES = ("widgets", "gadgets", "gizmos", "doodads", "thingies", "whatsits")
 _DEFAULT_COUNT = 3
 _THIN_MODULES = 2
 _MERGED_PRS_24M = 200
+
+
+class _FixedEnvironment:
+    """Ambiente fixo: os testes não dependem do git nem do Node da máquina."""
+
+    def probe(self) -> RunEnvironment:
+        return RunEnvironment(FIXED_CODE_HASH, {"python": "3.12.0", "node": "v20.0.0"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,6 +65,7 @@ def build_world(count: int = _DEFAULT_COUNT, thin: frozenset[str] = frozenset())
             layouts[root] = _layout_of(base, repo, thin)
             edges[root] = sha_edges
             files[(repo, sha)] = _tracked_files(base, sha)
+    tally = InMemorySearchTally()
     extractor = FakeExtractor(edges)
     detector = FakeLayoutDetector(layouts)
     overrides = ContainerOverrides(
@@ -64,7 +76,9 @@ def build_world(count: int = _DEFAULT_COUNT, thin: frozenset[str] = frozenset())
             dict.fromkeys(repos, _MERGED_PRS_24M),
         ),
         releases=FakeReleaseSource(dict.fromkeys(repos, base.tags)),
-        pull_requests=FakePullRequestSource(dict.fromkeys(repos, base.pull_requests)),
+        pull_requests=FakePullRequestSource(dict.fromkeys(repos, base.pull_requests), tally),
+        search_tally=tally,
+        environment=_FixedEnvironment(),
         checkout=FakeCheckout(files),
         extractors=lambda _language: extractor,
         detectors=lambda _language: detector,

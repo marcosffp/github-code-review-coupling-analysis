@@ -48,3 +48,9 @@ class DataPaths:
 
     def justifications(self, member: Member) -> Path:
         return self.logs / f"justificativas_{member.value}.txt"
+
+    def collection_qc(self, member: Member) -> Path:
+        return self.logs / f"qc_coleta_{member.value}.csv"
+
+    def run_metadata(self, member: Member) -> Path:
+        return self.logs / f"metadados_{member.value}.json"

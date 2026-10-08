@@ -12,6 +12,7 @@ from revarq.application.roster import RepositoryRoster
 from revarq.application.stage_options import StageOptions
 from revarq.application.unit_error import as_unit_error
 from revarq.application.unit_of_work import RunSummary, UnitOfWorkRunner
+from revarq.domain.models.collection_qc_record import CollectionQcRecord
 from revarq.domain.models.module_layout import ModuleLayout
 from revarq.domain.models.pull_request import PullRequest
 from revarq.domain.models.pull_request_bundle import PullRequestBundle
@@ -27,6 +28,7 @@ from revarq.domain.rules.production_files import ProductionFileClassifier, produ
 from revarq.domain.rules.pull_request_type_classifier import PullRequestTypeClassifier
 from revarq.domain.sampling.delta_sample import select_delta_sample
 from revarq.domain.sampling.seeded_sampler import SeededSampler
+from revarq.ports.collection_qc_store import CollectionQcStore
 from revarq.ports.module_layout_detector import ModuleLayoutDetector
 from revarq.ports.progress_store import ProgressStore
 from revarq.ports.pull_request_source import PullRequestSource
@@ -34,6 +36,7 @@ from revarq.ports.pull_request_store import PullRequestStore
 from revarq.ports.repository_checkout import RepositoryCheckout
 from revarq.ports.repository_info import RepositoryInfoSource
 from revarq.ports.run_logger import RunLogger
+from revarq.ports.search_tally import SearchTally
 
 __all__ = ["CollectPullRequests"]
 
@@ -56,6 +59,15 @@ class CollectPullRequests:
 
     A marca de amostra de ΔI depende do repositório inteiro, então é calculada no fim, sobre os
     PRs gravados (os de antes e os novos), e só reescreve ``pr_dados`` se alguma marca mudou.
+
+    Ao fim de cada repositório coletado, a etapa grava uma linha de controle de qualidade
+    (protocolo 7.12, ``logs/qc_coleta_Pn.csv``): o número de PRs no armazenamento contra a soma
+    dos ``issueCount`` das buscas (``search_tally``), buscas no teto de 1000 e PRs truncados. A
+    soma não depende de ``known``, porque a retomada refaz as buscas, então uma coleta retomada
+    continua comparável com o total gravado (os de antes e os novos). Uma unidade que falha não
+    grava linha; a linha de uma execução anterior permanece até a próxima conclusão. Sem
+    ``qc_store`` nada é gravado; sem ``search_tally`` a soma fica desconhecida (``NA``) e o
+    controle não passa.
 
     A unidade de trabalho é o repositório titular já checado pela etapa 3 (``module_count``
     preenchido); titular selecionado sem checagem é pulado e registrado. Dado ruim de um repositório
@@ -81,6 +93,8 @@ class CollectPullRequests:
         store: PullRequestStore,
         progress: ProgressStore,
         logger: RunLogger,
+        search_tally: SearchTally | None = None,
+        qc_store: CollectionQcStore | None = None,
     ) -> None:
         self._roster = roster
         self._releases = releases
@@ -96,6 +110,8 @@ class CollectPullRequests:
         self._store = store
         self._progress = progress
         self._logger = logger
+        self._tally = search_tally
+        self._qc_store = qc_store
 
     def run(self, options: StageOptions) -> RunSummary:
         """Processa os titulares escolhidos por ``options``, um repositório por unidade."""
@@ -130,7 +146,18 @@ class CollectPullRequests:
         layouts = _LayoutCache(self._checkout, self._detector, classifier, repo)
         for pr, window in census:
             self._store.save(self._bundle_of(starter, pr, window, layouts, classifier, branch))
-        self._finish_delta_sample(repo, self._store.records_of(repo))
+        stored = self._store.records_of(repo)
+        self._finish_delta_sample(repo, stored)
+        self._record_quality(repo)
+
+    def _record_quality(self, repo: RepoId) -> None:
+        """Grava a linha de controle: lê o armazenamento de novo, já com a amostra de ΔI."""
+        if self._qc_store is None:
+            return
+        stored = self._store.records_of(repo)
+        totals = None if self._tally is None else self._tally.totals(repo)
+        truncated = sum(1 for record in stored if record.truncated)
+        self._qc_store.save(CollectionQcRecord.from_totals(repo, len(stored), truncated, totals))
 
     def _census(
         self, repo: RepoId, branch: str, known: frozenset[int]

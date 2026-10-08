@@ -9,6 +9,7 @@ from revarq.domain.models.pull_request import PullRequest
 from revarq.domain.models.repo_id import RepoId
 from revarq.domain.models.repository_metadata import RepositoryMetadata
 from revarq.domain.models.tag import Tag
+from revarq.ports.search_tally import SearchTally
 
 __all__ = [
     "FakePullRequestSource",
@@ -68,10 +69,17 @@ class FakeReleaseSource:
 
 
 class FakePullRequestSource:
-    """Devolve os PRs do período, sem os ``known``; ``requested`` guarda o que cada chamada deu."""
+    """Devolve os PRs do período, sem os ``known``; ``requested`` guarda o que cada chamada deu.
 
-    def __init__(self, prs: Mapping[RepoId, Sequence[PullRequest]]) -> None:
+    Com ``tally``, registra como uma busca real: um único subintervalo cujo total é o de todos
+    os PRs do período, ``known`` inclusive (a busca os vê; só a coleta os pula).
+    """
+
+    def __init__(
+        self, prs: Mapping[RepoId, Sequence[PullRequest]], tally: SearchTally | None = None
+    ) -> None:
         self._prs = prs
+        self._tally = tally
         self.calls = 0
         self.requested: list[tuple[int, ...]] = []
 
@@ -93,6 +101,10 @@ class FakePullRequestSource:
         ]
         found = tuple(sorted(inside, key=lambda pr: pr.number))
         self.requested.append(tuple(pr.number for pr in found))
+        if self._tally is not None:
+            searched = sum(1 for pr in candidates if _merged_in(pr, base_branch, start, end))
+            self._tally.begin(repo)
+            self._tally.record_search(repo, searched, at_cap=False)
         return found
 
 

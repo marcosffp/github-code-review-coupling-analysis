@@ -167,6 +167,7 @@ def _run(args: CliArgs, pick: Callable[[Container], Stage], stage: str) -> int:
     config = load_config(args.config_path)
     with Container(config) as container:
         summary = pick(container).run(_effective_options(args, config.run.jobs))
+        container.record_run_metadata(stage, summary)
         reasons = container.failure_reasons(stage) if summary.has_failures else {}
         metrics = container.http_metrics()
     print(format_summary(stage, summary, reasons))

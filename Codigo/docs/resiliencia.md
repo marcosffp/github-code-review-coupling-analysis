@@ -19,7 +19,7 @@ CachingClient
 | `CachingClient` | Antes de ir à rede, procura a resposta em `brutos/`. Se existe, devolve o corpo gravado e não faz requisição. |
 | `RawResponseArchive` | Grava em `brutos/` cada resposta de sucesso (status 2xx, corpo JSON objeto, sem campo `errors`). |
 | `RateLimitedClient` | Escolhe o token, controla o orçamento por token e por recurso e espera o reset. |
-| `RetryingClient` | Repete falhas temporárias com backoff exponencial e jitter. |
+| `RetryingClient` | Repete falhas temporárias com backoff exponencial e jitter. Uma resposta 200 cujo corpo não é JSON válido (por exemplo uma página HTML de um proxy) também é tratada como falha temporária. |
 | `HttpTransport` | O único ponto que fala com a rede (`httpx`). Tempo limite de `github.timeout_seconds`; erro de conexão ou de tempo limite vira `TransientError`. |
 
 ### Cache e arquivo bruto (`brutos/`)
@@ -42,7 +42,7 @@ Os tokens vêm de `GITHUB_TOKENS` (ou do nome em `github.tokens_env`), separados
 - **Escolha do token.** Usa o primeiro token da lista com orçamento acima do piso. O piso é `github.rate_limit_floor` (padrão 100), limitado a um décimo do limite do recurso (a busca tem só 30 por minuto). Um token cujo reset já passou volta a servir.
 - **Todos abaixo do piso.** Espera até o reset mais próximo do recurso, mais 1 segundo (no mínimo 1 segundo). Uma espera maior que 3.660 segundos é considerada implausível e vira `TransientError`.
 - **Limite de esperas por requisição.** `github.max_rate_limit_waits` (padrão 10). Estourado, o pedido falha com `TransientError` (`rate limit wait budget exhausted`).
-- **Resposta limitada** (403 ou 429 com orçamento zerado, com `Retry-After` ou com a mensagem de limite secundário; ou 200 com erro `RATE_LIMITED` do GraphQL e orçamento zerado): respeita `Retry-After`; no limite secundário espera 60 segundos, dobrando a cada ocorrência seguida até 900 segundos; se o reset informado já passou, espera 60 segundos; senão, tenta logo com outro token.
+- **Resposta limitada** (403 ou 429 com orçamento zerado, com `Retry-After` ou com a mensagem de limite secundário; ou 200 com erro `RATE_LIMITED` do GraphQL e orçamento zerado; ou 200 que traz só a mensagem de limite secundário, sem `data`): respeita `Retry-After`; no limite secundário espera 60 segundos, dobrando a cada ocorrência seguida até 900 segundos; se o reset informado já passou, espera 60 segundos; senão, tenta logo com outro token.
 
 Durante as esperas o comando fica parado e não imprime nada. Isso é normal.
 

@@ -4,6 +4,7 @@ import os
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from functools import cached_property
+from pathlib import Path
 from typing import Any, Final, Self
 
 import httpx
@@ -11,8 +12,11 @@ import httpx
 from revarq.adapters.analysis.analysis_statistics import AnalysisStatistics
 from revarq.adapters.analysis.csv_analysis_sink import CsvAnalysisSink
 from revarq.adapters.analysis.matplotlib_renderer import MatplotlibChartRenderer
+from revarq.adapters.github.graphql.in_memory_search_tally import InMemorySearchTally
 from revarq.adapters.github.http.http_metrics import HttpMetrics, HttpMetricsSnapshot
 from revarq.adapters.progress.record_progress_store import RecordProgressStore
+from revarq.adapters.qc.csv_collection_qc_store import CsvCollectionQcStore
+from revarq.adapters.qc.json_run_metadata_store import JsonRunMetadataStore
 from revarq.adapters.run_logging.file_run_logger import FileRunLogger
 from revarq.adapters.runner.subprocess_runner import SubprocessRunner
 from revarq.adapters.storage.analysis_loader import AnalysisLoader
@@ -45,12 +49,14 @@ from revarq.adapters.synchronized import (
     SynchronizedRunLogger,
 )
 from revarq.adapters.system.system_clock import SystemClock
+from revarq.adapters.system.system_environment_probe import SystemEnvironmentProbe
 from revarq.adapters.system.system_sleeper import SystemSleeper
 from revarq.adapters.vcs.git.git_cli_checkout import GitCliCheckout
 from revarq.adapters.vcs.git.resilient_checkout import ResilientCheckout
 from revarq.application.eligibility_chain import eligibility_chain
 from revarq.application.release_lookup import ReleaseLookup
 from revarq.application.roster import RepositoryRoster
+from revarq.application.run_metadata_recorder import RunMetadataRecorder
 from revarq.application.selection.draw import DrawRepositories
 from revarq.application.selection.github_evidence import GitHubEvidence
 from revarq.application.selection.selection_criteria import selection_criteria
@@ -66,6 +72,7 @@ from revarq.application.stages.consolidate import Consolidate
 from revarq.application.stages.extract_edges import EdgeInputs, ExtractEdges
 from revarq.application.stages.select_repositories import EvaluateCandidates, SelectRepositories
 from revarq.application.stages.validate_data import ValidateData
+from revarq.application.unit_of_work import RunSummary
 from revarq.config.app_config import AppConfig
 from revarq.config.data_paths import DataPaths
 from revarq.domain.criteria.criterion import RepositoryCriterion
@@ -74,6 +81,7 @@ from revarq.domain.models.language import Language
 from revarq.domain.models.member import Member
 from revarq.domain.models.progress_status import ProgressStatus
 from revarq.domain.models.repo_id import RepoId
+from revarq.domain.models.run_metadata import HttpActivity
 from revarq.domain.rules.ai_agent_detector import AiAgentDetector
 from revarq.domain.rules.bot_detector import BotDetector
 from revarq.domain.rules.production_files import production_files_for
@@ -91,6 +99,7 @@ from revarq.factories.roster_layout_detector import RosterLayoutDetector
 from revarq.factories.storage_factory import StorageFactory
 from revarq.factories.validation_files import justifications_reader, report_writer
 from revarq.ports.clock import Clock, Sleeper
+from revarq.ports.collection_qc_store import CollectionQcStore
 from revarq.ports.consolidation_file import ConsolidationFile
 from revarq.ports.contract_source import ContractSource
 from revarq.ports.dependency_extractor import DependencyExtractor
@@ -102,6 +111,8 @@ from revarq.ports.repository_checkout import RepositoryCheckout
 from revarq.ports.repository_info import RepositoryInfoSource
 from revarq.ports.repository_search import RepositorySearch
 from revarq.ports.run_logger import RunLogger
+from revarq.ports.run_metadata_store import RunEnvironmentProbe
+from revarq.ports.search_tally import SearchTally
 from revarq.ports.storage import RecordReader, RecordWriter
 
 __all__ = ["CONSOLIDATED_SUFFIX", "FINAL_SUFFIX", "Container", "ContainerOverrides"]
@@ -140,6 +151,8 @@ class ContainerOverrides:
     checkout: RepositoryCheckout | None = None
     extractors: _LanguageChoice[DependencyExtractor] | None = None
     detectors: _LanguageChoice[ModuleLayoutDetector] | None = None
+    search_tally: SearchTally | None = None
+    environment: RunEnvironmentProbe | None = None
 
 
 def _synchronized_reader[R](reader: RecordReader[R]) -> RecordReader[R]:
@@ -256,7 +269,12 @@ class Container:
             client=self._open_http(),
             metrics=self._metrics,
         )
-        return GitHubSourceFactory(github, client, self.logger)
+        return GitHubSourceFactory(github, client, self.logger, self.search_tally)
+
+    @cached_property
+    def search_tally(self) -> SearchTally:
+        """Onde a fonte de PRs registra as buscas; a coleta lê os totais daqui."""
+        return _chosen(self._overrides.search_tally, InMemorySearchTally)
 
     def http_metrics(self) -> HttpMetricsSnapshot | None:
         """Contadores do cliente HTTP até agora; ``None`` se o GitHub não foi usado."""
@@ -350,6 +368,8 @@ class Container:
             store=StoragePullRequestStore(self.storage, self._config.run.member.value),
             progress=self.progress,
             logger=self.logger,
+            search_tally=self.search_tally,
+            qc_store=self._qc_store,
         )
 
     def extract_edges(self) -> ExtractEdges:
@@ -397,6 +417,7 @@ class Container:
             report_writer(self.paths.validation_report(member)),
             justifications_reader(self.paths.justifications(member)),
             member,
+            quality=self._qc_store,
         )
 
     def consolidate(self) -> Consolidate:
@@ -434,6 +455,50 @@ class Container:
             MatplotlibChartRenderer(),
             CsvAnalysisSink(paths.analysis, paths.charts),
             self.logger,
+        )
+
+    def record_run_metadata(self, stage: str, summary: RunSummary) -> None:
+        """Grava em ``logs/metadados_Pn.json`` o resultado da execução da etapa (protocolo 7.11)."""
+        config = self._config
+        recorder = RunMetadataRecorder(
+            JsonRunMetadataStore(self.paths.run_metadata(config.run.member)),
+            self.clock,
+            self._environment_probe,
+            seed=config.run.seed,
+            token_env=config.github.tokens_env,
+        )
+        reasons = self.failure_reasons(stage) if summary.has_failures else {}
+        recorder.record(stage, summary, reasons, self._http_activity())
+
+    def _http_activity(self) -> HttpActivity | None:
+        snapshot = self.http_metrics()
+        if snapshot is None:
+            return None
+        return HttpActivity(
+            snapshot.requests,
+            snapshot.network_requests,
+            snapshot.retry_waits,
+            snapshot.rate_limit_waits,
+            snapshot.rate_limit_wait_seconds,
+        )
+
+    @cached_property
+    def _qc_store(self) -> CollectionQcStore:
+        return CsvCollectionQcStore(self.paths.collection_qc(self._config.run.member))
+
+    @cached_property
+    def _environment_probe(self) -> RunEnvironmentProbe:
+        extractors = self._config.extractors
+        return _chosen(
+            self._overrides.environment,
+            lambda: SystemEnvironmentProbe(
+                self._runner,
+                code_root=Path(__file__).resolve().parent,
+                git_executable=extractors.git_executable,
+                node_executable="node",
+                dependency_cruiser_version=extractors.dependency_cruiser_version,
+                typescript_version=extractors.typescript_version,
+            ),
         )
 
     @cached_property

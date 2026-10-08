@@ -44,6 +44,8 @@ Unidades de um mesmo repositório nunca rodam ao mesmo tempo, porque o clone em 
 
 **Arquivos por integrante.** Os arquivos do contrato se chamam `<tipo>_<Pn>.csv` e ficam em `dados/`. O sufixo `Pn` (`P1` a `P6`) é o `run.member` da configuração. Os consolidados terminam em `_consolidado` e a lista final de titulares é `repos_final.csv`. Todos os CSVs do contrato têm cabeçalho na primeira linha, colunas na ordem listada abaixo, datas em UTC (`2025-03-14T18:22:05Z`), razões com 4 casas, horas com 2 casas, listas separadas por `;`, indicadores `0` ou `1` e célula vazia para valor ausente. As linhas são gravadas ordenadas pela chave.
 
+**Metadados de execução.** Ao fim de cada etapa (mesmo com unidades que falharam; não se a etapa abortou), o comando grava `logs/metadados_Pn.json` (protocolo 7.11), sempre por cima, por escrita atômica. Os campos da execução mais recente são `data_da_coleta`, `codigo_hash` (o commit do código, ou `desconhecida` fora de um repositório git), `ferramentas` (`python`, `node`, `grimp`, `dependency_cruiser` e `typescript`; as duas últimas são as versões fixadas em `[extractors]`, e o que não puder ser lido vira `desconhecida`), `semente` e `variavel_do_token` (o **nome** da variável de ambiente, nunca o valor). Cada etapa tem a sua entrada em `etapas`: `executada_em`, `requisicoes`, `requisicoes_na_rede`, `acertos_de_cache`, `esperas_por_retry`, `esperas_por_rate_limit`, `segundos_de_espera_por_rate_limit` (`null` nas etapas que não usam o GitHub) e `unidades_com_falha` (cada uma com `unidade` e `motivo`). O arquivo muda a cada execução (data, hash), então não o compare byte a byte entre execuções reais.
+
 **Rede.** As etapas 1, 2 e 4 consultam a API do GitHub com os tokens. As etapas 3 a 7 também usam `git` (clone parcial e checkout em `work/`) e, nas etapas 3 e 5, os extratores. As etapas 8 a 11 só leem e gravam arquivos locais.
 
 > **Aviso:** as etapas 1, 2 e 4 consomem o rate limit dos tokens, e as etapas 3 a 7 clonam repositórios. O pipeline ainda não foi executado contra o GitHub real. Antes de uma execução completa, teste com `--only` em um ou dois repositórios.
@@ -265,6 +267,20 @@ Arquivo de produção, por linguagem:
 
 A retomada consulta o **armazenamento**, não o checkpoint: os PRs que já estão em `pr_dados` não são completados nem montados de novo (a fonte recebe os números como `known`), e a unidade só fica `ok` depois do último PR e da marca da amostra de ΔI. `--force` apaga os PRs do repositório (nas seis tabelas) e coleta tudo de novo.
 
+**Controle de qualidade da coleta (protocolo 7.12).** Ao concluir cada repositório, a etapa grava uma linha em `logs/qc_coleta_Pn.csv` (um CSV de log, também com `storage.adapter = "sqlite"`), com as colunas `repo_id`, `prs_no_armazenamento`, `soma_das_buscas`, `sobreposicoes_nas_bordas`, `buscas_no_teto_de_1000`, `prs_truncados`, `prs_anomalos` e `ok`:
+
+| Coluna | Significado |
+|---|---|
+| `prs_no_armazenamento` | PRs com linha em `pr_dados` para o repositório (os de execuções anteriores e os novos) |
+| `soma_das_buscas` | Soma do `issueCount` de cada subintervalo de busca (`NA` se a fonte não registrou as buscas) |
+| `sobreposicoes_nas_bordas` | PRs contados em duas buscas, ou na borda inicial: o qualificador `merged:` é inclusivo nas duas pontas, e a janela é `(início, fim]`. Só PRs integrados exatamente numa borda de subintervalo contam aqui; qualquer outro PR repetido ou fora da janela é anomalia |
+| `buscas_no_teto_de_1000` | Buscas cujo total chegou a 1.000 (deve ser 0). Um subintervalo com exatamente 1.000 resultados também é dividido |
+| `prs_truncados` | PRs marcados `truncado = 1` |
+| `prs_anomalos` | PRs que a busca devolveu e a coleta descartou (dado ruim, fora da janela, repetido fora das bordas) |
+| `ok` | `1` só se `prs_no_armazenamento = soma_das_buscas - sobreposicoes_nas_bordas`, `buscas_no_teto_de_1000 = 0` e `prs_truncados = 0`; senão `0` |
+
+A soma não depende da retomada: a busca é refeita inteira a cada execução (os `issueCount` incluem os PRs que já estavam gravados, que só deixam de ser completados), então uma coleta retomada continua comparável com o total gravado. Se o repositório ganhar PRs entre duas execuções, a soma passa do armazenamento e o controle reprova; use `--force` para recoletar. Uma unidade que falha não grava linha. A etapa de validação (8) relê a contagem de PRs e de truncados do armazenamento, regrava a linha e **falha (código 1)**, citando cada repositório, quando `ok` é falso ou quando um repositório com PRs não tem linha.
+
 **Falhas.** Dado ruim de um repositório (violação do contrato) falha só a unidade dele; os PRs gravados antes da falha ficam e a próxima execução continua do que falta. Falhas de rede ou rate limit esgotado também falham a unidade.
 
 **Exemplos.**
@@ -406,6 +422,8 @@ uv run revarq-validate --config revarq.toml
 ```
 
 O comando também mostra as violações como unidades que falharam e termina com **código 1** se houver alguma.
+
+Além das regras abaixo, a validação confere o controle de qualidade da coleta de PRs (`logs/qc_coleta_Pn.csv`, descrito na etapa 4): para cada repositório em que `ok` é falso, ou que tem PRs e não tem linha de controle, o relatório traz `[collection_qc_failed] qc_coleta.csv <repo_id>: <motivo>`. A validação regrava o arquivo com a contagem atual do armazenamento.
 
 **As regras.** São doze regras, e cada uma é uma classe de `domain/validation/`:
 
