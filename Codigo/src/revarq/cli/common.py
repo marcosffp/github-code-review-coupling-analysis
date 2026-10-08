@@ -25,6 +25,7 @@ __all__ = [
     "format_summary",
     "note_ignored_options",
     "parse_options",
+    "run_parsed",
     "run_stage",
     "single_step",
 ]
@@ -147,7 +148,11 @@ def run_stage(
     falhas. Códigos: 0 sem falhas, 1 com unidades que falharam ou etapa abortada, 2 para
     configuração inválida.
     """
-    args = parse_options(argv, description)
+    return run_parsed(parse_options(argv, description), pick, stage)
+
+
+def run_parsed(args: CliArgs, pick: Callable[[Container], Stage], stage: str) -> int:
+    """Como ``run_stage``, para um comando que lê os próprios argumentos (veja ``export_csv``)."""
     try:
         return _run(args, pick, stage)
     except ConfigurationError as error:

@@ -26,6 +26,7 @@ _STAGE_METHODS: Final = frozenset(
         "consolidate",
         "compute_metrics",
         "analyze",
+        "export_csv",
     }
 )
 

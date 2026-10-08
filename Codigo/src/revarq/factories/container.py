@@ -69,6 +69,7 @@ from revarq.application.stages.collect_releases import CollectReleases
 from revarq.application.stages.compute_delta import ComputeDelta, DeltaInputs
 from revarq.application.stages.compute_metrics import ComputeMetrics, MetricsInputs, MetricsOutputs
 from revarq.application.stages.consolidate import Consolidate
+from revarq.application.stages.export_csv import ExportCsv
 from revarq.application.stages.extract_edges import EdgeInputs, ExtractEdges
 from revarq.application.stages.select_repositories import EvaluateCandidates, SelectRepositories
 from revarq.application.stages.validate_data import ValidateData
@@ -90,6 +91,7 @@ from revarq.domain.rules.release_selector import ReleaseSelector
 from revarq.domain.rules.stable_tag_policy import StableTagPolicy
 from revarq.domain.sampling.seeded_sampler import SeededSampler
 from revarq.domain.validation.default_rules import default_validation_rules
+from revarq.factories.export_files import export_files
 from revarq.factories.extractor_factory import ExtractorFactory
 from revarq.factories.github_http_stack import build_http_client, read_tokens
 from revarq.factories.github_source_factory import GitHubSourceFactory
@@ -133,6 +135,10 @@ _CONSOLIDATED_SCHEMAS: Final[tuple[Schema[Any], ...]] = (
     DELTAS_SCHEMA,
 )
 _NO_REASON: Final = "no reason recorded"
+_ALREADY_CSV_NOTICE: Final = (
+    'note: storage.adapter is "csv", so the data in {data} is already CSV; '
+    "exporting canonical copies"
+)
 
 type _LanguageChoice[T] = Callable[[Language], T]
 
@@ -446,6 +452,18 @@ class Container:
             ),
         )
         return ComputeMetrics(inputs, outputs)
+
+    def export_csv(self) -> ExportCsv:
+        files = export_files(
+            self.storage,
+            self.paths.export,
+            self._config.run.member,
+            consolidated=CONSOLIDATED_SUFFIX,
+            final=FINAL_SUFFIX,
+        )
+        already_csv = self._config.storage.adapter == "csv"
+        notice = _ALREADY_CSV_NOTICE.format(data=self.paths.data) if already_csv else None
+        return ExportCsv(files, self.logger, notice)
 
     def analyze(self) -> Analyze:
         paths = self.paths

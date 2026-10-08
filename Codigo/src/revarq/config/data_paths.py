@@ -37,6 +37,10 @@ class DataPaths:
         return self.root / "logs"
 
     @property
+    def export(self) -> Path:
+        return self.root / "exportacao"
+
+    @property
     def work(self) -> Path:
         return self.root / "work"
 
