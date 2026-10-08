@@ -23,7 +23,7 @@ from tests.fakes.analysis_builders import pr_metrics, release_metrics_record
 from tests.fakes.app_config_builders import build_app_config
 from tests.fakes.contract_builders import pull_request_record, repository
 
-_REPOS = (("o/a", Language.PYTHON), ("o/b", Language.PYTHON), ("o/c", Language.JAVA))
+_REPOS = (("o/a", Language.PYTHON), ("o/b", Language.PYTHON), ("o/c", Language.TYPESCRIPT))
 _PR_TYPES = (PullRequestType.FEAT, PullRequestType.FIX, PullRequestType.REFACTOR)
 _RELEASES = 5
 _PRS = 8

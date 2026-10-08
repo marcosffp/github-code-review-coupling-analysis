@@ -29,7 +29,7 @@ def _write_all(backend: CsvStorageBackend) -> None:
         REPOS_SCHEMA,
         [
             repository("o/p", language=Language.PYTHON),
-            repository("o/j", language=Language.JAVA),
+            repository("o/j", language=Language.TYPESCRIPT),
             repository("o/r", status=RepositoryStatus.RESERVE),
         ],
     )
@@ -48,7 +48,7 @@ def test_loads_the_records_and_the_language_of_the_starters(tmp_path: Path) -> N
 
     data = AnalysisLoader(backend, _SUFFIX).load()
 
-    assert data.language_of == {repo("o/p"): Language.PYTHON, repo("o/j"): Language.JAVA}
+    assert data.language_of == {repo("o/p"): Language.PYTHON, repo("o/j"): Language.TYPESCRIPT}
     assert [record.repo_id for record in data.pr_metrics] == [repo("o/p")]
     assert [record.repo_id for record in data.release_metrics] == [repo("o/j")]
     assert [record.repo_id for record in data.pull_requests] == [repo("o/p")]

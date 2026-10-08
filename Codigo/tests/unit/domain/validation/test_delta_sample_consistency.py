@@ -168,3 +168,41 @@ def test_orphan_delta_row_does_not_flag_pull_request_of_another_repository() -> 
     }
 
     assert _result(**data) == [("delta_pr.csv", "a__b#1")]
+
+
+@pytest.mark.parametrize(
+    "ineligible",
+    [
+        {"author_is_bot": True},
+        {"author_login": "ghost"},
+        {"reviewer_count": 0, "had_human_review": False},
+        {"production_files": 0, "discussed_files": 0},
+    ],
+)
+def test_flagged_pull_request_must_pass_the_old_eligibility(ineligible: dict[str, Any]) -> None:
+    sampled = _sampled(3)
+    bad = pull_request_record(3, in_delta_sample=True, **ineligible)
+    data: dict[str, Any] = {
+        "repositories": (repository(),),
+        "pull_requests": (*sampled[:2], bad),
+        "deltas": _deltas(3),
+    }
+
+    violations = DeltaSampleConsistency().check(dataset(**data))
+
+    assert [(v.file, v.key) for v in violations] == [("pr_dados.csv", "o__r#3")]
+    assert "eligib" in violations[0].message
+
+
+def test_unflagged_ineligible_pull_requests_are_fine() -> None:
+    data: dict[str, Any] = {
+        "repositories": (repository(),),
+        "pull_requests": (
+            *_sampled(3),
+            pull_request_record(10, author_is_bot=True),
+            pull_request_record(11, had_human_review=False, reviewer_count=0),
+        ),
+        "deltas": _deltas(3),
+    }
+
+    assert _result(**data) == []

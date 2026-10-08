@@ -22,7 +22,7 @@ from tests.fakes.contract_builders import repo
 from tests.fakes.fake_analysis import FakeAnalysisSink, FakeChartRenderer, FakeStatisticalTests
 from tests.fakes.fake_run_logger import FakeRunLogger
 
-_LANGUAGES = {repo("o/j"): Language.JAVA, repo("o/p"): Language.PYTHON}
+_LANGUAGES = {repo("o/j"): Language.TYPESCRIPT, repo("o/p"): Language.PYTHON}
 
 
 def _data(records: Sequence[PullRequestMetricsRecord]) -> AnalysisInput:

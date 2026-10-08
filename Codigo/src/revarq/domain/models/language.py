@@ -6,6 +6,5 @@ __all__ = ["Language"]
 
 
 class Language(StrEnum):
-    JAVA = "java"
     TYPESCRIPT = "typescript"
     PYTHON = "python"

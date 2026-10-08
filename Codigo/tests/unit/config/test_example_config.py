@@ -17,7 +17,11 @@ def test_example_config_is_valid() -> None:
 
     assert config.run.member is Member.P1
     assert config.run.seed == 42
-    assert config.storage.adapter == "csv"
+    assert config.storage.adapter == "sqlite"
+
+
+def test_example_does_not_point_at_the_pilot_data_directory() -> None:
+    assert load_config(_EXAMPLE).run.data_dir.name == "dados_coleta"
 
 
 def test_example_github_section_uses_the_documented_defaults() -> None:
@@ -25,13 +29,7 @@ def test_example_github_section_uses_the_documented_defaults() -> None:
 
 
 def test_example_extractors_section_uses_the_documented_defaults() -> None:
-    expected = build_extractors_config(
-        depends_jar=(
-            _EXAMPLE.parent.parent / "ferramentas" / "depends" / "depends-0.9.7.jar"
-        ).resolve()
-    )
-
-    assert load_config(_EXAMPLE).extractors == expected
+    assert load_config(_EXAMPLE).extractors == build_extractors_config()
 
 
 def test_example_selection_section_uses_the_documented_defaults() -> None:
@@ -50,11 +48,8 @@ def test_example_without_pr_type_table_uses_the_default_table() -> None:
     assert load_config(_EXAMPLE).pr_type_table == DEFAULT_PR_TYPE_TABLE
 
 
-def test_example_pins_the_typescript_version_and_the_versioned_depends_jar() -> None:
-    extractors = load_config(_EXAMPLE).extractors
-
-    assert extractors.typescript_version == "5.9.3"
-    assert extractors.depends_jar.name == "depends-0.9.7.jar"
+def test_example_pins_the_typescript_version() -> None:
+    assert load_config(_EXAMPLE).extractors.typescript_version == "5.9.3"
 
 
 def test_example_run_section_documents_jobs() -> None:

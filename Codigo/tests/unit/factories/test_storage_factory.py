@@ -4,6 +4,7 @@ import pytest
 
 from revarq.adapters.storage.backend import StorageBackend
 from revarq.adapters.storage.csv.csv_storage_backend import CsvStorageBackend
+from revarq.adapters.storage.sqlite.sqlite_storage_backend import SqliteStorageBackend
 from revarq.domain.errors import ConfigurationError
 from revarq.factories.storage_factory import BackendBuilder, StorageFactory
 
@@ -12,8 +13,12 @@ def test_creates_csv_backend_by_default(tmp_path: Path) -> None:
     assert isinstance(StorageFactory().create("csv", tmp_path), CsvStorageBackend)
 
 
+def test_creates_the_sqlite_backend(tmp_path: Path) -> None:
+    assert isinstance(StorageFactory().create("sqlite", tmp_path), SqliteStorageBackend)
+
+
 def test_unknown_adapter_lists_available_ones(tmp_path: Path) -> None:
-    with pytest.raises(ConfigurationError, match="available: csv"):
+    with pytest.raises(ConfigurationError, match="available: csv, sqlite"):
         StorageFactory().create("postgres", tmp_path)
 
 

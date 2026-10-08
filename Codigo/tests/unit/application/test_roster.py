@@ -25,7 +25,7 @@ def _roster() -> RepositoryRoster:
         [
             _record("charlie", RepositoryStatus.RESERVE),
             _record("bravo", RepositoryStatus.REJECTED),
-            _record("delta", RepositoryStatus.STARTER, Language.JAVA),
+            _record("delta", RepositoryStatus.STARTER, Language.TYPESCRIPT),
             _record("alpha"),
             _record("echo", RepositoryStatus.EXTRACTOR_FAILURE),
         ]
@@ -45,7 +45,7 @@ def test_accepted_includes_starters_and_reserves_sorted() -> None:
 
 
 def test_language_of_known_repository() -> None:
-    assert _roster().language_of(RepoId("octo", "delta")) is Language.JAVA
+    assert _roster().language_of(RepoId("octo", "delta")) is Language.TYPESCRIPT
 
 
 def test_get_returns_the_record() -> None:

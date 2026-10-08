@@ -15,9 +15,8 @@ from tests.fakes.fake_analysis import FakeAnalysisSink, FakeChartRenderer, FakeS
 from tests.fakes.fake_run_logger import FakeRunLogger
 
 _LANGUAGES = {
-    repo("o/j"): Language.JAVA,
-    repo("o/p"): Language.PYTHON,
-    repo("o/t"): Language.TYPESCRIPT,
+    repo("o/j"): Language.PYTHON,
+    repo("o/p"): Language.TYPESCRIPT,
 }
 
 
@@ -47,43 +46,43 @@ def _run(
     return stats, charts, sink
 
 
-_JAVA = _repo_releases("o/j", [0.1, 0.2, 0.3, 0.4], [0.5, 0.1, 0.3, 0.2])
-_PYTHON = _repo_releases("o/p", [0.15, 0.45, 0.65], [0.15, 0.25, 0.35])
+_FIRST = _repo_releases("o/j", [0.1, 0.2, 0.3, 0.4], [0.5, 0.1, 0.3, 0.2])
+_SECOND = _repo_releases("o/p", [0.15, 0.45, 0.65], [0.15, 0.25, 0.35])
 
 
 def test_correlation_by_scope_matches_hand_computed_rho() -> None:
-    # java: postos de sar 1..4, de delta 4,1,3,2 -> d = -3,1,0,2; soma d2 = 14;
+    # python (o/j): postos de sar 1..4, de delta 4,1,3,2 -> d = -3,1,0,2; soma d2 = 14;
     #   rho = 1 - 6*14/(4*15) = -0,4.
-    # python: relação crescente perfeita -> rho = 1.
+    # typescript (o/p): relação crescente perfeita -> rho = 1.
     # geral (7 pares sem empates): postos de delta na ordem do sar = 7,2,1,5,3,4,6;
     #   d = -6,0,2,-1,2,2,1; soma d2 = 50; rho = 1 - 6*50/(7*48) = 0,107143.
-    _, _, sink = _run(_JAVA + _PYTHON, AnalysisStatistics())
+    _, _, sink = _run(_FIRST + _SECOND, AnalysisStatistics())
 
     header, rows = sink.tables["rq4_correlacao"]
     assert header == ("escopo", "rho", "p", "n", "n_ignorados")
     scopes = [row[0] for row in rows]
-    assert scopes == ["geral", "java", "python", "typescript"]
+    assert scopes == ["geral", "python", "typescript"]
     assert rows[0][1] == pytest.approx(1 - 300 / 336, abs=1e-12)
     assert rows[1][1] == pytest.approx(-0.4, abs=1e-12)
     assert rows[2][1] == pytest.approx(1.0, abs=1e-12)
-    assert [row[3] for row in rows] == [7, 4, 3, 0]
+    assert [row[3] for row in rows] == [7, 4, 3]
 
 
 def test_releases_without_both_values_are_counted_as_ignored() -> None:
     only_sar = release_metrics_record(9, "o/j", delta_i_release=None, mean_sar_period=0.9)
     only_delta = release_metrics_record(8, "o/j", delta_i_release=0.9, mean_sar_period=None)
 
-    _, _, sink = _run(_JAVA + _PYTHON + [only_sar, only_delta], FakeStatisticalTests())
+    _, _, sink = _run(_FIRST + _SECOND + [only_sar, only_delta], FakeStatisticalTests())
 
     _, rows = sink.tables["rq4_correlacao"]
-    # java: R0 + 2 incompletas; python: R0; geral: soma; typescript: sem releases.
-    assert [row[4] for row in rows] == [4, 3, 1, 0]
+    # python: R0 + 2 incompletas; typescript: R0; geral: soma.
+    assert [row[4] for row in rows] == [4, 3, 1]
 
 
 def test_only_complete_pairs_reach_the_statistics_in_release_order() -> None:
     stats = FakeStatisticalTests()
 
-    _run(_JAVA, stats)
+    _run(_FIRST, stats)
 
     assert stats.spearman_calls[0] == ([0.1, 0.2, 0.3, 0.4], [0.5, 0.1, 0.3, 0.2])
 
@@ -94,7 +93,6 @@ def test_scope_without_pairs_has_n_zero_and_no_rho() -> None:
     _, rows = sink.tables["rq4_correlacao"]
     assert rows == [
         ("geral", None, None, 0, 0),
-        ("java", None, None, 0, 0),
         ("python", None, None, 0, 0),
         ("typescript", None, None, 0, 0),
     ]
@@ -123,7 +121,7 @@ def test_regression_uses_the_documented_model_and_fills_one_row_per_term() -> No
 
     stats = FakeStatisticalTests(ols=ols)
 
-    _, _, sink = _run(_JAVA, stats)
+    _, _, sink = _run(_FIRST, stats)
 
     assert stats.ols_calls == [([0.5, 0.1, 0.3, 0.2], {"sar_medio_periodo": [0.1, 0.2, 0.3, 0.4]})]
     assert sink.tables["rq4_regressao"][1] == [("intercept", 1.0, 0.1, 0.2, 0.5, 4)]
@@ -134,7 +132,7 @@ def test_release_whose_previous_release_is_missing_is_not_a_pair() -> None:
     orphan = release_metrics_record(6, "o/j", delta_i_release=0.9, mean_sar_period=0.9)
     stats = FakeStatisticalTests()
 
-    _, _, sink = _run([*_JAVA, orphan], stats)
+    _, _, sink = _run([*_FIRST, orphan], stats)
 
     assert stats.spearman_calls[0] == ([0.1, 0.2, 0.3, 0.4], [0.5, 0.1, 0.3, 0.2])
     _, rows = sink.tables["rq4_correlacao"]
@@ -148,7 +146,7 @@ def _unestimable(y: Sequence[float], predictors: object) -> Regression:
 def test_unestimable_regression_is_logged_and_the_rest_is_still_written() -> None:
     logger = FakeRunLogger()
 
-    _, charts, sink = _run(_JAVA, FakeStatisticalTests(ols=_unestimable), logger)
+    _, charts, sink = _run(_FIRST, FakeStatisticalTests(ols=_unestimable), logger)
 
     assert sink.tables["rq4_regressao"][1] == []
     assert sink.tables["rq4_regressao"][0][0] == "termo"
@@ -182,7 +180,7 @@ def test_degenerate_data_does_not_abort_with_real_statistics(
 
 
 def test_scatter_plots_the_pairs_with_a_fit_line() -> None:
-    _, charts, _ = _run(_JAVA, FakeStatisticalTests())
+    _, charts, _ = _run(_FIRST, FakeStatisticalTests())
 
     ((spec, target),) = charts.rendered
     assert str(target) == "/fake/rq4_sar_delta_release.png"

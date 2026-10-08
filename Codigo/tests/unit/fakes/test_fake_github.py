@@ -51,7 +51,7 @@ def test_search_returns_results_of_the_language_up_to_the_limit() -> None:
 def test_search_of_unknown_language_is_empty_and_calls_are_counted() -> None:
     fake = FakeRepositorySearch({Language.PYTHON: [_REPO]})
 
-    assert fake.search(Language.JAVA, 1000, 5) == ()
+    assert fake.search(Language.TYPESCRIPT, 1000, 5) == ()
     assert fake.calls == 1
 
 
@@ -104,6 +104,17 @@ def test_pull_requests_are_filtered_by_interval_and_branch_and_ordered() -> None
 
     assert [pr.number for pr in found] == [2, 3]
     assert fake.calls == 1
+
+
+def test_known_pull_requests_are_left_out_and_what_was_returned_is_recorded() -> None:
+    first = pull_request(number=2, merged_at=_day(5))
+    second = pull_request(number=3, merged_at=_day(6))
+    fake = FakePullRequestSource({_REPO: [first, second]})
+
+    found = fake.merged_between(_REPO, "main", _day(1), _day(10), known={2})
+
+    assert [pr.number for pr in found] == [3]
+    assert fake.requested == [(3,)]
 
 
 def test_pull_requests_raise_permanent_error_for_unknown_repo() -> None:

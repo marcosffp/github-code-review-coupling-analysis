@@ -16,7 +16,7 @@ def test_structural_implementation_satisfies_port() -> None:
     stub = _StubSearch()
     search: RepositorySearch = stub
 
-    result = search.search(Language.JAVA, 100, 10)
+    result = search.search(Language.TYPESCRIPT, 100, 10)
 
     assert result == (RepoId("a", "b"),)
-    assert stub.calls == [(Language.JAVA, 100, 10)]
+    assert stub.calls == [(Language.TYPESCRIPT, 100, 10)]

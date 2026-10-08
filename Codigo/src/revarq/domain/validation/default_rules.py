@@ -8,17 +8,23 @@ Itens da seção 3.9 que não viram regra aqui, e onde cada um é garantido:
 - ``merged_at < created_at`` e arquivos discutidos acima dos alterados:
   ``PullRequestRecord``;
 - ``i`` fora de [0, 1]: ``CouplingRecord``;
+- as tabelas de detalhe do PR (arquivos, reviews, comentários e commits) são conferidas pelas
+  quatro últimas regras: filho sem PR, contagens que não batem e truncamento sem marcação;
 - chave duplicada, e coluna ou formato inválido: o ``CsvContractLoader`` as reporta como
   as violações ``duplicate_key`` e ``format``, e o escritor CSV recusa chave repetida na escrita.
 """
 
+from revarq.domain.validation.child_rows_have_pull_request import ChildRowsHavePullRequest
+from revarq.domain.validation.comment_count_matches_rows import CommentCountMatchesRows
 from revarq.domain.validation.delta_sample_consistency import DeltaSampleConsistency
 from revarq.domain.validation.edge_commits_are_known import EdgeCommitsAreKnown
 from revarq.domain.validation.edge_paths_are_relative import EdgePathsAreRelative
 from revarq.domain.validation.extractor_consistent_per_repo import ExtractorConsistentPerRepo
+from revarq.domain.validation.file_count_matches_rows import FileCountMatchesRows
 from revarq.domain.validation.instability_matches_coupling import InstabilityMatchesCoupling
 from revarq.domain.validation.minimum_pull_requests import MinimumPullRequests
 from revarq.domain.validation.starter_has_all_releases import StarterHasAllReleases
+from revarq.domain.validation.truncation_is_marked import TruncationIsMarked
 from revarq.domain.validation.validation_rule import ValidationRule
 from revarq.domain.validation.window_matches_releases import WindowMatchesReleases
 
@@ -35,4 +41,8 @@ def default_validation_rules() -> tuple[ValidationRule, ...]:
         StarterHasAllReleases(),
         MinimumPullRequests(),
         DeltaSampleConsistency(),
+        ChildRowsHavePullRequest(),
+        CommentCountMatchesRows(),
+        FileCountMatchesRows(),
+        TruncationIsMarked(),
     )

@@ -50,9 +50,7 @@ def test_loads_all_sections(tmp_path: Path) -> None:
         run=RunConfig(member=Member.P3, data_dir=(tmp_path / "dados").resolve(), seed=42),
         storage=StorageConfig(adapter="csv"),
         github=build_github_config(),
-        extractors=build_extractors_config(
-            depends_jar=(tmp_path / "ferramentas" / "depends" / "depends.jar").resolve()
-        ),
+        extractors=build_extractors_config(),
         selection=build_selection_config(),
         criteria=build_acceptance_thresholds(),
         bots=build_bots_config(),
@@ -187,16 +185,6 @@ def test_timeout_accepts_fractional_seconds(tmp_path: Path) -> None:
     assert load_config(_write(tmp_path, content)).github.timeout_seconds == 2.5
 
 
-def test_depends_jar_is_relative_to_config_file_without_requiring_it_to_exist(
-    tmp_path: Path,
-) -> None:
-    jar = load_config(_write(tmp_path, _VALID)).extractors.depends_jar
-
-    assert jar.is_absolute()
-    assert jar == (tmp_path / "ferramentas" / "depends" / "depends.jar").resolve()
-    assert not jar.exists()
-
-
 def test_missing_extractors_section_is_reported(tmp_path: Path) -> None:
     with pytest.raises(ConfigurationError, match=r"missing configuration key: extractors"):
         load_config(_write(tmp_path, with_github_section(_BASE)))
@@ -229,9 +217,9 @@ def test_invalid_git_gate_option_names_the_key(tmp_path: Path, key: str, value: 
 
 
 def test_invalid_extractors_value_is_reported(tmp_path: Path) -> None:
-    content = _VALID.replace('depends_heap = "4g"', 'depends_heap = "lots"')
+    content = _VALID.replace('typescript_version = "5.9.3"', 'typescript_version = "latest"')
 
-    with pytest.raises(ConfigurationError, match=r"extractors\.depends_heap"):
+    with pytest.raises(ConfigurationError, match=r"extractors\.typescript_version"):
         load_config(_write(tmp_path, content))
 
 
@@ -250,24 +238,34 @@ def test_invalid_selection_value_names_the_key(tmp_path: Path) -> None:
 
 
 def test_selection_value_of_the_wrong_type_names_the_key(tmp_path: Path) -> None:
-    content = _VALID.replace("prs_per_repo = 20", 'prs_per_repo = "20"')
+    content = _VALID.replace("delta_sample_size = 3", 'delta_sample_size = "3"')
 
-    with pytest.raises(ConfigurationError, match=r"selection\.prs_per_repo"):
+    with pytest.raises(ConfigurationError, match=r"selection\.delta_sample_size"):
         load_config(_write(tmp_path, content))
+
+
+def test_removed_prs_per_repo_key_is_rejected_with_the_reason(tmp_path: Path) -> None:
+    content = _VALID.replace("delta_sample_size = 3", "delta_sample_size = 3\nprs_per_repo = 20")
+
+    with pytest.raises(ConfigurationError, match=r"selection\.prs_per_repo.*census.*L1/L6/D2"):
+        load_config(_write(tmp_path, content))
+
+
+def test_ai_agent_logins_default_to_empty_and_are_loaded(tmp_path: Path) -> None:
+    assert load_config(_write(tmp_path, _VALID)).bots.ai_agent_logins == ()
+    content = _VALID.replace(
+        "extra_logins = []", 'extra_logins = []\nai_agent_logins = ["my-agent"]'
+    )
+    other = tmp_path / "other"
+    other.mkdir()
+
+    assert load_config(_write(other, content)).bots.ai_agent_logins == ("my-agent",)
 
 
 def test_extractors_timeout_accepts_fractional_seconds(tmp_path: Path) -> None:
     content = _VALID.replace("clone_timeout_seconds = 1800", "clone_timeout_seconds = 2.5")
 
     assert load_config(_write(tmp_path, content)).extractors.clone_timeout_seconds == 2.5
-
-
-@pytest.mark.parametrize("value", ["", "   "])
-def test_blank_depends_jar_is_reported(tmp_path: Path, value: str) -> None:
-    content = _VALID.replace('"../ferramentas/depends/depends.jar"', f'"{value}"')
-
-    with pytest.raises(ConfigurationError, match=r"extractors\.depends_jar"):
-        load_config(_write(tmp_path, content))
 
 
 @pytest.mark.parametrize(
@@ -284,12 +282,6 @@ def test_blank_depends_jar_is_reported(tmp_path: Path, value: str) -> None:
             "min_stable_releases = 5",
             "criteria.min_stable_releases",
             "selection.releases_per_repo",
-        ),
-        (
-            "prs_per_repo = 20",
-            "prs_per_repo = 21",
-            "selection.prs_per_repo",
-            "criteria.min_eligible_prs",
         ),
     ],
 )
@@ -335,4 +327,21 @@ def test_invalid_typescript_version_names_the_key(tmp_path: Path) -> None:
     content = _VALID.replace('typescript_version = "5.9.3"', 'typescript_version = "next"')
 
     with pytest.raises(ConfigurationError, match=r"extractors\.typescript_version"):
+        load_config(_write(tmp_path, content))
+
+
+@pytest.mark.parametrize("key", ["depends_jar", "depends_heap", "java_executable"])
+def test_removed_java_extractor_key_is_rejected_with_the_reason(tmp_path: Path, key: str) -> None:
+    content = _VALID.replace('git_executable = "git"', f'git_executable = "git"\n{key} = "x"')
+
+    with pytest.raises(ConfigurationError, match=rf"extractors\.{key}.*Java.*L15/D1"):
+        load_config(_write(tmp_path, content))
+
+
+def test_java_manifest_files_key_is_rejected_with_the_reason(tmp_path: Path) -> None:
+    content = _VALID.replace(
+        "[github.manifest_files]", '[github.manifest_files]\njava = ["pom.xml"]'
+    )
+
+    with pytest.raises(ConfigurationError, match=r"github\.manifest_files\.java.*Java.*L15/D1"):
         load_config(_write(tmp_path, content))

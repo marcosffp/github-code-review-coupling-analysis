@@ -147,13 +147,6 @@ def test_repeated_delta_key_is_a_contract_violation() -> None:
         pull_request_metrics(_small_case(), [delta(1), delta(1)])
 
 
-def test_pull_request_without_production_files_is_a_contract_violation() -> None:
-    empty = pull_request_record(1, production_files=0, discussed_files=0)
-
-    with pytest.raises(ContractViolation, match="production_files"):
-        pull_request_metrics([empty], [])
-
-
 def test_pull_request_without_modules_is_a_contract_violation() -> None:
     empty = pull_request_record(1, touched_modules=(), touched_module_count=0, total_modules=0)
 
@@ -173,3 +166,22 @@ def test_dr_and_ar_use_production_files_as_denominator() -> None:
 
     assert first.review_density == 2.0
     assert first.relative_coverage == 0.5
+
+
+def test_pull_requests_without_production_files_have_no_metrics() -> None:
+    records = [
+        *_small_case(),
+        pull_request_record(9, production_files=0, discussed_files=0),
+    ]
+
+    result = pull_request_metrics(records, [])
+
+    assert [metric.pr_id for metric in result] == [1, 2, 3]
+
+
+def test_the_score_is_fitted_only_on_pull_requests_with_production_files() -> None:
+    without = pull_request_record(9, comment_count=99, production_files=0, discussed_files=0)
+
+    assert pull_request_metrics([*_small_case(), without], []) == pull_request_metrics(
+        _small_case(), []
+    )

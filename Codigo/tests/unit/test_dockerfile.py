@@ -15,8 +15,8 @@ def _problems(dockerfile: str) -> list[str]:
         problems.append("does not use python:3.12")
     if re.search(r"apt-get install[^\n]*(?:\\\n[^\n]*)*\bgit\b", dockerfile) is None:
         problems.append("does not install git")
-    if "depends-${DEPENDS_VERSION}.jar" not in dockerfile and "depends-0.9.7.jar" not in dockerfile:
-        problems.append("does not name the jar depends-0.9.7.jar")
+    if re.search(r"jre|jdk|\bjava\b|depends", dockerfile, re.IGNORECASE) is not None:
+        problems.append("installs the removed Java extractor")
     if any(pattern.search(dockerfile) for pattern in _TOKEN_PATTERNS):
         problems.append("contains a token")
     return problems
@@ -29,10 +29,11 @@ def test_dockerfile_exists_and_passes_the_static_checks() -> None:
     assert _problems(dockerfile.read_text(encoding="utf-8")) == []
 
 
-def test_dockerfile_pins_the_depends_version_to_0_9_7() -> None:
+def test_dockerfile_installs_node_for_the_typescript_extractor() -> None:
     text = (_PROJECT / "Dockerfile").read_text(encoding="utf-8")
 
-    assert "ARG DEPENDS_VERSION=0.9.7" in text
+    assert "node:22" in text
+    assert "npx" in text
 
 
 def test_dockerignore_keeps_config_and_virtualenv_out() -> None:
@@ -42,21 +43,20 @@ def test_dockerignore_keeps_config_and_virtualenv_out() -> None:
 
 
 def test_checker_accepts_a_minimal_valid_dockerfile() -> None:
-    text = (
-        "FROM python:3.12-slim\n"
-        "RUN apt-get install -y git\n"
-        "RUN mv a /opt/depends/depends-0.9.7.jar\n"
-    )
+    text = "FROM python:3.12-slim\nRUN apt-get install -y git\n"
 
     assert _problems(text) == []
 
 
 def test_checker_reports_each_problem() -> None:
-    text = "FROM ubuntu\nENV GITHUB_TOKENS=abc\nRUN echo ghp_" + "a" * 30 + "\n"
+    text = (
+        "FROM ubuntu\nRUN apt-get install -y default-jre-headless\nENV GITHUB_TOKENS=abc\n"
+        "RUN echo ghp_" + "a" * 30 + "\n"
+    )
 
     assert _problems(text) == [
         "does not use python:3.12",
         "does not install git",
-        "does not name the jar depends-0.9.7.jar",
+        "installs the removed Java extractor",
         "contains a token",
     ]

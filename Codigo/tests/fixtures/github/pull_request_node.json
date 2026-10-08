@@ -40,7 +40,7 @@
     "pageInfo": {"hasNextPage": false, "endCursor": "Y3Vyc29yOjM="},
     "nodes": [
       {
-        "path": "src/main/java/pay/Gateway.java",
+        "path": "src/pay/gateway.py",
         "isResolved": true,
         "comments": {
           "pageInfo": {"hasNextPage": false, "endCursor": "Y3Vyc29yOjQ="},
@@ -48,12 +48,12 @@
             {
               "author": {"__typename": "User", "login": "bob"},
               "createdAt": "2025-03-02T09:30:00Z",
-              "path": "src/main/java/pay/Gateway.java"
+              "path": "src/pay/gateway.py"
             },
             {
               "author": {"__typename": "User", "login": "alice"},
               "createdAt": "2025-03-02T09:45:00Z",
-              "path": "src/main/java/pay/Gateway.java"
+              "path": "src/pay/gateway.py"
             }
           ]
         }
@@ -90,7 +90,7 @@
   "files": {
     "pageInfo": {"hasNextPage": false, "endCursor": "Y3Vyc29yOjc="},
     "nodes": [
-      {"path": "src/main/java/pay/Gateway.java", "additions": 120, "deletions": 15},
+      {"path": "src/pay/gateway.py", "additions": 120, "deletions": 15},
       {"path": "README.md", "additions": 3, "deletions": 0}
     ]
   }
