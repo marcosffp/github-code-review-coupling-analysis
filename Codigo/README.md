@@ -1,14 +1,14 @@
 # revarq
 
-Pipeline de coleta e análise do piloto do estudo "atividade de revisão de código × acoplamento entre módulos". Ele sorteia repositórios do GitHub (TypeScript e Python), coleta releases e pull requests, extrai as dependências entre arquivos, calcula as métricas (SAR, instabilidade, ΔI) e responde às perguntas de pesquisa RQ1 a RQ4 com tabelas e gráficos.
+Pipeline de coleta e análise do estudo "atividade de revisão de código × acoplamento entre módulos". Ele sorteia repositórios do GitHub (TypeScript e Python), coleta releases e todos os pull requests integrados (com o texto dos comentários), extrai as dependências entre arquivos, calcula as métricas (SAR, instabilidade, ΔI) e produz tabelas e gráficos para as perguntas de pesquisa RQ1 a RQ4.
 
 Cada etapa é um comando (`revarq-*`). As etapas só se comunicam por arquivos CSV, e rodar uma etapa de novo é seguro: ela retoma de onde parou e não duplica linhas.
 
-A definição do estudo (critérios C1 a C12, janelas, contrato de dados e decisões D1 a D8) está em [`../Artefatos/plano_piloto.md`](../Artefatos/plano_piloto.md). Estas páginas descrevem o que o código faz hoje.
+A definição do estudo do piloto (critérios C1 a C12, janelas, contrato de dados e decisões D1 a D8) está em [`../Artefatos/plano_piloto.md`](../Artefatos/plano_piloto.md). Estas páginas descrevem o que o código faz hoje, que já inclui as correções da coleta (Plano 9). **Para quem vai coletar: comece por [`docs/mudancas_da_coleta.md`](docs/mudancas_da_coleta.md)**, que resume o que mudou em relação ao piloto, como começar uma pasta de dados nova e o que ainda não está pronto.
 
 ## Estado do projeto
 
-> **O pipeline já foi executado sobre dados reais do GitHub.** Os dados coletados, as métricas (`dados/metricas/`), as tabelas de análise (`dados/analise/`), os gráficos (`dados/graficos/`) e os logs de validação (`dados/logs/`) estão versionados no repositório. O piloto cobre 46 repositórios e 920 PRs; as respostas a RQ1 a RQ4 estão em [`../Artefatos/respostas_rqs.md`](../Artefatos/respostas_rqs.md), e a forma de ler cada tabela está em [`docs/analise.md`](docs/analise.md). Para reproduzir só as métricas e a análise (etapas 10 e 11) não é preciso rede nem os arquivos de arestas: basta rodar `revarq-compute-metrics` e `revarq-analyze`. Os arquivos de arestas (ver "Dados") só são necessários para refazer as etapas 5 a 9. Ao rodar o pipeline de novo com outros repositórios, leia os arquivos em `logs/`.
+> **O piloto (a primeira coleta, agora tratada como exploratória) foi executado sobre dados reais do GitHub com a versão antiga do pipeline.** Os dados dele, as métricas (`dados/metricas/`), as tabelas de análise (`dados/analise/`), os gráficos (`dados/graficos/`) e os logs de validação (`dados/logs/`) estão versionados no repositório. O piloto cobre 46 repositórios e 920 PRs (uma amostra de PRs elegíveis por repositório, com Java incluído); o formato novo **não lê** esses arquivos, e a coleta corrigida ainda não foi executada contra o GitHub real; as respostas a RQ1 a RQ4 estão em [`../Artefatos/respostas_rqs.md`](../Artefatos/respostas_rqs.md), e a forma de ler cada tabela está em [`docs/analise.md`](docs/analise.md). Os arquivos de arestas do piloto (ver "Dados do piloto") só servem para consulta. Ao rodar o pipeline com outros repositórios, use outra pasta de dados e leia os arquivos em `logs/`.
 
 ## Requisitos
 
@@ -36,7 +36,7 @@ uv run revarq-select-repos --help
 
 ## Configuração
 
-Copie o exemplo para `revarq.toml` (o arquivo é ignorado pelo git) e ajuste pelo menos `run.member`, o integrante (`P1` a `P6`) dono dos arquivos `_Pn`:
+Copie o exemplo para `revarq.toml` (o arquivo é ignorado pelo git) e ajuste pelo menos `run.member`, o integrante (`P1` a `P6`) dono dos arquivos `_Pn`. O exemplo já aponta `run.data_dir` para uma pasta nova (`../dados_coleta`), separada da `../dados` do piloto, e usa `storage.adapter = "sqlite"`:
 
 ```bash
 cp revarq.example.toml revarq.toml
@@ -48,27 +48,27 @@ Os tokens do GitHub vêm da variável de ambiente cujo nome está em `github.tok
 export GITHUB_TOKENS="SEU_TOKEN_1,SEU_TOKEN_2"
 ```
 
-O token não vai para os arquivos de `brutos/` (só método, URL, corpo e resposta são gravados) e a leitura dos tokens não o coloca em mensagens de erro. O código só envia consultas de leitura (GET na API REST e consultas na GraphQL) e não pede escopos específicos. Não conferimos quais escopos o GitHub exige para as consultas usadas.
+O token só deve ficar nessa variável de ambiente: nunca em arquivo versionado, em log, em conversa ou em mensagem de commit. Ele não vai para os arquivos de `brutos/` (só método, URL, corpo e resposta são gravados) e a leitura dos tokens não o coloca em mensagens de erro. O código só envia consultas de leitura (GET na API REST e consultas na GraphQL) e não pede escopos específicos. Não conferimos quais escopos o GitHub exige para as consultas usadas.
 
 Seções de `revarq.example.toml`:
 
 | Seção | O que configura |
 |---|---|
 | `[run]` | Integrante (`member`), pasta de dados (`data_dir`), semente dos sorteios (`seed`, padrão 42), threads por etapa (`jobs`, de 1 a 32, padrão 1) e, opcionalmente, o arquivo da tabela de `tipo_pr` (`pr_type_table`, ver `tipo_pr.example.toml`). |
-| `[storage]` | Backend de armazenamento (`adapter`). `csv` (um arquivo por schema e por integrante) ou `sqlite` (um arquivo `revarq_<sufixo>.sqlite` por integrante dentro de `data_dir`, para escala; veja a [arquitetura](docs/arquitetura.md)). |
+| `[storage]` | Backend de armazenamento (`adapter`). `sqlite` (padrão do exemplo: um arquivo `revarq_<sufixo>.sqlite` por integrante dentro de `data_dir`, indicado para o censo; veja a [arquitetura](docs/arquitetura.md)) ou `csv` (um arquivo por schema e por integrante; cada PR gravado reescreve arquivos inteiros, então não escala para o censo). `revarq-export-csv` gera os CSVs a partir de qualquer um dos dois. |
 | `[github]` | Variável dos tokens, URLs da API, piso de rate limit, tentativas, tempo limite, tamanho da página de PRs. Subseções `[github.strategies]` (qual API cada consulta usa) e `[github.manifest_files]` (arquivos de build do critério C2). |
 | `[extractors]` | Versões do dependency-cruiser e do TypeScript, executáveis e tempos limite. |
-| `[selection]` | Quantos repositórios buscar, titulares, reservas, releases e PRs da amostra de ΔI. A coleta traz todos os PRs integrados, então não há mais `prs_per_repo`. |
+| `[selection]` | Quantos repositórios buscar, titulares, reservas, releases e PRs da amostra de ΔI (`delta_sample_size`). A coleta traz todos os PRs integrados, então não há mais `prs_per_repo` (a chave é recusada). |
 | `[criteria]` | Limiares dos critérios C1 a C12. |
 | `[bots]` | Logins extras tratados como bot (`extra_logins`) e logins de agentes de IA, além da lista padrão (`ai_agent_logins`). |
 
 Se o arquivo não existe, tem chave faltando ou valor inválido, o comando termina com o código 2 e a mensagem aponta a chave.
 
-`run.data_dir` é relativo ao arquivo de configuração. No exemplo, `../dados`: as pastas abaixo são criadas dentro dele, então os CSVs do contrato ficam em `../dados/dados/`. Para evitar o nome repetido, troque `data_dir` por outro nome.
+`run.data_dir` é relativo ao arquivo de configuração. No exemplo, `../dados_coleta`: as pastas abaixo são criadas dentro dele. Com `csv`, os CSVs do contrato ficam em `../dados_coleta/dados/`; com `sqlite`, os dados ficam nos arquivos `revarq_<sufixo>.sqlite` direto em `../dados_coleta/`. Não aponte `data_dir` para a pasta `../dados` do piloto.
 
-## Mapa das 11 etapas
+## Mapa das 11 etapas e a exportação
 
-`Pn` é o sufixo do integrante (`P1` a `P6`). Todas as etapas aceitam `--config`, `--only`, `--force` e `--jobs`. As etapas 8 a 11 aceitam as opções mas as ignoram; `--only` e `--force` avisam em stderr, e `--jobs` é ignorado em silêncio. Os detalhes de cada uma estão na página de etapas.
+`Pn` é o sufixo do integrante (`P1` a `P6`). Todas as etapas aceitam `--config`, `--only`, `--force` e `--jobs`. O comando `revarq-export-csv` (fora das 11 etapas) aceita `--config` e `--only ESQUEMA`. As etapas 8 a 11 aceitam as opções mas as ignoram; `--only` e `--force` avisam em stderr, e `--jobs` é ignorado em silêncio. Os detalhes de cada uma estão na página de etapas.
 
 | # | Script | Lê | Escreve |
 |---|---|---|---|
@@ -79,16 +79,17 @@ Se o arquivo não existe, tem chave faltando ou valor inválido, o comando termi
 | 5 | `revarq-extract-edges` | `repos_Pn.csv`, `releases_Pn.csv`, `pr_dados_Pn.csv`, clones | `dados/arestas_Pn.csv` |
 | 6 | `revarq-aggregate-coupling` | `repos_Pn.csv`, `releases_Pn.csv`, `arestas_Pn.csv`, clones | `dados/acoplamento_Pn.csv` |
 | 7 | `revarq-compute-delta` | `repos_Pn.csv`, `pr_dados_Pn.csv`, `arestas_Pn.csv`, clones | `dados/delta_pr_Pn.csv` |
-| 8 | `revarq-validate` | os seis `_Pn` do integrante e `logs/justificativas_Pn.txt` | `logs/validacao_Pn.txt` |
-| 9 | `revarq-consolidate` | os arquivos `_P1` a `_P6` | `dados/*_consolidado.csv` e `dados/repos_final.csv` |
+| 8 | `revarq-validate` | os onze `_Pn` do integrante (os seis do contrato e as cinco tabelas de detalhe do PR), `logs/qc_coleta_Pn.csv` e `logs/justificativas_Pn.txt` | `logs/validacao_Pn.txt` |
+| 9 | `revarq-consolidate` | os arquivos `_P1` a `_P6` | `*_consolidado` e `repos_final` (em `dados/*.csv` no CSV; nos bancos `revarq_consolidado.sqlite` e `revarq_final.sqlite` no SQLite) |
 | 10 | `revarq-compute-metrics` | `dados/*_consolidado.csv` | `metricas/metricas_pr_consolidado.csv` e `metricas/metricas_release_consolidado.csv` |
 | 11 | `revarq-analyze` | `metricas/*_consolidado.csv`, `dados/pr_dados_consolidado.csv`, `dados/repos_consolidado.csv` | `analise/rq*.csv` e `graficos/*.png` |
+| | `revarq-export-csv` | o armazenamento configurado (todos os esquemas coletados) | `exportacao/<esquema>_<sufixo>.csv` |
 
-A etapa 1 roda uma vez para o grupo e grava os arquivos dos seis integrantes (o plano atribui a seleção ao P6). Cada integrante copia o seu `repos_Pn.csv` e roda as etapas 2 a 8 com o seu `run.member`. A consolidação (etapa 9) precisa dos arquivos dos seis na mesma pasta. As etapas 10 e 11 rodam sobre os consolidados.
+Os caminhos `dados/*.csv` da tabela valem para o adaptador `csv`; com `sqlite` os mesmos registros ficam em tabelas com os mesmos nomes e colunas, e `exportacao/` traz os CSVs. A etapa 1 roda uma vez para o grupo e grava os arquivos dos seis integrantes (o plano atribui a seleção ao P6). Cada integrante copia o seu `repos_Pn.csv` e roda as etapas 2 a 8 com o seu `run.member`. A consolidação (etapa 9) precisa dos arquivos dos seis na mesma pasta. As etapas 10 e 11 rodam sobre os consolidados.
 
 ## Rodando
 
-> **Atenção: consumo de rate limit e de tokens.** As etapas 1, 2 e 4 fazem muitas requisições à API do GitHub, e as etapas 3 a 7 clonam repositórios com `git`. A etapa 1 avalia até 1.000 candidatos por linguagem. O pipeline controla o rate limit (troca de token e espera o reset, o que pode levar até uma hora por espera) e guarda toda resposta em `brutos/`, mas uma execução completa consome bastante da cota dos seus tokens. Teste antes com `--only` em um repositório.
+> **Atenção: consumo de rate limit e de tokens.** As etapas 1, 2 e 4 fazem muitas requisições à API do GitHub, e as etapas 3 a 7 clonam repositórios com `git`. A etapa 1 avalia até 1.000 candidatos por linguagem, e a etapa 4 agora traz **todos** os PRs integrados de cada repositório (censo), com reviews, comentários, commits e arquivos, o que custa muito mais requisições do que a amostra do piloto. O pipeline controla o rate limit (troca de token e espera o reset, o que pode levar até uma hora por espera) e guarda toda resposta em `brutos/`, mas uma execução completa consome bastante da cota dos seus tokens. Teste antes com `--only` em um repositório. Os tokens ficam só na variável de ambiente (`GITHUB_TOKENS`), nunca em chat, arquivo ou commit. A página de [mudanças da coleta](docs/mudancas_da_coleta.md#rate-limit-e-tokens) detalha isso.
 
 A ordem das etapas (cada comando em um bloco, sempre dentro de `Codigo/`):
 
@@ -124,18 +125,18 @@ Para deixar a cadeia rodando apos fechar o terminal:
 
 ```fish
 set -x GITHUB_TOKENS 'TOKEN_1,TOKEN_2,TOKEN_3'
-mkdir -p ../dados/logs
+mkdir -p ../dados_coleta/logs
 nohup fish scripts/run_pipeline.fish revarq.toml \
-  >../dados/logs/orquestrador-console.log 2>&1 &
+  >../dados_coleta/logs/orquestrador-console.log 2>&1 &
 set pipeline_pid $last_pid
 disown $pipeline_pid
 echo $pipeline_pid
 ```
 
-O termino aparece como `pipeline completed` em `../dados/logs/orquestrador.log`. Para acompanhar:
+O termino aparece como `pipeline completed` em `../dados_coleta/logs/orquestrador.log`. Para acompanhar:
 
 ```fish
-tail -f ../dados/logs/orquestrador.log
+tail -f ../dados_coleta/logs/orquestrador.log
 ```
 
 ```bash
@@ -184,6 +185,12 @@ uv run revarq-compute-metrics --config revarq.toml
 uv run revarq-analyze --config revarq.toml
 ```
 
+Para gerar os CSVs entregáveis a partir do armazenamento (necessário com `sqlite`, opcional com `csv`):
+
+```bash
+uv run revarq-export-csv --config revarq.toml
+```
+
 Para processar só um repositório (identificador `owner__name`, em minúsculas):
 
 ```bash
@@ -201,6 +208,8 @@ uv run revarq-collect-releases --config revarq.toml --only apache__kafka
 Ao final, cada comando imprime uma linha de resumo (`<etapa>: N completed, N skipped, N failed`) e uma linha por unidade que falhou, com o motivo. As etapas que usaram o GitHub (1, 2 e 4) acrescentam uma linha de métricas HTTP, descrita abaixo.
 
 ## Desempenho e paralelismo
+
+> Os números desta seção são do **piloto** (versão antiga, com amostra de PRs e Java). Servem de ordem de grandeza e não valem para o censo: a etapa 4 passa a ser a mais cara em requisições.
 
 No piloto (46 repositórios), a execução levou 34,9 h de relógio, e a soma dos comandos concluídos foi de 19,0 h. A tabela mostra onde esse tempo foi gasto, somando os seis integrantes:
 
@@ -258,11 +267,12 @@ Tudo fica abaixo de `run.data_dir`:
 | Pasta | Conteúdo |
 |---|---|
 | `brutos/` | Respostas da API do GitHub, uma por requisição. Nunca edite. Ignorada pelo git. |
-| `dados/` | CSVs do contrato por integrante (`_Pn`), os consolidados (`_consolidado`) e `repos_final.csv`. |
+| `dados/` | Só com `storage.adapter = "csv"`: CSVs do contrato por integrante (`_Pn`), os consolidados (`_consolidado`) e `repos_final.csv`. Com `sqlite` os dados ficam em `revarq_P1.sqlite` a `revarq_P6.sqlite`, `revarq_consolidado.sqlite` e `revarq_final.sqlite`, direto em `data_dir`. |
+| `exportacao/` | CSVs gerados por `revarq-export-csv`, com os cabeçalhos do contrato, qualquer que seja o backend. |
 | `metricas/` | `metricas_pr_consolidado.csv` e `metricas_release_consolidado.csv`. |
 | `analise/` | Tabelas das análises (`rq1_*.csv` a `rq4_*.csv`). |
 | `graficos/` | Gráficos em PNG (`rq1_*.png` a `rq4_*.png`). |
-| `logs/` | `execucao_Pn.log`, `progresso_Pn.csv`, `validacao_Pn.txt` e `justificativas_Pn.txt` (este último você escreve). |
+| `logs/` | `execucao_Pn.log`, `progresso_Pn.csv` (só no `csv`; no `sqlite` o checkpoint fica no banco), `qc_coleta_Pn.csv`, `metadados_Pn.json`, `validacao_Pn.txt` e `justificativas_Pn.txt` (este último você escreve). |
 | `work/` | Clones locais, um por repositório (`work/owner__name`). Não edite: o pipeline faz `checkout` forçado e `git clean` neles. |
 
 ## Testes e qualidade
@@ -295,7 +305,7 @@ Codigo/
     domain/       regras puras: modelos, critérios, métricas, validação
     ports/        interfaces (Protocols)
     application/  uma classe por etapa
-    adapters/     CSV, GitHub, git, extratores, estatística
+    adapters/     CSV, SQLite, GitHub, git, extratores, estatística
     factories/    escolha dos adapters e o Container
     config/       leitura do revarq.toml
     cli/          um comando fino por etapa
@@ -304,17 +314,18 @@ Codigo/
 
 ## Documentação
 
-- [Arquitetura](docs/arquitetura.md): camadas, portas, factories e como criar um adapter novo.
+- [Mudanças da coleta](docs/mudancas_da_coleta.md): o que mudou em relação ao piloto, como começar uma coleta nova, rate limit e o que falta.
+- [Arquitetura](docs/arquitetura.md): camadas, portas, factories, o adaptador SQLite e como criar um adapter novo.
 - [Etapas](docs/etapas.md): o que cada uma das 11 etapas lê, escreve e decide.
-- [Resiliência](docs/resiliencia.md): cadeia HTTP, checkpoint, `--force`, `--only` e o que fazer quando algo cai.
-- [Análise](docs/analise.md): como rodar e interpretar as tabelas e os gráficos.
+- [Resiliência](docs/resiliencia.md): cadeia HTTP, checkpoint por unidade e por PR, controle de qualidade, `--force`, `--only` e o que fazer quando algo cai.
+- [Análise](docs/analise.md): como rodar e interpretar as tabelas e os gráficos (ainda a análise do piloto).
 - [Extratores](docs/extratores.md): instalação e uso do dependency-cruiser e do grimp.
 - [Docker](docs/docker.md): contêiner opcional com todas as ferramentas.
 
-## Dados
+## Dados do piloto
 
-Os arquivos de arestas (`arestas_P*.csv` e `arestas_consolidado.csv`) são grandes
-demais para o GitHub e estão no Dropbox, compactados em `.csv.gz`:
+Os arquivos de arestas **do piloto** (`arestas_P*.csv` e `arestas_consolidado.csv`) são grandes
+demais para o GitHub e estão no Dropbox, compactados em `.csv.gz`. São dados exploratórios e o formato novo não os lê:
 
 **Download:** https://www.dropbox.com/scl/fo/xdiinjznexdbueytou4x6/AFc6Y54xihlkGseMVa2oJbw?rlkey=rrgv204etenf9rija3mjzqkh7&st=74s5ez0n&dl=0
 

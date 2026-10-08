@@ -1,5 +1,6 @@
 """Decorator que repete falhas temporárias com backoff exponencial e jitter."""
 
+import json
 import random
 from collections.abc import Callable
 from typing import Final
@@ -11,6 +12,7 @@ from revarq.ports.clock import Sleeper
 
 __all__ = ["RetryingClient"]
 
+_HTTP_OK: Final = 200
 _REQUEST_TIMEOUT_STATUS: Final = 408
 _SERVER_ERROR_FLOOR: Final = 500
 _MAX_EXPONENT: Final = 62  # evita overflow de float; o teto real é max_delay
@@ -18,6 +20,14 @@ _MAX_EXPONENT: Final = 62  # evita overflow de float; o teto real é max_delay
 
 def _is_retryable_status(status: int) -> bool:
     return status == _REQUEST_TIMEOUT_STATUS or status >= _SERVER_ERROR_FLOOR
+
+
+def _is_valid_json(body: bytes) -> bool:
+    try:
+        json.loads(body)
+    except ValueError:
+        return False
+    return True
 
 
 class RetryingClient:
@@ -62,6 +72,8 @@ class RetryingClient:
             return error
         if _is_retryable_status(response.status):
             return TransientError(f"HTTP {response.status} from {request.url}")
+        if response.status == _HTTP_OK and not _is_valid_json(response.body):
+            return TransientError(f"HTTP 200 with a body that is not valid JSON from {request.url}")
         return response
 
     def _delay(self, attempt: int) -> float:

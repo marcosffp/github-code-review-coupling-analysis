@@ -19,6 +19,7 @@ from revarq.ports.release_source import ReleaseSource
 from revarq.ports.repository_info import RepositoryInfoSource
 from revarq.ports.repository_search import RepositorySearch
 from revarq.ports.run_logger import RunLogger
+from revarq.ports.search_tally import SearchTally
 
 __all__ = ["GitHubSourceFactory"]
 
@@ -30,6 +31,7 @@ class _Context:
     config: GitHubConfig
     http: HttpClient
     logger: RunLogger
+    tally: SearchTally | None = None
 
     def graphql(self) -> GraphQLClient:
         return GraphQLClient(self.http, self.config.graphql_url)
@@ -56,7 +58,7 @@ def _graphql_releases(context: _Context) -> ReleaseSource:
 
 def _graphql_pull_requests(context: _Context) -> PullRequestSource:
     return GraphQLPullRequestSource(
-        context.graphql(), context.logger, context.config.pull_request_page_size
+        context.graphql(), context.logger, context.config.pull_request_page_size, context.tally
     )
 
 
@@ -86,8 +88,14 @@ def _select[T](port: str, strategy: GitHubStrategy, registry: _Registry[T], cont
 class GitHubSourceFactory:
     """Entrega a implementação de cada porta do GitHub conforme ``github.strategies``."""
 
-    def __init__(self, config: GitHubConfig, http: HttpClient, logger: RunLogger) -> None:
-        self._context = _Context(config, http, logger)
+    def __init__(
+        self,
+        config: GitHubConfig,
+        http: HttpClient,
+        logger: RunLogger,
+        tally: SearchTally | None = None,
+    ) -> None:
+        self._context = _Context(config, http, logger, tally)
 
     def repository_search(self) -> RepositorySearch:
         strategy = self._context.config.strategies.repository_search

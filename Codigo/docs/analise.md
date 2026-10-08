@@ -2,6 +2,8 @@
 
 Esta página explica como rodar a etapa 11 (`revarq-analyze`) e como ler cada tabela e cada gráfico. Voltar para o [README](../README.md). As fórmulas das métricas estão na página de [etapas](etapas.md).
 
+> **Esta análise é a do piloto.** A coleta corrigida (censo, DR sem o autor) alimenta as mesmas tabelas, mas a análise ainda não filtra bots, agentes de IA nem PRs sem revisão, usa o SAR por min-max, a janela por release e erros padrão clássicos. Os números dela sobre a coleta nova não respondem às hipóteses do protocolo novo; a análise estatística nova (SAR por ranks, residual e encolhido, erros padrão agrupados, modelos mistos, bootstrap e poder) é o Plano 10. Veja [mudanças da coleta](mudancas_da_coleta.md).
+
 ## Como rodar
 
 Antes: etapas 9 (consolidar) e 10 (métricas) concluídas.
