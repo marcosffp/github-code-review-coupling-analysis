@@ -23,7 +23,11 @@ def _valid_fields() -> dict[str, Any]:
         "merged_at": datetime(2024, 1, 3, tzinfo=UTC),
         "merge_commit_sha": Sha("a" * 40),
         "parent_sha": Sha("b" * 40),
+        "author_login": "alice",
+        "author_is_bot": False,
+        "author_is_ai_agent": False,
         "reviewer_count": 2,
+        "had_human_review": True,
         "comment_count": 5,
         "iteration_count": 1,
         "merge_time_hours": 48.0,
@@ -43,6 +47,13 @@ def test_valid_record_is_created() -> None:
     record = PullRequestRecord(**_valid_fields())
 
     assert record.touched_module_count == 2
+
+
+def test_rejects_a_blank_author_login() -> None:
+    fields = _valid_fields() | {"author_login": " "}
+
+    with pytest.raises(ContractViolation, match="author_login"):
+        PullRequestRecord(**fields)
 
 
 def test_rejects_merge_before_creation() -> None:

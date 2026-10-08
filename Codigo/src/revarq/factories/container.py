@@ -68,6 +68,7 @@ from revarq.domain.models.language import Language
 from revarq.domain.models.member import Member
 from revarq.domain.models.progress_status import ProgressStatus
 from revarq.domain.models.repo_id import RepoId
+from revarq.domain.rules.ai_agent_detector import AiAgentDetector
 from revarq.domain.rules.bot_detector import BotDetector
 from revarq.domain.rules.production_files import production_files_for
 from revarq.domain.rules.pull_request_type_classifier import PullRequestTypeClassifier
@@ -309,8 +310,8 @@ class Container:
             detector=RosterLayoutDetector(roster.starters(), self.detectors),
             bots=self._bots,
             type_classifier=PullRequestTypeClassifier(self._config.pr_type_table),
+            ai_agents=self._ai_agents,
             sampler=SeededSampler(self._config.run.seed),
-            prs_per_repo=selection.prs_per_repo,
             delta_sample_size=selection.delta_sample_size,
             records=self._writer(PULL_REQUESTS_SCHEMA),
             progress=self.progress,
@@ -415,7 +416,13 @@ class Container:
 
     @cached_property
     def _bots(self) -> BotDetector:
-        return BotDetector(self._config.bots.extra_logins)
+        # um agente de IA também é uma conta automatizada, então conta como bot nas métricas
+        logins = (*self._config.bots.extra_logins, *self._ai_agents.logins)
+        return BotDetector(logins)
+
+    @cached_property
+    def _ai_agents(self) -> AiAgentDetector:
+        return AiAgentDetector(self._config.bots.ai_agent_logins)
 
     @cached_property
     def _search_source(self) -> RepositorySearch:

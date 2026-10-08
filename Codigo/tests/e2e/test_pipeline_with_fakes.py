@@ -65,7 +65,7 @@ _STAGES_AFTER_SELECTION: tuple[_Command, ...] = (
 )
 _APPENDED_LOG = "execucao_P5.log"
 _RELEASES = 6
-_PRS_PER_REPO = 20
+_PRS_PER_REPO = 35  # censo: 30 elegíveis, 4 de bot e 1 só de testes por repositório
 
 
 @dataclass(frozen=True, slots=True)

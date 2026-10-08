@@ -23,6 +23,7 @@ from revarq.domain.models.release_record import ReleaseRecord
 from revarq.domain.models.repo_id import RepoId
 from revarq.domain.models.repository_record import RepositoryRecord
 from revarq.domain.models.repository_status import RepositoryStatus
+from revarq.domain.rules.ai_agent_detector import AiAgentDetector
 from revarq.domain.rules.bot_detector import BotDetector
 from revarq.domain.rules.production_files import production_files_for
 from revarq.domain.rules.pull_request_type_classifier import PullRequestTypeClassifier
@@ -267,7 +268,7 @@ class _Collect:
             bots=BotDetector(),
             type_classifier=PullRequestTypeClassifier(DEFAULT_PR_TYPE_TABLE),
             sampler=SeededSampler(42),
-            prs_per_repo=20,
+            ai_agents=AiAgentDetector(),
             delta_sample_size=3,
             records=synchronized_writer(self.records),
             progress=self.shared.progress,
@@ -304,7 +305,9 @@ def test_stage_4_with_four_jobs_matches_the_serial_run() -> None:
     assert parallel_summary == serial_summary
     assert len(parallel_summary.completed) == len(_NAMES)
     assert parallel.saved() == serial.saved()
-    assert len(parallel.saved()) == 20 * len(_NAMES)
+    assert len(parallel.saved()) == 35 * len(
+        _NAMES
+    )  # o censo: 6 elegíveis por janela, 4 bots e 1 só de testes
     assert parallel.shared.progress_snapshot() == serial.shared.progress_snapshot()
 
 

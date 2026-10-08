@@ -17,6 +17,7 @@ from revarq.domain.models.repo_id import RepoId
 from revarq.domain.models.repository_record import RepositoryRecord
 from revarq.domain.models.repository_status import RepositoryStatus
 from revarq.domain.models.sha import Sha
+from revarq.domain.rules.ai_agent_detector import AiAgentDetector
 from revarq.domain.rules.bot_detector import BotDetector
 from revarq.domain.rules.pull_request_type_classifier import PullRequestTypeClassifier
 from revarq.domain.rules.pull_request_type_table import DEFAULT_PR_TYPE_TABLE
@@ -65,7 +66,7 @@ class _Harness:
             bots=BotDetector(),
             type_classifier=PullRequestTypeClassifier(DEFAULT_PR_TYPE_TABLE),
             sampler=SeededSampler(42),
-            prs_per_repo=20,
+            ai_agents=AiAgentDetector(),
             delta_sample_size=3,
             records=self.records,
             progress=self.progress,
@@ -84,16 +85,59 @@ def test_the_stage_name_is_a_public_class_constant_used_for_the_checkpoint() -> 
     assert harness.progress.status_of(CollectPullRequests.STAGE, _UNIT) is ProgressStatus.OK
 
 
-def test_writes_prs_per_repo_records_with_equal_quota_per_window() -> None:
+def test_writes_every_merged_pull_request_of_the_windows_without_a_quota() -> None:
     harness = _Harness()
 
     summary = harness.run()
 
     records = harness.records.read_all()
+    in_windows = [
+        pr
+        for pr in harness.scenario.pull_requests
+        if pr.merged_at is not None
+        and harness.release_records[0].release_date
+        < pr.merged_at
+        <= harness.release_records[-1].release_date
+    ]
     assert summary == RunSummary(completed=(_UNIT,), skipped=(), failed=())
-    assert len(records) == 20
-    assert Counter(record.window.number for record in records) == {1: 4, 2: 4, 3: 4, 4: 4, 5: 4}
+    assert {record.pr_id for record in records} == {pr.number for pr in in_windows}
+    # 6 elegíveis por janela, mais 4 de bot e 1 só de testes (todos na W1 a W4)
+    assert Counter(record.window.number for record in records) == {1: 8, 2: 7, 3: 7, 4: 7, 5: 6}
     assert harness.logger.infos == []
+
+
+def test_bot_pull_requests_are_collected_and_flagged() -> None:
+    harness = _Harness()
+
+    harness.run()
+
+    bots = [record for record in harness.records.read_all() if record.author_is_bot]
+    assert len(bots) == 4
+    assert {record.author_login for record in bots} == {"dependabot[bot]"}
+    assert not any(record.author_is_ai_agent for record in bots)
+
+
+def test_pull_requests_without_human_review_are_collected_and_flagged() -> None:
+    harness = _Harness(Scenario(unreviewed_prs=3))
+
+    harness.run()
+
+    records = harness.records.read_all()
+    unreviewed = [record for record in records if not record.had_human_review]
+    assert len(unreviewed) == 3
+    assert all(record.reviewer_count == 0 for record in unreviewed)
+    assert all(record.reviewer_count >= 1 for record in records if record.had_human_review)
+
+
+def test_a_pull_request_without_production_files_is_collected_with_zero() -> None:
+    harness = _Harness()
+
+    harness.run()
+
+    only_tests = [record for record in harness.records.read_all() if record.production_files == 0]
+    assert len(only_tests) == 1
+    assert only_tests[0].changed_files == 1
+    assert only_tests[0].touched_module_count == 0
 
 
 def test_marks_exactly_the_delta_sample_size_records() -> None:
@@ -106,6 +150,18 @@ def test_marks_exactly_the_delta_sample_size_records() -> None:
     assert all(record.touched_module_count >= 1 for record in flagged)
 
 
+def test_the_delta_sample_only_takes_pull_requests_the_old_eligibility_accepts() -> None:
+    harness = _Harness(Scenario(unreviewed_prs=10))
+
+    harness.run()
+
+    flagged = [record for record in harness.records.read_all() if record.in_delta_sample]
+    assert len(flagged) == 3
+    assert all(not record.author_is_bot for record in flagged)
+    assert all(record.had_human_review for record in flagged)
+    assert all(record.production_files >= 1 for record in flagged)
+
+
 def test_records_carry_the_member_and_the_release_layout() -> None:
     harness = _Harness()
 
@@ -115,7 +171,7 @@ def test_records_carry_the_member_and_the_release_layout() -> None:
         assert record.member is Member.P2
         assert record.total_modules == len(MODULES)
         assert set(record.touched_modules) <= set(MODULES)
-        assert record.touched_module_count == 1
+        assert record.touched_module_count == (1 if record.production_files else 0)
 
 
 def test_each_pull_request_falls_in_the_window_of_its_merge_date() -> None:
@@ -126,25 +182,6 @@ def test_each_pull_request_falls_in_the_window_of_its_merge_date() -> None:
     for record in harness.records.read_all():
         window = record.window.number
         assert releases[window - 1].release_date < record.merged_at <= releases[window].release_date
-
-
-def test_only_eligible_pull_requests_are_written() -> None:
-    harness = _Harness()
-    harness.run()
-    eligible = {
-        pr.number
-        for pr in harness.scenario.pull_requests
-        if pr.author is not None and not pr.author.is_bot_type
-    }
-
-    written = {record.pr_id for record in harness.records.read_all()}
-
-    assert written <= eligible
-    assert all(
-        any(file.path.startswith("widgets/") for file in pr.files)
-        for pr in harness.scenario.pull_requests
-        if pr.number in written
-    )
 
 
 def test_takes_one_snapshot_per_closing_release() -> None:
@@ -158,24 +195,30 @@ def test_takes_one_snapshot_per_closing_release() -> None:
     assert set(shas) == closing
 
 
-def test_fewer_eligible_pull_requests_writes_them_all_and_logs_it() -> None:
-    harness = _Harness(Scenario(window_counts=(2, 2, 2, 2, 2)))
+def test_a_short_delta_sample_still_writes_every_pull_request_and_logs_it() -> None:
+    harness = _Harness(Scenario(window_counts=(1, 0, 0, 0, 0)))
 
     summary = harness.run()
 
-    assert len(harness.records.read_all()) == 10
+    records = harness.records.read_all()
     assert summary.completed == (_UNIT,)
-    assert harness.logger.infos == [f"{_UNIT}: only 10 eligible pull requests (expected 20)"]
+    assert len(records) == 1 + 4 + 1  # 1 elegível, 4 de bot e 1 só de testes
+    assert sum(record.in_delta_sample for record in records) == 1
+    assert harness.logger.infos == [
+        f"{_UNIT}: only 1 eligible pull requests for the delta sample (expected 3; 1 eligible of 6)"
+    ]
 
 
-def test_no_eligible_pull_requests_writes_nothing_and_logs_it() -> None:
+def test_without_eligible_pull_requests_everything_is_still_written() -> None:
     harness = _Harness(Scenario(window_counts=(0, 0, 0, 0, 0)))
 
     summary = harness.run()
 
-    assert harness.records.read_all() == []
+    records = harness.records.read_all()
     assert summary.completed == (_UNIT,)
-    assert harness.logger.infos == [f"{_UNIT}: only 0 eligible pull requests (expected 20)"]
+    assert len(records) == 5
+    assert not any(record.in_delta_sample for record in records)
+    assert len(harness.logger.infos) == 1
 
 
 def test_nothing_is_logged_as_short_when_the_unit_fails() -> None:
@@ -194,7 +237,11 @@ def test_the_delta_sample_uses_the_delta_label_derived_per_repository() -> None:
     harness = _Harness()
     harness.run()
     records = harness.records.read_all()
-    unflagged = [replace(record, in_delta_sample=False) for record in records]
+    unflagged = [
+        replace(record, in_delta_sample=False)
+        for record in records
+        if not record.author_is_bot and record.had_human_review and record.production_files >= 1
+    ]
 
     expected = select_delta_sample(unflagged, 3, SeededSampler(42).derive("delta:acme__widgets"))
 

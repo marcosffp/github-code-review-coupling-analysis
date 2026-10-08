@@ -238,10 +238,28 @@ def test_invalid_selection_value_names_the_key(tmp_path: Path) -> None:
 
 
 def test_selection_value_of_the_wrong_type_names_the_key(tmp_path: Path) -> None:
-    content = _VALID.replace("prs_per_repo = 20", 'prs_per_repo = "20"')
+    content = _VALID.replace("delta_sample_size = 3", 'delta_sample_size = "3"')
 
-    with pytest.raises(ConfigurationError, match=r"selection\.prs_per_repo"):
+    with pytest.raises(ConfigurationError, match=r"selection\.delta_sample_size"):
         load_config(_write(tmp_path, content))
+
+
+def test_removed_prs_per_repo_key_is_rejected_with_the_reason(tmp_path: Path) -> None:
+    content = _VALID.replace("delta_sample_size = 3", "delta_sample_size = 3\nprs_per_repo = 20")
+
+    with pytest.raises(ConfigurationError, match=r"selection\.prs_per_repo.*census.*L1/L6/D2"):
+        load_config(_write(tmp_path, content))
+
+
+def test_ai_agent_logins_default_to_empty_and_are_loaded(tmp_path: Path) -> None:
+    assert load_config(_write(tmp_path, _VALID)).bots.ai_agent_logins == ()
+    content = _VALID.replace(
+        "extra_logins = []", 'extra_logins = []\nai_agent_logins = ["my-agent"]'
+    )
+    other = tmp_path / "other"
+    other.mkdir()
+
+    assert load_config(_write(other, content)).bots.ai_agent_logins == ("my-agent",)
 
 
 def test_extractors_timeout_accepts_fractional_seconds(tmp_path: Path) -> None:
@@ -264,12 +282,6 @@ def test_extractors_timeout_accepts_fractional_seconds(tmp_path: Path) -> None:
             "min_stable_releases = 5",
             "criteria.min_stable_releases",
             "selection.releases_per_repo",
-        ),
-        (
-            "prs_per_repo = 20",
-            "prs_per_repo = 21",
-            "selection.prs_per_repo",
-            "criteria.min_eligible_prs",
         ),
     ],
 )

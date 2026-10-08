@@ -13,8 +13,10 @@ from revarq.domain.models.repo_id import RepoId
 from revarq.domain.models.sha import Sha
 from revarq.domain.models.window_index import WindowIndex
 from revarq.domain.review_activity.review_activity import ReviewActivity
+from revarq.domain.rules.ai_agent_detector import AiAgentDetector
+from revarq.domain.rules.bot_detector import BotDetector
 from revarq.domain.rules.production_files import production_files_for
-from tests.fakes.builders import changed_file, pull_request
+from tests.fakes.builders import account, changed_file, pull_request
 
 _REPO = RepoId("acme", "widgets")
 _LAYOUT = ModuleLayout({"pkg/api": "api", "pkg/core": "core", "pkg/db": "db"})
@@ -50,6 +52,8 @@ def _build(in_delta_sample: bool = False, **overrides: object) -> PullRequestRec
         _LAYOUT,
         production_files_for(Language.PYTHON),
         in_delta_sample,
+        bots=BotDetector(),
+        ai_agents=AiAgentDetector(),
     )
 
 
@@ -65,6 +69,64 @@ def test_copies_the_identity_and_pull_request_fields() -> None:
     assert record.merge_commit_sha == Sha("a" * 40)
     assert record.parent_sha == Sha("b" * 40)
     assert record.pr_type is PullRequestType.FIX
+
+
+def test_human_author_without_flags() -> None:
+    record = _build()
+
+    assert record.author_login == "alice"
+    assert (record.author_is_bot, record.author_is_ai_agent) == (False, False)
+
+
+def test_bot_author_is_flagged_not_dropped() -> None:
+    record = _build(author=account("dependabot[bot]", bot=True))
+
+    assert record.author_login == "dependabot[bot]"
+    assert (record.author_is_bot, record.author_is_ai_agent) == (True, False)
+
+
+def test_ai_agent_author_is_flagged() -> None:
+    record = _build(author=account("copilot-swe-agent"))
+
+    assert record.author_is_ai_agent is True
+
+
+def test_ghost_author_is_recorded_as_ghost() -> None:
+    record = _build(author=None)
+
+    assert record.author_login == "ghost"
+    assert (record.author_is_bot, record.author_is_ai_agent) == (False, False)
+
+
+def test_had_human_review_follows_the_human_reviewer_count() -> None:
+    assert _build().had_human_review is True
+    unreviewed = ReviewActivity(
+        reviewer_count=0,
+        comment_count=0,
+        iteration_count=0,
+        merge_time_hours=1.0,
+        changed_files=3,
+        production_files=2,
+        discussed_files=0,
+        changed_lines=40,
+    )
+    pr = pull_request(number=8, files=(changed_file("pkg/core/a.py"),))
+
+    record = build_pull_request_record(
+        pr,
+        _REPO,
+        Member.P3,
+        WindowIndex(2),
+        unreviewed,
+        PullRequestType.FIX,
+        _LAYOUT,
+        production_files_for(Language.PYTHON),
+        False,
+        bots=BotDetector(),
+        ai_agents=AiAgentDetector(),
+    )
+
+    assert record.had_human_review is False
 
 
 def test_copies_the_review_activity() -> None:

@@ -177,10 +177,10 @@ Cuidados:
 
 | Arquivo | Conteúdo |
 |---|---|
-| `execucao_Pn.log` | Texto, uma linha por evento, sempre acrescentada (nunca apagada). Formato: `2025-03-14T18:22:05Z INFO <mensagem>` ou `... FAILURE <unidade>: <motivo>`. Guarda a ordem dos sorteios, as promoções de reserva, os motivos das falhas e avisos como `only 17 eligible pull requests`. |
+| `execucao_Pn.log` | Texto, uma linha por evento, sempre acrescentada (nunca apagada). Formato: `2025-03-14T18:22:05Z INFO <mensagem>` ou `... FAILURE <unidade>: <motivo>`. Guarda a ordem dos sorteios, as promoções de reserva, os motivos das falhas e avisos como `only 1 eligible pull requests for the delta sample`. |
 | `progresso_Pn.csv` | O checkpoint, descrito acima. |
 | `validacao_Pn.txt` | O relatório da validação (`OK` ou uma linha por violação). Sobrescrito a cada execução. |
-| `justificativas_Pn.txt` | Escrito por você: repositórios com menos de 20 PRs aceitos com justificativa. |
+| `justificativas_Pn.txt` | Escrito por você: repositórios com menos de 20 PRs coletados aceitos com justificativa. |
 
 Para listar o que falhou em um integrante:
 

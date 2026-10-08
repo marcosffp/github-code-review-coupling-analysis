@@ -187,9 +187,9 @@ uv run revarq-check-repo --config revarq.toml --force
 
 > As etapas 4 a 7 só processam titulares já checados (com `n_modulos` preenchido). Um titular selecionado e ainda não checado é pulado, com uma linha no log: `skipped, not checked yet (run revarq-check-repo)`.
 
-## Etapa 4: coletar e amostrar os PRs
+## Etapa 4: coletar todos os PRs integrados (censo)
 
-**O que faz.** Para cada titular checado, busca os PRs integrados nas 5 janelas, aplica as regras de elegibilidade, sorteia 20 PRs (cerca de 4 por janela), calcula as métricas diretas de cada um e sorteia 3 para a amostra de ΔI.
+**O que faz.** Para cada titular checado, busca **todos** os PRs integrados na branch padrão nas 5 janelas, de qualquer autor, com ou sem revisão, calcula as métricas diretas de cada um e marca autores bot e agentes de IA em vez de descartá-los (L1, L6, D2 do protocolo). Não há amostra por repositório nem filtro de elegibilidade na coleta. A população analítica é definida depois, no cálculo. Só sorteia 3 PRs para a amostra de ΔI, e essa amostra ainda sai dos PRs que satisfazem a regra antiga de elegibilidade (abaixo).
 
 ```bash
 uv run revarq-collect-prs --config revarq.toml
@@ -197,11 +197,11 @@ uv run revarq-collect-prs --config revarq.toml
 
 **Lê.** `repos_Pn.csv`, `releases_Pn.csv`, a API do GitHub (precisa de token) e os clones (para o layout de módulos).
 
-**Escreve.** `dados/pr_dados_Pn.csv`, substituindo as linhas do repositório. Colunas: `repo_id`, `pr_id`, `integrante`, `janela`, `created_at`, `merged_at`, `merge_commit_sha`, `parent_sha`, `n_revisores`, `n_comentarios`, `n_iteracoes`, `tempo_merge_h`, `arquivos_alterados`, `n_arquivos_producao`, `arquivos_discutidos`, `linhas_alteradas`, `tipo_pr`, `modulos_tocados`, `n_modulos_tocados`, `total_modulos`, `amostra_delta`.
+**Escreve.** `dados/pr_dados_Pn.csv`, substituindo as linhas do repositório. Colunas: `repo_id`, `pr_id`, `integrante`, `janela`, `created_at`, `merged_at`, `merge_commit_sha`, `parent_sha`, `autor_login`, `autor_e_bot`, `autor_e_agente_ia`, `n_revisores`, `teve_revisao_humana`, `n_comentarios`, `n_iteracoes`, `tempo_merge_h`, `arquivos_alterados`, `n_arquivos_producao`, `arquivos_discutidos`, `linhas_alteradas`, `tipo_pr`, `modulos_tocados`, `n_modulos_tocados`, `total_modulos`, `amostra_delta`.
 
-**Coleta.** Busca (GraphQL) os PRs integrados na branch padrão com `merged_at` em `(R0, R5]`. A busca é dividida em intervalos de tempo para ficar abaixo do teto de 1.000 resultados por consulta. Todos os PRs do intervalo vêm completos (reviews, comentários, commits e arquivos), não só os sorteados.
+**Coleta.** Busca (GraphQL) os PRs integrados na branch padrão com `merged_at` em `(R0, R5]`. A busca é dividida em intervalos de tempo para ficar abaixo do teto de 1.000 resultados por consulta. Todos os PRs do intervalo vêm completos (reviews, comentários, commits e arquivos) e todos são gravados. Ficam de fora só os que não pertencem ao censo: não integrados, de outra base, sem o commit de merge ou o pai (não dá para extrair o código deles) e fora das janelas.
 
-**Elegibilidade.** As regras valem nesta ordem, e a primeira que reprova tira o PR:
+**Elegibilidade (só para a amostra de ΔI e para o C9).** A coleta não usa mais estas regras. Elas continuam definindo de quais PRs sai a amostra de ΔI (para o cálculo do piloto seguir funcionando até o Plano 10) e o critério C9 da seleção. Valem nesta ordem, e a primeira que reprova tira o PR:
 
 1. Integrado na branch padrão, com o commit de merge e o commit pai conhecidos.
 2. O autor não é bot.
@@ -215,9 +215,7 @@ Arquivo de produção, por linguagem:
 | TypeScript | `.ts`, `.tsx`, `.mts` e `.cts`, exceto declarações (`.d.ts`), `*.config.ts`, arquivos com `.test.` ou `.spec.` no nome e pastas `__tests__`, `__mocks__`, `test`, `tests`, `e2e` e `fixtures` |
 | Python | `.py`, exceto pastas `tests`, `test`, `testing`, `docs`, `examples` e `benchmarks`, e arquivos `conftest.py`, `setup.py`, `noxfile.py`, `tests.py`, `test.py`, `test_*.py`, `*_test.py` e `*_tests.py` |
 
-**Sorteio dos 20.** O sorteador é derivado da semente com o rótulo `prs:<repo_id>`. A cota é `20 ÷ 5 janelas = 4` por janela, sorteada entre os elegíveis de cada janela. Uma janela com menos de 4 elegíveis entrega o que tem, e as vagas que sobram são sorteadas entre os elegíveis restantes de todas as janelas. O resultado sai ordenado pelo número do PR. Se houver menos de 20 elegíveis, o log registra `only N eligible pull requests (expected 20)` e a etapa grava os que há. A validação (etapa 8) vai exigir 20 por repositório, salvo justificativa.
-
-**Amostra de ΔI.** Entre os PRs sorteados com `n_modulos_tocados` maior ou igual a 1, sorteia 3 (`selection.delta_sample_size`, sorteador derivado com o rótulo `delta:<repo_id>`). Eles recebem `amostra_delta = 1`; os outros, `0`.
+**Amostra de ΔI.** Entre os PRs coletados que satisfazem a regra de elegibilidade acima e têm `n_modulos_tocados` maior ou igual a 1, sorteia 3 (`selection.delta_sample_size`, sorteador derivado com o rótulo `delta:<repo_id>`). Eles recebem `amostra_delta = 1`; os outros, `0`. Com menos de 3 candidatos, o log registra `only N eligible pull requests for the delta sample (expected 3; ...)` e a etapa grava os que há. O sorteio de 20 PRs por repositório (`selection.prs_per_repo`) deixou de existir; a chave no `revarq.toml` é recusada.
 
 **Colunas calculadas.**
 
@@ -225,6 +223,10 @@ Arquivo de produção, por linguagem:
 |---|---|
 | `janela` | `W1` a `W5`, pela data de `merged_at` e as datas das releases |
 | `parent_sha` | Primeiro pai do commit de merge |
+| `autor_login` | Login do autor do PR; `ghost` quando a conta foi removida |
+| `autor_e_bot` | `1` se o autor é bot (tipo `Bot`, login terminado em `[bot]`, `bots.extra_logins` ou agente de IA) |
+| `autor_e_agente_ia` | `1` se o login do autor está na lista de agentes de IA: a lista padrão (`copilot-swe-agent`, `devin-ai-integration[bot]`, `chatgpt-codex-connector[bot]`) somada a `bots.ai_agent_logins` |
+| `teve_revisao_humana` | `1` se houve review ou comentário inline de humano que não é o autor (`n_revisores` maior ou igual a 1) |
 | `n_revisores` | Humanos distintos com review ou comentário de revisão, sem o autor, bots e contas removidas |
 | `n_comentarios` | Comentários de revisão inline mais comentários da conversa de humanos que **não são o autor do PR** (login comparado sem diferenciar maiúsculas); bots e contas removidas ficam de fora, e o texto de um review não é contado (L5 do protocolo; ver [o que mudou em relação ao piloto](#o-que-mudou-em-relacao-ao-piloto)) |
 | `n_iteracoes` | Commits do PR com data posterior ao primeiro review de um humano que não é o autor (D4). Sem review, 0 |
@@ -388,8 +390,8 @@ O comando também mostra as violações como unidades que falharam e termina com
 | `edge_paths_are_relative` | Origem e destino das arestas são caminhos relativos: sem espaços nas pontas, sem `/` ou `\` no início, sem letra de unidade, sem `~`, sem `://` e sem segmento `..`. |
 | `extractor_consistent_per_repo` | Cada repositório tem um único extrator, igual em `arestas` e `acoplamento`, e nunca vazio. |
 | `starter_has_all_releases` | Todo titular tem `R0` a `R5` em `releases` e em `acoplamento`, o `commit_sha` do acoplamento é o da release e não há índice além de `R5`. |
-| `minimum_pull_requests` | Todo titular tem pelo menos 20 PRs, salvo justificativa. |
-| `delta_sample_consistency` | `amostra_delta = 1` se e somente se há linha em `delta_pr`, não há `delta_pr` sem PR e cada titular tem exatamente 3 PRs na amostra. |
+| `minimum_pull_requests` | Todo titular tem pelo menos 20 PRs coletados (o total do censo, não uma amostra), salvo justificativa. |
+| `delta_sample_consistency` | `amostra_delta = 1` se e somente se há linha em `delta_pr`, não há `delta_pr` sem PR e cada titular tem exatamente 3 PRs na amostra, e cada PR da amostra cumpre a regra de elegibilidade (autor que não é bot nem `ghost`, revisão humana e arquivo de produção). |
 
 Os limites das regras (6 releases, 20 PRs e 3 PRs de ΔI) são os padrões do código e não mudam com `[selection]`.
 
@@ -398,11 +400,11 @@ Duas violações vêm da leitura, não de regras:
 - `format`: o arquivo não pôde ser lido (cabeçalho com colunas faltando, sobrando ou fora de ordem; número de células errado; valor fora do formato, como SHA que não tem 40 caracteres, data fora de UTC, `NA` ou `-` no lugar de vazio; ou registro que quebra uma invariante, como `merged_at` antes de `created_at`, `arquivos_discutidos` maior que `n_arquivos_producao`, ou este maior que `arquivos_alterados` ou `i` fora de [0, 1]). A leitura descarta o arquivo inteiro, então as regras seguintes o veem vazio. Corrija o `format` primeiro.
 - `duplicate_key`: a mesma chave aparece mais de uma vez no arquivo.
 
-**Justificativas.** Um titular com menos de 20 PRs só passa se estiver em `logs/justificativas_Pn.txt`, uma linha por repositório no formato `<repo_id>: <motivo>`. Linhas vazias e linhas que começam com `#` são ignoradas. A justificativa vale só para a regra `minimum_pull_requests`. Uma linha mal formada (sem `:`, motivo vazio ou `repo_id` inválido) é erro de configuração, com o número da linha, e o comando termina com código 2. Exemplo do arquivo:
+**Justificativas.** Um titular com menos de 20 PRs coletados só passa se estiver em `logs/justificativas_Pn.txt`, uma linha por repositório no formato `<repo_id>: <motivo>`. Linhas vazias e linhas que começam com `#` são ignoradas. A justificativa vale só para a regra `minimum_pull_requests`. Uma linha mal formada (sem `:`, motivo vazio ou `repo_id` inválido) é erro de configuração, com o número da linha, e o comando termina com código 2. Exemplo do arquivo:
 
 ```
-# repositórios com menos de 20 PRs elegíveis
-apache__kafka: só 18 PRs elegíveis nas cinco janelas
+# repositórios com menos de 20 PRs integrados nas janelas
+apache__kafka: só 18 PRs integrados nas cinco janelas
 ```
 
 ## Etapa 9: consolidar os arquivos dos integrantes
@@ -452,7 +454,7 @@ uv run revarq-compute-metrics --config revarq.toml
 | `delta_i`, `delta_relativo` | Os de `delta_pr_consolidado.csv`, só para PRs com `status_calculo = ok`; vazios nos demais |
 | `linhas_alteradas`, `tipo_pr` | Copiados de `pr_dados` |
 
-`norm` é a normalização min-max `(x − mínimo) / (máximo − mínimo)`, ajustada sobre **todos** os PRs consolidados. Uma coluna constante contribui 0 ao SAR.
+`norm` é a normalização min-max `(x − mínimo) / (máximo − mínimo)`, ajustada sobre **todos** os PRs consolidados com `n_arquivos_producao` maior ou igual a 1 (um PR só de testes ou documentação não tem DR nem AR e fica sem linha em `metricas_pr`). Uma coluna constante contribui 0 ao SAR.
 
 **Fórmulas por release.**
 
@@ -495,3 +497,11 @@ O Plano 9 corrige a coleta do piloto no próprio pipeline. Os dados do piloto pa
 - O extrator mais lento e instável do piloto saiu: `Language` tem só `typescript` e `python`, e foram removidos o extrator, o detector de módulos e a regra de arquivos de produção da linguagem, a instalação no `Dockerfile` e a verificação nos scripts.
 - A cota por linguagem (`starters_per_language`, `reserves_per_language`) continua igual para as duas linguagens restantes: 20 titulares e 4 reservas cada, ou seja, 40 titulares e 8 reservas em vez de 60 e 12. P1 e P2, que recebiam a linguagem removida, ficam sem repositórios até o Plano 10.
 - Um arquivo de dados com a linguagem removida é recusado na leitura com `ContractViolation` citando L15/D1. As chaves `extractors.depends_jar`, `extractors.depends_heap`, `extractors.java_executable` e `github.manifest_files.java` do `revarq.toml` são recusadas com `ConfigurationError`; apague-as do arquivo.
+
+### Censo na coleta de PRs (L1, L6, D2)
+
+- `prs_per_repo` e a cota de 4 PRs por janela saíram: a etapa 4 grava **todos** os PRs integrados nas janelas, de qualquer autor. No piloto eram 20 por repositório, sorteados entre os que tinham revisor humano e código de produção; agora a contagem por repositório é a do censo (de dezenas a milhares).
+- Bots, agentes de IA e PRs sem revisão passam a aparecer em `pr_dados`, com `autor_e_bot`, `autor_e_agente_ia` e `teve_revisao_humana`. Os números do piloto (RQ1 a RQ4) vinham de uma população filtrada e não são comparáveis com os do censo.
+- A amostra de ΔI (3 PRs por repositório) continua escolhida entre os PRs que satisfazem a regra antiga de elegibilidade, agora sorteados entre **todos** os elegíveis do repositório, e não entre os 20 da amostra: os 3 PRs escolhidos mudam em relação ao piloto, mesmo com a mesma semente. A validação confere que cada PR da amostra é elegível.
+- `sar` (min-max sobre os PRs consolidados) e `sar_medio_periodo` (média por janela) passam a considerar todos os PRs com arquivo de produção, e não só a amostra: mudam de valor. PRs sem arquivo de produção ficam sem métrica.
+- `minimum_pull_requests` (20) vale agora sobre o total coletado. Um arquivo `pr_dados_Pn.csv` do piloto, sem as colunas novas, é recusado na leitura; recolete com um `data_dir` novo.

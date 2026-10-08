@@ -78,8 +78,11 @@ def _key(record: PullRequestMetricsRecord | PullRequestRecord) -> _PrKey:
 
 
 def _reviewer_counts(data: AnalysisInput) -> dict[_PrKey, int]:
-    """Pareia cada PR com sua métrica; PR sem métrica (ou o inverso) viola o contrato."""
-    counts = {_key(pr): pr.reviewer_count for pr in data.pull_requests}
+    """Pareia cada PR com sua métrica; PR sem métrica (ou o inverso) viola o contrato.
+
+    PR sem arquivo de produção não tem DR nem AR e, por isso, não tem métrica: fica fora.
+    """
+    counts = {_key(pr): pr.reviewer_count for pr in data.pull_requests if pr.production_files >= 1}
     metric_keys = {_key(record) for record in data.pr_metrics}
     unpaired = sorted(metric_keys.symmetric_difference(counts))
     if unpaired:

@@ -58,9 +58,9 @@ Seções de `revarq.example.toml`:
 | `[storage]` | Backend de armazenamento (`adapter`). Só existe `csv`. |
 | `[github]` | Variável dos tokens, URLs da API, piso de rate limit, tentativas, tempo limite, tamanho da página de PRs. Subseções `[github.strategies]` (qual API cada consulta usa) e `[github.manifest_files]` (arquivos de build do critério C2). |
 | `[extractors]` | Versões do dependency-cruiser e do TypeScript, executáveis e tempos limite. |
-| `[selection]` | Quantos repositórios buscar, titulares, reservas, releases, PRs e PRs da amostra de ΔI. |
+| `[selection]` | Quantos repositórios buscar, titulares, reservas, releases e PRs da amostra de ΔI. A coleta traz todos os PRs integrados, então não há mais `prs_per_repo`. |
 | `[criteria]` | Limiares dos critérios C1 a C12. |
-| `[bots]` | Logins extras tratados como bot. |
+| `[bots]` | Logins extras tratados como bot (`extra_logins`) e logins de agentes de IA, além da lista padrão (`ai_agent_logins`). |
 
 Se o arquivo não existe, tem chave faltando ou valor inválido, o comando termina com o código 2 e a mensagem aponta a chave.
 

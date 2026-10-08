@@ -31,10 +31,12 @@ def pull_request_metrics(
 ) -> tuple[PullRequestMetricsRecord, ...]:
     """Calcula as métricas de cada PR, ordenadas por ``repo_id`` e ``pr_id``.
 
-    A normalização do SAR é ajustada sobre todos os PRs. ``delta_i`` e
-    ``delta_relativo`` só existem para os PRs com ΔI de ``status=ok``.
+    A normalização do SAR é ajustada sobre todos os PRs com arquivo de produção. Um PR sem
+    nenhum (o censo traz todos) não tem DR nem AR definidos e fica sem métrica; a população
+    analítica definitiva é escolhida depois, no cálculo. ``delta_i`` e ``delta_relativo`` só
+    existem para os PRs com ΔI de ``status=ok``.
     """
-    ordered = sorted(prs, key=_key)
+    ordered = sorted((pr for pr in prs if pr.production_files >= 1), key=_key)
     if not ordered:
         return ()
     ok_deltas = _ok_deltas(ordered, deltas)

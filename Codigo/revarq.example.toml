@@ -45,8 +45,7 @@ search_limit = 1000         # repositórios mais estrelados avaliados por lingua
 starters_per_language = 20  # titulares por linguagem (par: dois integrantes)
 reserves_per_language = 4   # reservas por linguagem
 releases_per_repo = 6       # releases estáveis sorteadas por repositório (define as janelas)
-prs_per_repo = 20           # PRs sorteados por repositório
-delta_sample_size = 3       # PRs da amostra de ΔI por repositório
+delta_sample_size = 3       # PRs da amostra de ΔI por repositório (escolhidos entre os elegíveis; a coleta traz todos os PRs)
 stop_when_ready = false      # para quando já houver titulares e reservas por linguagem
 
 [criteria]                   # limiares de C1 a C12 (padrões do plano piloto)
@@ -66,3 +65,4 @@ window_count = 5             # número de janelas entre releases
 
 [bots]
 extra_logins = []        # logins tratados como bot além dos detectados (ex.: "meu-ci-user")
+ai_agent_logins = []     # logins de agentes de IA além da lista padrão (marcados em autor_e_agente_ia)

@@ -1,17 +1,18 @@
-"""Etapa 4: coleta e amostragem dos PRs de cada repositório titular."""
+"""Etapa 4: coleta de todos os PRs integrados de cada repositório titular (censo)."""
 
 from dataclasses import replace
 
 from revarq.application.checked_selection import select_checked_starters
 from revarq.application.code_snapshot import take_snapshot
 from revarq.application.eligibility_chain import eligibility_chain
+from revarq.application.pull_request_census import census_of_pull_requests
 from revarq.application.pull_request_record_builder import build_pull_request_record
-from revarq.application.pull_request_sampling import sample_pull_requests
 from revarq.application.release_lookup import ReleaseLookup
 from revarq.application.roster import RepositoryRoster
 from revarq.application.stage_options import StageOptions
 from revarq.application.unit_error import as_unit_error
 from revarq.application.unit_of_work import RunSummary, UnitOfWorkRunner
+from revarq.domain.eligibility.pull_request_eligibility import PullRequestEligibility
 from revarq.domain.models.module_layout import ModuleLayout
 from revarq.domain.models.pull_request import PullRequest
 from revarq.domain.models.pull_request_record import PullRequestRecord
@@ -20,6 +21,7 @@ from revarq.domain.models.repository_record import RepositoryRecord
 from revarq.domain.models.sha import Sha
 from revarq.domain.models.window_index import WindowIndex
 from revarq.domain.review_activity.review_activity import measure_review_activity
+from revarq.domain.rules.ai_agent_detector import AiAgentDetector
 from revarq.domain.rules.bot_detector import BotDetector
 from revarq.domain.rules.production_files import ProductionFileClassifier, production_files_for
 from revarq.domain.rules.pull_request_type_classifier import PullRequestTypeClassifier
@@ -37,7 +39,12 @@ __all__ = ["CollectPullRequests"]
 
 
 class CollectPullRequests:
-    """Sorteia os PRs elegíveis de cada titular e grava ``pr_dados_Pn.csv``.
+    """Grava em ``pr_dados_Pn.csv`` todos os PRs integrados de cada titular, de qualquer autor.
+
+    É um censo (L1, L6, D2): não há amostra por repositório nem filtro de elegibilidade. Bots,
+    agentes de IA e PRs sem revisão entram e são marcados. A regra antiga de elegibilidade
+    (autor humano, revisor humano e código de produção) só restringe a escolha da amostra de
+    ΔI (``delta_sample_size`` PRs por repositório), que alimenta as etapas 5 a 7 até o Plano 10.
 
     A unidade de trabalho é o repositório titular já checado pela etapa 3 (``module_count``
     preenchido); titular selecionado sem checagem é pulado e registrado. Dado ruim de um repositório
@@ -56,9 +63,9 @@ class CollectPullRequests:
         checkout: RepositoryCheckout,
         detector: ModuleLayoutDetector,
         bots: BotDetector,
+        ai_agents: AiAgentDetector,
         type_classifier: PullRequestTypeClassifier,
         sampler: SeededSampler,
-        prs_per_repo: int,
         delta_sample_size: int,
         records: RecordWriter[PullRequestRecord],
         progress: ProgressStore,
@@ -71,9 +78,9 @@ class CollectPullRequests:
         self._checkout = checkout
         self._detector = detector
         self._bots = bots
+        self._ai_agents = ai_agents
         self._type_classifier = type_classifier
         self._sampler = sampler
-        self._prs_per_repo = prs_per_repo
         self._delta_sample_size = delta_sample_size
         self._records = records
         self._progress = progress
@@ -103,28 +110,24 @@ class CollectPullRequests:
     def _records_of(self, starter: RepositoryRecord) -> list[PullRequestRecord]:
         repo = starter.repo_id
         classifier = production_files_for(starter.language)
-        sampled = self._sampled(repo, classifier)
+        branch = self._info.metadata(repo).default_branch
+        census = self._census(repo, branch)
         layouts = _LayoutCache(self._checkout, self._detector, classifier, repo)
         drafts = [
-            self._record_of(starter, pr, window, layouts, classifier) for pr, window in sampled
+            self._record_of(starter, pr, window, layouts, classifier) for pr, window in census
         ]
-        final = self._with_delta_sample(repo, drafts)
-        self._log_if_short(repo, len(final))
+        eligible = _eligible_ids(census, eligibility_chain(branch, self._bots, classifier))
+        final = self._with_delta_sample(repo, drafts, eligible)
+        self._log_if_short(repo, eligible, final)
         return final
 
-    def _sampled(
-        self, repo: RepoId, classifier: ProductionFileClassifier
-    ) -> tuple[tuple[PullRequest, WindowIndex], ...]:
-        branch = self._info.metadata(repo).default_branch
+    def _census(self, repo: RepoId, branch: str) -> tuple[tuple[PullRequest, WindowIndex], ...]:
         assigner = self._releases.assigner(repo)
         releases = self._releases.of(repo)
         prs = self._pr_source.merged_between(
             repo, branch, releases[0].release_date, releases[-1].release_date
         )
-        eligibility = eligibility_chain(branch, self._bots, classifier)
-        return sample_pull_requests(
-            prs, assigner, eligibility, self._sampler, repo, self._prs_per_repo
-        )
+        return census_of_pull_requests(prs, assigner, branch)
 
     def _record_of(
         self,
@@ -145,21 +148,34 @@ class CollectPullRequests:
             layouts.layout_at(closing.commit_sha),
             classifier,
             in_delta_sample=False,
+            bots=self._bots,
+            ai_agents=self._ai_agents,
         )
 
     def _with_delta_sample(
-        self, repo: RepoId, drafts: list[PullRequestRecord]
+        self, repo: RepoId, drafts: list[PullRequestRecord], eligible: frozenset[int]
     ) -> list[PullRequestRecord]:
+        candidates = [draft for draft in drafts if draft.pr_id in eligible]
         chosen = select_delta_sample(
-            drafts, self._delta_sample_size, self._sampler.derive(f"delta:{repo}")
+            candidates, self._delta_sample_size, self._sampler.derive(f"delta:{repo}")
         )
         return [replace(draft, in_delta_sample=draft.pr_id in chosen) for draft in drafts]
 
-    def _log_if_short(self, repo: RepoId, count: int) -> None:
-        if count < self._prs_per_repo:
+    def _log_if_short(
+        self, repo: RepoId, eligible: frozenset[int], records: list[PullRequestRecord]
+    ) -> None:
+        count = sum(1 for record in records if record.in_delta_sample)
+        if count < self._delta_sample_size:
             self._logger.info(
-                f"{repo}: only {count} eligible pull requests (expected {self._prs_per_repo})"
+                f"{repo}: only {count} eligible pull requests for the delta sample "
+                f"(expected {self._delta_sample_size}; {len(eligible)} eligible of {len(records)})"
             )
+
+
+def _eligible_ids(
+    census: tuple[tuple[PullRequest, WindowIndex], ...], eligibility: PullRequestEligibility
+) -> frozenset[int]:
+    return frozenset(pr.number for pr, _ in census if eligibility.is_eligible(pr))
 
 
 class _LayoutCache:

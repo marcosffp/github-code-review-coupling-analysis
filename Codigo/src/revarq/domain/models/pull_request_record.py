@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from revarq.domain.errors import ContractViolation
-from revarq.domain.models.invariants import require_non_negative
+from revarq.domain.models.invariants import require_non_blank, require_non_negative
 from revarq.domain.models.member import Member
 from revarq.domain.models.pull_request_type import PullRequestType
 from revarq.domain.models.repo_id import RepoId
@@ -12,7 +12,9 @@ from revarq.domain.models.sha import Sha
 from revarq.domain.models.timestamps import require_aware
 from revarq.domain.models.window_index import WindowIndex
 
-__all__ = ["PullRequestRecord"]
+__all__ = ["GHOST_LOGIN", "PullRequestRecord"]
+
+GHOST_LOGIN = "ghost"
 
 
 @dataclass(frozen=True, slots=True)
@@ -25,7 +27,11 @@ class PullRequestRecord:
     merged_at: datetime
     merge_commit_sha: Sha
     parent_sha: Sha
+    author_login: str
+    author_is_bot: bool
+    author_is_ai_agent: bool
     reviewer_count: int
+    had_human_review: bool
     comment_count: int
     iteration_count: int
     merge_time_hours: float
@@ -42,6 +48,7 @@ class PullRequestRecord:
     def __post_init__(self) -> None:
         require_aware(self.created_at, "created_at")
         require_aware(self.merged_at, "merged_at")
+        require_non_blank(self.author_login, "author_login")
         self._require_non_negative_fields()
         self._require_merge_after_creation()
         self._require_files_nested()

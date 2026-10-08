@@ -97,6 +97,8 @@ def _sars_by_release(
     sar_of = {(m.repo_id.value, m.pr_id): m.review_activity_score for m in prs_metrics}
     grouped: defaultdict[_ReleaseKey, list[float]] = defaultdict(list)
     for pr in prs:
+        if pr.production_files < 1:
+            continue  # sem DR nem AR definidos, o PR não tem SAR (veja pull_request_metrics)
         sar = sar_of.get((pr.repo_id.value, pr.pr_id))
         if sar is None:
             raise ContractViolation(f"no metrics for pull request {pr.repo_id}#{pr.pr_id}{_HINT}")
