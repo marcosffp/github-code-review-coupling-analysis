@@ -1,6 +1,6 @@
 # Etapas
 
-Esta página descreve cada uma das 11 etapas: o que faz, o comando, o que lê e escreve e as decisões do plano piloto que aplica. Tudo aqui foi conferido no código. Voltar para o [README](../README.md).
+Esta página descreve cada uma das 11 etapas e o comando de exportação: o que faz, o comando, o que lê e escreve e as decisões do plano piloto que aplica. Tudo aqui foi conferido no código. Voltar para o [README](../README.md).
 
 ## Opções e comportamento comum
 
@@ -528,6 +528,27 @@ uv run revarq-analyze --config revarq.toml
 **Escreve.** Em `analise/`: `rq1_descritivas.csv`, `rq1_concentracao.csv`, `rq2_asi_por_release.csv`, `rq2_tendencia_por_repo.csv`, `rq2_resumo_linguagem.csv`, `rq3_correlacao.csv`, `rq3_regressao.csv`, `rq4_correlacao.csv` e `rq4_regressao.csv`. Em `graficos/`: `rq1_hist_dr.png`, `rq1_hist_ti.png`, `rq1_hist_ar.png`, `rq1_hist_sar.png`, `rq1_hist_n_revisores.png`, `rq2_asi_linhas.png`, `rq3_sar_delta_relativo.png` e `rq4_sar_delta_release.png`.
 
 As quatro análises rodam em ordem e de forma independente: se uma falha, as outras ainda rodam e, no fim, a etapa termina com código 1 e `analyses failed: rq3` (por exemplo). O significado de cada coluna e como interpretar os números estão na página de [análise](analise.md).
+
+## Exportar os dados como CSV
+
+**O que faz.** Grava os dados coletados como arquivos CSV em `exportacao/`, com o armazenamento que estiver configurado (`csv` ou `sqlite`). É o que se entrega ao grupo quando a coleta é feita em SQLite. Não é uma das 11 etapas: não tem unidades nem checkpoint, e pode rodar a qualquer momento depois da coleta.
+
+```bash
+uv run revarq-export-csv --config revarq.toml
+uv run revarq-export-csv --config revarq.toml --only reviews --only comentarios_conversa
+```
+
+**Lê.** Pelo armazenamento configurado, todos os esquemas coletados: `selecao_candidatos`, `repos`, `releases`, `pr_dados`, `pr_arquivos`, `reviews`, `comentarios_inline`, `comentarios_conversa`, `commits_pr`, `arestas`, `acoplamento` e `delta_pr` de cada integrante (`_P1` a `_P6`), os mesmos consolidados (`_consolidado`), `metricas_pr_consolidado`, `metricas_release_consolidado` e `repos_final`. O checkpoint (`progresso`) não é dado coletado e não entra.
+
+**Escreve.** `exportacao/<esquema>_<sufixo>.csv`, com os mesmos cabeçalhos em português do contrato. Os arquivos do integrante configurado (`[run] member`) saem sempre, só com o cabeçalho se a tabela estiver vazia. Os dos outros integrantes, os consolidados e `repos_final` só saem quando têm linhas.
+
+**Formato.** UTF-8 sem BOM, fim de linha `\n`, aspas só onde o CSV exige (vírgula, aspas, quebra de linha ou `\r` no texto, que é preservado por inteiro, inclusive emoji e corpos de 1 MB), linhas ordenadas pela chave do esquema (ordem textual). A gravação é atômica por arquivo (temporário e renomeação). O resultado depende só dos registros: duas exportações dos mesmos dados são idênticas byte a byte, e `sqlite` e `csv` geram os mesmos bytes para os mesmos dados.
+
+**Com `adapter = "csv"`.** O comando avisa que os dados já são CSV e mesmo assim grava as cópias canônicas em `exportacao/`, passando pelo leitor e pelo escritor, então o resultado é igual ao de uma execução em SQLite.
+
+**Memória.** Cada tabela é lida uma vez; as linhas são codificadas e gravadas em lotes de 500, sem montar o arquivo inteiro como texto, e só a ordem das chaves é guardada à parte. Uma tabela de PRs com texto grande não existe duas vezes na memória.
+
+**Opções e saída.** `--config` e `--only ESQUEMA` (repetível; aqui `--only` é o nome de um esquema, como `reviews`, e não um repositório). Código 0 sem falhas; 1 se algum arquivo falhou (por exemplo, um arquivo de origem com o cabeçalho trocado: o arquivo é listado como `failed <arquivo>: <motivo>` e os outros continuam) ou a etapa abortou; 2 para configuração inválida ou nome de esquema desconhecido (`configuration error: unknown schema 'x'; available: ...`), sem gravar nada.
 
 ## O que mudou em relação ao piloto
 
