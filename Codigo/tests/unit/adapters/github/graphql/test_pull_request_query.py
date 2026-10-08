@@ -7,9 +7,12 @@ import pytest
 
 from revarq.adapters.github.graphql.graphql_client import GraphQLClient
 from revarq.adapters.github.graphql.pull_request_query import (
+    NODE_LIMIT,
     PULL_REQUEST_FIELDS,
+    estimated_node_count,
     fetch_issue_count,
     fetch_search_page,
+    nodes_per_pull_request,
     search_query,
 )
 from revarq.adapters.github.mapping.json_reader import JsonReader
@@ -31,7 +34,11 @@ def _fixture_node() -> dict[str, object]:
 
 def _tokens(fields: str) -> list[str]:
     without_arguments = re.sub(r"\([^)]*\)", "", fields)
-    return re.findall(r"[{}]|[A-Za-z_]\w*", without_arguments)
+    # um fragmento inline (``... on T { campos }``) vira seus campos, no mesmo nível
+    flattened = re.sub(r"\.\.\.\s*on\s+\w+\s*\{([^{}]*)\}", r"\1", without_arguments)
+    # um apelido (``alias: campo``) vale pelo nome do apelido, que é a chave na resposta
+    aliased = re.sub(r"(\w+)\s*:\s*\w+", r"\1", flattened)
+    return re.findall(r"[{}]|[A-Za-z_]\w*", aliased)
 
 
 def _parse(fields: str) -> Tree:
@@ -233,3 +240,100 @@ def test_connection_sizes() -> None:
     assert "commits(first: 100)" in PULL_REQUEST_FIELDS
     assert "files(first: 100)" in PULL_REQUEST_FIELDS
     assert "labels(first: 20)" in PULL_REQUEST_FIELDS
+
+
+_RICH_FIXTURE = Path(__file__).parents[4] / "fixtures" / "github" / "pull_request_node_rich.json"
+
+
+def _rich_node() -> dict[str, object]:
+    loaded: dict[str, object] = json.loads(_RICH_FIXTURE.read_text(encoding="utf-8"))
+    return loaded
+
+
+def test_fields_select_every_rich_field_the_mapper_reads() -> None:
+    full = _rich_node()
+    selected = _prune(full, _parse(PULL_REQUEST_FIELDS))
+
+    assert isinstance(selected, dict)
+    mapped = pull_request_from_node(JsonReader(selected))
+    assert mapped == pull_request_from_node(JsonReader(full))
+    assert mapped.reviews[0].body != ""
+    assert mapped.review_comments[0].body != ""
+    assert mapped.conversation_comments[0].body != ""
+    assert mapped.merge_commit_subject is not None
+    assert mapped.commit_count == 3
+    assert mapped.additions == 130
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "authorAssociation",
+        "messageHeadline",
+        "totalCount",
+        "changedFiles",
+        "isDraft",
+        "mergedBy",
+        "isResolved",
+        "isOutdated",
+        "resolvedBy",
+        "replyTo",
+        "pullRequestReview",
+        "changeType",
+        "state",
+        "body",
+        "line",
+        "user",
+    ],
+)
+def test_dropping_a_field_from_the_selection_changes_the_mapping(field: str) -> None:
+    full = _rich_node()
+    removal = "author { user { login } }" if field == "user" else field
+    reduced = _parse(PULL_REQUEST_FIELDS.replace(removal, ""))
+
+    assert removal in PULL_REQUEST_FIELDS
+    kept = _prune(full, _parse(PULL_REQUEST_FIELDS))
+    lost = _prune(full, reduced)
+    assert isinstance(kept, dict)
+    assert isinstance(lost, dict)
+    expected = pull_request_from_node(JsonReader(kept))
+    try:
+        mapped = pull_request_from_node(JsonReader(lost))
+    except PermanentError:
+        return  # campo obrigatório que faltou: o mapeador recusa o PR, o que também denuncia
+    assert mapped != expected
+
+
+def test_rich_selection_uses_the_verified_schema_names() -> None:
+    expected = [
+        "additions deletions changedFiles isDraft",
+        "authorAssociation",
+        "mergedBy { login }",
+        "mergeCommit { oid messageHeadline parents(first: 100) { totalCount nodes { oid } } }",
+        "commits(first: 100) { totalCount",
+        "author { user { login } }",
+        "changeType",
+        "state body submittedAt commit { oid }",
+        "isResolved isOutdated resolvedBy { login }",
+        "replyTo { id } pullRequestReview { id }",
+        "readyForReviewEvents: timelineItems(first: 1, itemTypes: [READY_FOR_REVIEW_EVENT])",
+        "convertToDraftEvents: timelineItems(first: 1, itemTypes: [CONVERT_TO_DRAFT_EVENT])",
+    ]
+    for fragment in expected:
+        assert fragment in PULL_REQUEST_FIELDS, fragment
+
+
+def test_rich_connections_still_page_and_complete() -> None:
+    tree = _parse(PULL_REQUEST_FIELDS)
+
+    assert "pageInfo" in tree["commits"]
+    assert "totalCount" in tree["commits"]
+    assert "totalCount" in tree["mergeCommit"]["parents"]
+
+
+def test_node_cost_estimate_is_documented_and_under_the_github_limit() -> None:
+    assert NODE_LIMIT == 500_000
+    assert nodes_per_pull_request() == 1473
+    assert estimated_node_count(25) == 36_825
+    assert estimated_node_count(100) == 147_300
+    assert estimated_node_count(100) < NODE_LIMIT

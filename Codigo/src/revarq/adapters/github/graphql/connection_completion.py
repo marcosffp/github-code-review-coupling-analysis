@@ -16,6 +16,7 @@ __all__ = ["complete_pull_request"]
 
 _PAGE_SIZE = 100
 _PAGE_INFO = "pageInfo { hasNextPage endCursor }"
+_PAGED_KEYS = frozenset({"pageInfo", "nodes"})
 _PULL_REQUEST = "PullRequest"
 _THREAD = "PullRequestReviewThread"
 
@@ -64,7 +65,9 @@ class _Completer:
             self.scope,
             ("node", name),
         )
+        extras = {key: value for key, value in connection.items() if key not in _PAGED_KEYS}
         return {
+            **extras,
             "pageInfo": {"hasNextPage": False, "endCursor": None},
             "nodes": [dict(item) for item in nodes],
         }

@@ -2,13 +2,18 @@
 
 from dataclasses import dataclass
 
+from revarq.domain.models.conversation_comment_record import ConversationCommentRecord
 from revarq.domain.models.coupling_record import CouplingRecord
 from revarq.domain.models.delta_record import DeltaRecord
 from revarq.domain.models.edge_record import EdgeRecord
+from revarq.domain.models.inline_comment_record import InlineCommentRecord
+from revarq.domain.models.pull_request_commit_record import PullRequestCommitRecord
+from revarq.domain.models.pull_request_file_record import PullRequestFileRecord
 from revarq.domain.models.pull_request_record import PullRequestRecord
 from revarq.domain.models.release_record import ReleaseRecord
 from revarq.domain.models.repo_id import RepoId
 from revarq.domain.models.repository_record import RepositoryRecord
+from revarq.domain.models.review_record import ReviewRecord
 
 __all__ = ["ContractDataset"]
 
@@ -22,3 +27,8 @@ class ContractDataset:
     couplings: tuple[CouplingRecord, ...]
     deltas: tuple[DeltaRecord, ...]
     justified_short_repos: frozenset[RepoId] = frozenset()
+    files: tuple[PullRequestFileRecord, ...] = ()
+    reviews: tuple[ReviewRecord, ...] = ()
+    inline_comments: tuple[InlineCommentRecord, ...] = ()
+    conversation_comments: tuple[ConversationCommentRecord, ...] = ()
+    commits: tuple[PullRequestCommitRecord, ...] = ()

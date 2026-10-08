@@ -2,7 +2,7 @@
 
 As etapas 3 e 5 usam um extrator por linguagem para obter as dependências entre arquivos (decisão D8): dependency-cruiser para TypeScript e grimp para Python. Nenhum compila o projeto. Esta página explica como instalar cada um e como o pipeline define o módulo (D2) em cada linguagem. Voltar para o [README](../README.md). Para ter tudo pronto em um contêiner, veja a página do [Docker](docker.md).
 
-> Nada disso foi executado contra repositórios reais ainda. Os extratores foram testados com saídas salvas e comandos simulados.
+> Os extratores rodaram sobre repositórios reais no piloto. Neste ambiente de desenvolvimento eles foram testados só com saídas salvas e comandos simulados, e o Plano 9 não os alterou (exceto por remover o Java). As mudanças de extração do protocolo novo (módulo congelado no último snapshot, resolução de aliases do TypeScript, razão de imports não resolvidos, extração local ao diff) ainda não existem; ficam para o Plano 10.
 
 Você só precisa instalar o que for usar: Node só para TypeScript. O grimp vem junto com `uv sync`. Todos precisam de `git`.
 

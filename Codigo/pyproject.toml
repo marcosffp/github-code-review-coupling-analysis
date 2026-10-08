@@ -34,6 +34,7 @@ revarq-validate = "revarq.cli.validate:main"
 revarq-consolidate = "revarq.cli.consolidate:main"
 revarq-compute-metrics = "revarq.cli.compute_metrics:main"
 revarq-analyze = "revarq.cli.analyze:main"
+revarq-export-csv = "revarq.cli.export_csv:main"
 
 [build-system]
 requires = ["hatchling"]

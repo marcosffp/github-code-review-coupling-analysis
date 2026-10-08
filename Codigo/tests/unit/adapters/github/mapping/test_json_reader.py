@@ -14,6 +14,23 @@ def test_path_of_root_and_children() -> None:
     assert reader.children("items")[0].path == "$.items[0]"
 
 
+def test_has_is_true_for_present_keys_even_when_null() -> None:
+    reader = JsonReader({"a": None, "b": 1})
+
+    assert reader.has("a") is True
+    assert reader.has("b") is True
+    assert reader.has("c") is False
+
+
+def test_optional_integer() -> None:
+    assert JsonReader({"n": None}).optional_integer("n") is None
+    assert JsonReader({"n": 4}).optional_integer("n") == 4
+    with pytest.raises(PermanentError, match=r"\$\.n"):
+        JsonReader({"n": True}).optional_integer("n")
+    with pytest.raises(PermanentError, match=r"\$\.n: missing"):
+        JsonReader({}).optional_integer("n")
+
+
 def test_string_reads_value() -> None:
     assert JsonReader({"name": "abc"}).string("name") == "abc"
 
