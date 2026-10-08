@@ -1,7 +1,10 @@
 """Leitura tipada de seções TOML, com erros que apontam a chave exata."""
 
+import re
 import tomllib
 from collections.abc import Mapping
+from contextlib import suppress
+from datetime import date, datetime
 from enum import StrEnum
 from pathlib import Path
 from typing import Self
@@ -9,6 +12,8 @@ from typing import Self
 from revarq.domain.errors import ConfigurationError
 
 __all__ = ["TomlSection"]
+
+_ISO_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
 
 class TomlSection:
@@ -64,6 +69,16 @@ class TomlSection:
         if isinstance(value, bool) or not isinstance(value, int | float):
             raise self._type_error(key, "a number")
         return float(value)
+
+    def iso_date(self, key: str) -> date:
+        """Data ISO (``AAAA-MM-DD``), como texto ou como data nativa do TOML (sem hora)."""
+        value = self._require(key)
+        if isinstance(value, date) and not isinstance(value, datetime):
+            return value
+        if isinstance(value, str) and _ISO_DATE.fullmatch(value):
+            with suppress(ValueError):  # mês ou dia inexistente
+                return date.fromisoformat(value)
+        raise self._type_error(key, "an ISO date (YYYY-MM-DD)")
 
     def string_list(self, key: str) -> tuple[str, ...]:
         value = self._require(key)

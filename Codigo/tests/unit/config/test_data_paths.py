@@ -18,6 +18,7 @@ _ROOT = Path("/projeto/dados")
         ("charts", "graficos"),
         ("logs", "logs"),
         ("work", "work"),
+        ("modules", "modulos"),
     ],
 )
 def test_folders_live_under_the_root(name: str, folder: str) -> None:
@@ -45,3 +46,10 @@ def test_justifications_are_per_member(member: Member) -> None:
     expected = _ROOT / "logs" / f"justificativas_{member.value}.txt"
 
     assert DataPaths(_ROOT).justifications(member) == expected
+
+
+@pytest.mark.parametrize("member", list(Member))
+def test_extractability_report_is_per_member(member: Member) -> None:
+    expected = _ROOT / "logs" / f"extratibilidade_{member.value}.csv"
+
+    assert DataPaths(_ROOT).extractability(member) == expected

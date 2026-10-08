@@ -2,7 +2,7 @@
 
 from collections.abc import Collection
 from dataclasses import replace
-from datetime import datetime
+from datetime import date, datetime
 
 from revarq.adapters.github.graphql.in_memory_search_tally import InMemorySearchTally
 from revarq.adapters.progress.record_progress_store import RecordProgressStore
@@ -20,6 +20,7 @@ from revarq.domain.models.repository_record import RepositoryRecord
 from revarq.domain.models.repository_status import RepositoryStatus
 from revarq.domain.rules.ai_agent_detector import AiAgentDetector
 from revarq.domain.rules.bot_detector import BotDetector
+from revarq.domain.rules.fixed_window_grid import FixedWindowGrid
 from revarq.domain.rules.pull_request_type_classifier import PullRequestTypeClassifier
 from revarq.domain.rules.pull_request_type_table import DEFAULT_PR_TYPE_TABLE
 from revarq.domain.rules.release_selector import ReleaseSelector
@@ -78,7 +79,7 @@ class _HidingSource:
 
 
 class _Harness:
-    def __init__(
+    def __init__(  # noqa: PLR0913 - uma variação do cenário por parâmetro
         self,
         scenario: Scenario | None = None,
         *,
@@ -86,6 +87,7 @@ class _Harness:
         store: InMemoryPullRequestStore | None = None,
         capped: bool = False,
         hiding: bool = False,
+        grid: FixedWindowGrid | None = None,
     ) -> None:
         self.scenario = scenario or Scenario()
         self.tally = InMemorySearchTally()
@@ -124,6 +126,7 @@ class _Harness:
             logger=FakeRunLogger(),
             search_tally=self.tally if with_tally else None,
             qc_store=self.qc,
+            grid=grid,
         )
 
     def run(self) -> None:
@@ -215,3 +218,43 @@ def test_a_search_at_the_cap_is_counted_and_makes_the_row_not_ok() -> None:
     row = harness.row()
     assert row.searches_at_cap == 1
     assert not row.ok
+
+
+def test_a_grid_that_touches_the_releases_is_one_search_and_the_row_still_matches() -> None:
+    grid = FixedWindowGrid(date(2023, 12, 31), 30, 6)  # (2023-07-05, 2024-01-01] cruza R5
+    harness = _Harness(grid=grid)
+
+    harness.run()
+
+    row = harness.row()
+    assert row.ok
+    assert row.stored_prs == len(harness.store.records_of(_REPO))
+    assert harness.store.records_of(_REPO)
+
+
+def test_a_separate_grid_is_searched_apart_and_the_row_sums_both_searches() -> None:
+    grid = FixedWindowGrid(date(2023, 12, 31), 60, 1)  # (2023-11-02, 2024-01-01], depois de R5
+    plain = _Harness()
+    plain.run()
+    harness = _Harness(grid=grid)
+
+    harness.run()
+
+    stored = harness.store.records_of(_REPO)
+    only_grid = [record for record in stored if record.window is None]
+    assert len(only_grid) == 2  # os PRs de R5 + 10 e + 20 dias
+    row = harness.row()
+    assert row.ok
+    assert row.stored_prs == len(stored) == plain.row().stored_prs + 2
+    assert row.search_sum == row.stored_prs
+
+
+def test_a_resumed_run_with_a_separate_grid_reports_the_same_sum() -> None:
+    grid = FixedWindowGrid(date(2023, 12, 31), 60, 1)
+    first = _Harness(grid=grid)
+    first.run()
+    resumed = _Harness(store=first.store, grid=grid)
+
+    resumed.run()
+
+    assert resumed.row() == first.row()

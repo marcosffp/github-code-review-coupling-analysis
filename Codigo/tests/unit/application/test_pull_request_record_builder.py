@@ -59,6 +59,31 @@ def _build(in_delta_sample: bool = False, **overrides: object) -> PullRequestRec
     )
 
 
+def _build_placed(
+    window: WindowIndex | None = None,
+    fixed_window: int | None = None,
+    large_threshold: int = 100,
+    **overrides: object,
+) -> PullRequestRecord:
+    pr = pull_request(number=7, files=(changed_file("pkg/core/a.py"),), **overrides)
+    return build_pull_request_record(
+        pr,
+        _REPO,
+        Member.P3,
+        window,
+        _ACTIVITY,
+        PullRequestType.FIX,
+        _LAYOUT,
+        production_files_for(Language.PYTHON),
+        False,
+        bots=BotDetector(),
+        ai_agents=AiAgentDetector(),
+        default_branch="main",
+        fixed_window=fixed_window,
+        large_threshold=large_threshold,
+    )
+
+
 def test_copies_the_identity_and_pull_request_fields() -> None:
     record = _build()
 
@@ -223,3 +248,15 @@ def test_shape_flags() -> None:
     assert _build(base_branch="feature").stacked is True
     assert _build(changed_files=100).large is True
     assert _build(truncated=True).truncated is True
+
+
+def test_fixed_window_and_empty_release_window_are_recorded() -> None:
+    record = _build_placed(window=None, fixed_window=5)
+
+    assert (record.window, record.fixed_window) == (None, 5)
+    assert _build().fixed_window is None
+
+
+def test_large_threshold_comes_from_the_caller() -> None:
+    assert _build_placed(large_threshold=50, changed_files=60).large is True
+    assert _build_placed(changed_files=60).large is False

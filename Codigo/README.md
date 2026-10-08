@@ -61,6 +61,7 @@ Seções de `revarq.example.toml`:
 | `[selection]` | Quantos repositórios buscar, titulares, reservas, releases e PRs da amostra de ΔI (`delta_sample_size`). A coleta traz todos os PRs integrados, então não há mais `prs_per_repo` (a chave é recusada). |
 | `[criteria]` | Limiares dos critérios C1 a C12. |
 | `[bots]` | Logins extras tratados como bot (`extra_logins`) e logins de agentes de IA, além da lista padrão (`ai_agent_logins`). |
+| `[study]` | Opcional (vem comentada no exemplo). Parâmetros da medição do protocolo v2: `window_end` (data ISO do último dia da grade de janelas fixas, obrigatória só para as etapas novas e sem padrão), `window_days` (30), `window_count` (24) e os cortes `unresolved_ratio_max` (0,3), `diff_local_gate_prs` (100), `diff_local_min_agreement` (0,95) e `large_pr_files` (100); os marcados `[calibrar]` no exemplo são propostas a confirmar pelo piloto. Sem a seção, o pipeline do piloto roda como antes. |
 
 Se o arquivo não existe, tem chave faltando ou valor inválido, o comando termina com o código 2 e a mensagem aponta a chave.
 
@@ -74,15 +75,17 @@ Se o arquivo não existe, tem chave faltando ou valor inválido, o comando termi
 |---|---|---|---|
 | 1 | `revarq-select-repos` | API do GitHub (busca, metadados, tags e PRs) | `dados/selecao_candidatos_Pn.csv` e os seis `dados/repos_P1.csv` a `repos_P6.csv` |
 | 2 | `revarq-collect-releases` | `repos_Pn.csv` e API | `dados/releases_Pn.csv` |
+| | `revarq-collect-snapshots` | `repos_Pn.csv`, API (exige `[study] window_end`) | `dados/snapshots_Pn.csv` |
 | 3 | `revarq-check-repo` | `repos_Pn.csv`, `releases_Pn.csv`, clones | `dados/repos_Pn.csv` (atualizado) |
 | 4 | `revarq-collect-prs` | `repos_Pn.csv`, `releases_Pn.csv`, API, clones | `dados/pr_dados_Pn.csv` e as tabelas de detalhe `pr_arquivos_Pn`, `reviews_Pn`, `comentarios_inline_Pn`, `comentarios_conversa_Pn` e `commits_pr_Pn` |
 | 5 | `revarq-extract-edges` | `repos_Pn.csv`, `releases_Pn.csv`, `pr_dados_Pn.csv`, clones | `dados/arestas_Pn.csv` |
 | 6 | `revarq-aggregate-coupling` | `repos_Pn.csv`, `releases_Pn.csv`, `arestas_Pn.csv`, clones | `dados/acoplamento_Pn.csv` |
 | 7 | `revarq-compute-delta` | `repos_Pn.csv`, `pr_dados_Pn.csv`, `arestas_Pn.csv`, clones | `dados/delta_pr_Pn.csv` |
-| 8 | `revarq-validate` | os onze `_Pn` do integrante (os seis do contrato e as cinco tabelas de detalhe do PR), `logs/qc_coleta_Pn.csv` e `logs/justificativas_Pn.txt` | `logs/validacao_Pn.txt` |
+| 8 | `revarq-validate` | os dezoito `_Pn` do integrante (os seis do contrato, `snapshots`, as cinco tabelas de detalhe do PR, as duas do layout de módulos, as três do grafo por snapshot e `pr_arestas`), `logs/qc_coleta_Pn.csv` e `logs/justificativas_Pn.txt` | `logs/validacao_Pn.txt` |
 | 9 | `revarq-consolidate` | os arquivos `_P1` a `_P6` | `*_consolidado` e `repos_final` (em `dados/*.csv` no CSV; nos bancos `revarq_consolidado.sqlite` e `revarq_final.sqlite` no SQLite) |
 | 10 | `revarq-compute-metrics` | `dados/*_consolidado.csv` | `metricas/metricas_pr_consolidado.csv` e `metricas/metricas_release_consolidado.csv` |
 | 11 | `revarq-analyze` | `metricas/*_consolidado.csv`, `dados/pr_dados_consolidado.csv`, `dados/repos_consolidado.csv` | `analise/rq*.csv` e `graficos/*.png` |
+| | `revarq-extract-snapshot-edges` | `repos_Pn.csv`, `snapshots_Pn.csv`, `modulos_Pn`, clones | `dados/arestas_snapshot_Pn`, `dados/nao_resolvidos_Pn`, `dados/snapshot_modulos_Pn` |
 | | `revarq-export-csv` | o armazenamento configurado (todos os esquemas coletados) | `exportacao/<esquema>_<sufixo>.csv` |
 
 Os caminhos `dados/*.csv` da tabela valem para o adaptador `csv`; com `sqlite` os mesmos registros ficam em tabelas com os mesmos nomes e colunas, e `exportacao/` traz os CSVs. A etapa 1 roda uma vez para o grupo e grava os arquivos dos seis integrantes (o plano atribui a seleção ao P6). Cada integrante copia o seu `repos_Pn.csv` e roda as etapas 2 a 8 com o seu `run.member`. A consolidação (etapa 9) precisa dos arquivos dos seis na mesma pasta. As etapas 10 e 11 rodam sobre os consolidados.

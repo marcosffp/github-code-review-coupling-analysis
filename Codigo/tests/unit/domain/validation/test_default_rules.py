@@ -8,16 +8,23 @@ from revarq.domain.validation.edge_commits_are_known import EdgeCommitsAreKnown
 from revarq.domain.validation.edge_paths_are_relative import EdgePathsAreRelative
 from revarq.domain.validation.extractor_consistent_per_repo import ExtractorConsistentPerRepo
 from revarq.domain.validation.file_count_matches_rows import FileCountMatchesRows
+from revarq.domain.validation.fixed_window_matches_merge_date import FixedWindowMatchesMergeDate
 from revarq.domain.validation.instability_matches_coupling import InstabilityMatchesCoupling
 from revarq.domain.validation.minimum_pull_requests import MinimumPullRequests
+from revarq.domain.validation.modules_cover_the_layout import ModulesCoverTheLayout
+from revarq.domain.validation.no_container_module import NoContainerModule
+from revarq.domain.validation.pr_edges_consistency import PrEdgesConsistency
+from revarq.domain.validation.pr_edges_cover_the_census import PrEdgesCoverTheCensus
+from revarq.domain.validation.snapshots_cover_the_grid import SnapshotsCoverTheGrid
 from revarq.domain.validation.starter_has_all_releases import StarterHasAllReleases
 from revarq.domain.validation.truncation_is_marked import TruncationIsMarked
+from revarq.domain.validation.unresolved_ratio_within_limit import UnresolvedRatioWithinLimit
 from revarq.domain.validation.validation_report import validate
 from revarq.domain.validation.window_matches_releases import WindowMatchesReleases
 from tests.fakes.contract_builders import edge, valid_dataset
 
 
-def test_there_are_twelve_rules_in_task_order() -> None:
+def test_there_are_nineteen_rules_in_task_order() -> None:
     kinds = [type(rule) for rule in default_validation_rules()]
 
     assert kinds == [
@@ -33,13 +40,20 @@ def test_there_are_twelve_rules_in_task_order() -> None:
         CommentCountMatchesRows,
         FileCountMatchesRows,
         TruncationIsMarked,
+        SnapshotsCoverTheGrid,
+        FixedWindowMatchesMergeDate,
+        ModulesCoverTheLayout,
+        NoContainerModule,
+        UnresolvedRatioWithinLimit,
+        PrEdgesCoverTheCensus,
+        PrEdgesConsistency,
     ]
 
 
 def test_codes_are_unique() -> None:
     codes = [rule.code for rule in default_validation_rules()]
 
-    assert len(codes) == len(set(codes)) == 12
+    assert len(codes) == len(set(codes)) == 19
 
 
 def test_each_call_returns_a_tuple() -> None:

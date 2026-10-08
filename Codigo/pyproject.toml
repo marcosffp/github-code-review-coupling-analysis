@@ -25,6 +25,7 @@ dev = [
 [project.scripts]
 revarq-select-repos = "revarq.cli.select_repos:main"
 revarq-collect-releases = "revarq.cli.collect_releases:main"
+revarq-collect-snapshots = "revarq.cli.collect_snapshots:main"
 revarq-check-repo = "revarq.cli.check_repo:main"
 revarq-collect-prs = "revarq.cli.collect_prs:main"
 revarq-extract-edges = "revarq.cli.extract_edges:main"
@@ -35,6 +36,9 @@ revarq-consolidate = "revarq.cli.consolidate:main"
 revarq-compute-metrics = "revarq.cli.compute_metrics:main"
 revarq-analyze = "revarq.cli.analyze:main"
 revarq-export-csv = "revarq.cli.export_csv:main"
+revarq-define-modules = "revarq.cli.define_modules:main"
+revarq-extract-snapshot-edges = "revarq.cli.extract_snapshot_edges:main"
+revarq-extract-pr-edges = "revarq.cli.extract_pr_edges:main"
 
 [build-system]
 requires = ["hatchling"]

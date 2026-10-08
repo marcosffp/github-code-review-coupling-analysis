@@ -1,10 +1,10 @@
 """Acesso local ao código de um SHA usando a CLI do git."""
 
-import os
 import shutil
 from collections.abc import Callable
 from pathlib import Path
 
+from revarq.adapters.vcs.git.git_environment import NON_INTERACTIVE_GIT_ENV
 from revarq.domain.errors import ContractViolation, PermanentError
 from revarq.domain.models.invariants import require_relative_path
 from revarq.domain.models.repo_id import RepoId
@@ -12,15 +12,6 @@ from revarq.domain.models.sha import Sha
 from revarq.ports.command_runner import CommandRunner
 
 __all__ = ["GitCliCheckout"]
-
-# O pipeline só lê repositórios públicos por HTTPS. Ignorar a configuração do usuário evita que
-# ``url.<base>.insteadOf`` troque HTTPS por SSH, pois o GitHub derruba conexões SSH simultâneas.
-_NON_INTERACTIVE_ENV = {
-    "GIT_TERMINAL_PROMPT": "0",
-    "GCM_INTERACTIVE": "never",
-    "GIT_CONFIG_GLOBAL": os.devnull,
-    "GIT_CONFIG_NOSYSTEM": "1",
-}
 
 
 def _github_clone_url(repo: RepoId) -> str:
@@ -63,7 +54,7 @@ class GitCliCheckout:
             [self._git, "-C", str(path), "ls-files", "-z"],
             path,
             self._timeout_seconds,
-            _NON_INTERACTIVE_ENV,
+            NON_INTERACTIVE_GIT_ENV,
         )
         files = sorted(entry for entry in result.stdout.split("\0") if entry)
         for file in files:
@@ -86,7 +77,7 @@ class GitCliCheckout:
             ],
             self._work_dir,
             self._timeout_seconds,
-            _NON_INTERACTIVE_ENV,
+            NON_INTERACTIVE_GIT_ENV,
         )
         partial.rename(target)
 
@@ -109,7 +100,7 @@ class GitCliCheckout:
             [self._git, *options, "-C", str(target), *args],
             target,
             self._timeout_seconds,
-            _NON_INTERACTIVE_ENV,
+            NON_INTERACTIVE_GIT_ENV,
         )
 
     def _require_canonical(self, file: str) -> None:

@@ -8,7 +8,7 @@ from revarq.application.justifications import parse_justifications
 from revarq.domain.errors import ConfigurationError
 from revarq.domain.models.repo_id import RepoId
 
-__all__ = ["justifications_reader", "report_writer"]
+__all__ = ["justifications_reader", "report_writer", "text_writer"]
 
 
 def report_writer(path: Path) -> Callable[[str], None]:
@@ -17,6 +17,16 @@ def report_writer(path: Path) -> Callable[[str], None]:
 
     def write(text: str) -> None:
         writer.write_text(path, text + "\n")
+
+    return write
+
+
+def text_writer(path: Path) -> Callable[[str], None]:
+    """Grava o texto exatamente como veio (sem quebra de linha extra), de forma atômica."""
+    writer = AtomicFileWriter()
+
+    def write(text: str) -> None:
+        writer.write_text(path, text)
 
     return write
 

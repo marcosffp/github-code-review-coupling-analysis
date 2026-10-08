@@ -36,6 +36,7 @@ Unidades de um mesmo repositório nunca rodam ao mesmo tempo, porque o clone em 
 | 1 (avaliação) | `select-repositories` | `<linguagem>:<owner__name>`, por exemplo `python:psf__requests` |
 | 1 (sorteio) | `draw-repositories` | `sorteio` |
 | 2 | `collect-releases` | `owner__name` |
+| snapshots | `collect-snapshots` | `owner__name@W01` (repositório e janela) |
 | 3 | `check-repository` | `owner__name` |
 | 4 | `collect-pull-requests` | `owner__name` |
 | 5 | `extract-edges` | `owner__name@<sha do commit>` |
@@ -156,6 +157,22 @@ uv run revarq-collect-releases --config revarq.toml --only apache__kafka --only 
 uv run revarq-collect-releases --config revarq.toml --force
 ```
 
+## Etapa de snapshots: o commit no fim de cada janela fixa
+
+**O que faz.** Para cada repositório aceito (titular ou reserva) e cada janela da grade de 30 dias (`[study]`), grava o último commit do branch padrão com data de commit até o fim da janela (protocolo 6.6 e 7.8). É a etapa nova do Plano 10: não altera as etapas de releases, ΔI e ASI do piloto.
+
+```bash
+uv run revarq-collect-snapshots --config revarq.toml
+```
+
+Exige `study.window_end` no `revarq.toml`; sem ele o comando termina com código 2 e a mensagem `study.window_end is required by this stage`. A janela `k` cobre `(limite − (count−k+1)·days, limite − (count−k)·days]` em UTC, com `limite` igual a `window_end` mais um dia, às 00:00 UTC: aberta à esquerda e fechada à direita, então o commit exatamente no fim de uma janela pertence a ela.
+
+**Lê.** `repos_Pn` e a API GraphQL do GitHub (`defaultBranchRef.target.history(first: 10, until: ...)`, que não depende do nome do branch padrão). Não há estratégia REST nem chave em `github.strategies`. O `until` enviado é o fim da janela mais 1 segundo e o adaptador descarta do lado do cliente o que passa do fim, porque a documentação pública do GitHub não diz se o `until` é inclusivo no instante exato. O resultado é o primeiro commit, na ordem do log do git, alcançável da ponta do branch padrão com `committedDate` até o fim da janela (vale a data de commit, não a de autoria). Se os 10 mais recentes do intervalo estão todos depois do fim da janela, a unidade falha em vez de adivinhar.
+
+**Escreve.** `dados/snapshots_Pn.csv`. Colunas: `repo_id`, `janela` (1 a `window_count`), `data_fim` (o fim da janela, UTC), `sha`, `data_commit` e `motivo`. Repositório mais novo que a janela (nenhum commit até o fim dela) não falha: `sha` e `data_commit` ficam vazios e `motivo` explica. A unidade é `owner__name@W01` (checkpoint `collect-snapshots`), o grupo de paralelismo é o repositório, e `--only`, `--force` e `--jobs` valem como nas outras etapas. A saída é a mesma com `--jobs 1` e `--jobs 4`.
+
+**Validação.** A regra `snapshots_cover_the_grid`: com `study.window_end` configurado e ao menos uma linha de snapshot, todo repositório aceito do roster tem uma linha por janela, com `data_fim` igual ao fim dela; sempre, por repositório, a data de commit não recua entre janelas, um SHA só se repete em janelas seguidas (repositório parado) e a janela não volta a ficar vazia depois de um commit. A consolidação e `revarq-export-csv` incluem a tabela.
+
 ## Etapa 3: checar os repositórios (C11 e C12) e promover reservas
 
 **O que faz.** Para cada titular do integrante, tira um snapshot do código na release mais recente (`R5`) e aplica os dois últimos critérios. Quem reprova é substituído pela próxima reserva do mesmo integrante.
@@ -199,7 +216,9 @@ uv run revarq-collect-prs --config revarq.toml
 
 **Lê.** `repos_Pn.csv`, `releases_Pn.csv`, a API do GitHub (precisa de token) e os clones (para o layout de módulos).
 
-**Escreve.** Seis tabelas por integrante, gravadas **PR a PR** (veja "Gravação atômica por PR e retomada" abaixo). `dados/pr_dados_Pn.csv` tem as colunas: `repo_id`, `pr_id`, `integrante`, `janela`, `created_at`, `merged_at`, `merge_commit_sha`, `parent_sha`, `autor_login`, `autor_e_bot`, `autor_e_agente_ia`, `n_revisores`, `teve_revisao_humana`, `n_comentarios`, `n_iteracoes`, `tempo_merge_h`, `arquivos_alterados`, `n_arquivos_producao`, `arquivos_discutidos`, `linhas_alteradas`, `tipo_pr`, `modulos_tocados`, `n_modulos_tocados`, `total_modulos`, `amostra_delta`, `titulo`, `rotulos`, `autor_associacao`, `pronto_para_revisao_em`, `primeira_revisao_em`, `mesclado_por`, `pais_do_merge`, `metodo_de_merge`, `numero_no_assunto_do_merge`, `base_ref`, `adicoes`, `delecoes`, `arquivos_alterados_total`, `n_commits`, `truncado`, `em_pilha`, `pr_grande`, `cria_ou_remove_modulo`.
+**Janela fixa (Plano 10).** Com `[study]` no `revarq.toml` (`window_end` e, se quiser, `window_days` e `window_count`), a busca cobre a **união** do intervalo `(R0, R5]` das releases e da grade de janelas fixas: os dois viram uma busca só se tiverem ponto em comum ou se encostarem, e duas buscas se houver uma lacuna entre eles (a lacuna não é buscada). Um PR fica se tiver ao menos uma das janelas: `janela` (por release, como antes) ou `janela_fixa`; o que não tem nenhuma não é coletado. Os controles de qualidade somam as buscas dos dois intervalos. O PR só da grade tem `janela` vazia, usa o layout de módulos da release mais próxima (`R0` se for anterior a ela, senão a última) e fica fora da amostra de ΔI, que segue só nas janelas por release. A regra `fixed_window_matches_merge_date` da etapa 8 confere `janela_fixa`. `[study] large_pr_files` define o limite de `pr_grande`. Sem `[study]` o resultado é o do piloto, byte a byte, a menos da coluna nova e vazia `janela_fixa`.
+
+**Escreve.** Seis tabelas por integrante, gravadas **PR a PR** (veja "Gravação atômica por PR e retomada" abaixo). `dados/pr_dados_Pn.csv` tem as colunas: `repo_id`, `pr_id`, `integrante`, `janela`, `created_at`, `merged_at`, `merge_commit_sha`, `parent_sha`, `autor_login`, `autor_e_bot`, `autor_e_agente_ia`, `n_revisores`, `teve_revisao_humana`, `n_comentarios`, `n_iteracoes`, `tempo_merge_h`, `arquivos_alterados`, `n_arquivos_producao`, `arquivos_discutidos`, `linhas_alteradas`, `tipo_pr`, `modulos_tocados`, `n_modulos_tocados`, `total_modulos`, `amostra_delta`, `titulo`, `rotulos`, `autor_associacao`, `pronto_para_revisao_em`, `primeira_revisao_em`, `mesclado_por`, `pais_do_merge`, `metodo_de_merge`, `numero_no_assunto_do_merge`, `base_ref`, `adicoes`, `delecoes`, `arquivos_alterados_total`, `n_commits`, `truncado`, `em_pilha`, `pr_grande`, `cria_ou_remove_modulo`, `janela_fixa`.
 
 As tabelas de detalhe têm uma linha por arquivo, review, comentário e commit de cada PR, com chave natural e o texto inteiro (protocolo 7.3 a 7.7):
 
@@ -235,7 +254,7 @@ Arquivo de produção, por linguagem:
 
 | Coluna | Como é calculada |
 |---|---|
-| `janela` | `W1` a `W5`, pela data de `merged_at` e as datas das releases |
+| `janela` | `W1` a `W5`, pela data de `merged_at` e as datas das releases; vazia para o PR que só pertence à grade fixa (veja `janela_fixa`) |
 | `parent_sha` | Primeiro pai do commit de merge |
 | `autor_login` | Login do autor do PR; `ghost` quando a conta foi removida |
 | `autor_e_bot` | `1` se o autor é bot (tipo `Bot`, login terminado em `[bot]`, `bots.extra_logins` ou agente de IA) |
@@ -262,6 +281,7 @@ Arquivo de produção, por linguagem:
 | `adicoes`, `delecoes`, `arquivos_alterados_total`, `n_commits` | Totais informados pelo GitHub (podem passar das linhas gravadas se o PR foi truncado); vazios se a fonte não informou |
 | `truncado`, `pr_grande` | `1` se alguma conexão do PR ficou incompleta; `1` com 100 arquivos ou mais |
 | `cria_ou_remove_modulo` | Vazio até o Plano 10 |
+| `janela_fixa` | Número de 1 a `study.window_count` da janela fixa de 30 dias que contém `merged_at`, ou vazio fora da grade ou sem `[study]` (veja "Janela fixa" abaixo) |
 
 **Gravação atômica por PR e retomada.** Cada PR é gravado com todas as suas linhas de detalhe de uma vez (`PullRequestStore.save`), e a garantia é: **uma linha em `pr_dados` significa que todos os filhos do PR estão gravados**. No SQLite é uma transação nas seis tabelas (nada aparece pela metade). No CSV não há transação entre arquivos: os filhos são gravados primeiro e a linha do PR por último, então uma queda no meio pode deixar linhas filhas sem a linha do PR, e esse PR é refeito (as linhas filhas do PR são sempre trocadas, nunca acumuladas). Veja [resiliência](resiliencia.md#gravação-de-um-pr-e-retomada-da-coleta).
 
@@ -407,13 +427,13 @@ uv run revarq-compute-delta --config revarq.toml --force
 
 ## Etapa 8: validar os arquivos do integrante
 
-**O que faz.** Confere os onze arquivos `_Pn` do integrante (os seis do contrato e as cinco tabelas de detalhe do PR) contra as regras da seção 3.9 do plano piloto e as do censo, e grava o relatório. Cada integrante roda antes de entregar os arquivos.
+**O que faz.** Confere os dezoito arquivos `_Pn` do integrante (os seis do contrato, `snapshots`, as cinco tabelas de detalhe do PR, as duas do layout de módulos, as três do grafo por snapshot e `pr_arestas`) contra as regras da seção 3.9 do plano piloto e as do censo, e grava o relatório. Cada integrante roda antes de entregar os arquivos.
 
 ```bash
 uv run revarq-validate --config revarq.toml
 ```
 
-**Lê.** `repos_Pn.csv`, `releases_Pn.csv`, `pr_dados_Pn.csv`, `pr_arquivos_Pn`, `reviews_Pn`, `comentarios_inline_Pn`, `comentarios_conversa_Pn`, `commits_pr_Pn`, `arestas_Pn.csv`, `acoplamento_Pn.csv`, `delta_pr_Pn.csv` e `logs/justificativas_Pn.txt`. Funciona com os dois backends de armazenamento (`csv` e `sqlite`): lê pela mesma porta de armazenamento. Um arquivo (ou tabela) que não existe é lido como vazio, e as regras reportam o que faltar. A validação não usa a rede e ignora `--only` e `--force`.
+**Lê.** `repos_Pn.csv`, `releases_Pn.csv`, `pr_dados_Pn.csv`, `pr_arquivos_Pn`, `reviews_Pn`, `comentarios_inline_Pn`, `comentarios_conversa_Pn`, `commits_pr_Pn`, `arestas_Pn.csv`, `acoplamento_Pn.csv`, `delta_pr_Pn.csv`, `modulos_Pn`, `modulos_resumo_Pn` e `logs/justificativas_Pn.txt`. Funciona com os dois backends de armazenamento (`csv` e `sqlite`): lê pela mesma porta de armazenamento. Um arquivo (ou tabela) que não existe é lido como vazio, e as regras reportam o que faltar. A validação não usa a rede e ignora `--only` e `--force`.
 
 **Escreve.** `logs/validacao_Pn.txt`, sempre por cima do anterior. Com tudo certo, o arquivo tem só a palavra `OK`. Com problemas, tem uma linha por violação, no formato `[regra] arquivo chave: mensagem`, por exemplo:
 
@@ -425,7 +445,7 @@ O comando também mostra as violações como unidades que falharam e termina com
 
 Além das regras abaixo, a validação confere o controle de qualidade da coleta de PRs (`logs/qc_coleta_Pn.csv`, descrito na etapa 4): para cada repositório em que `ok` é falso, ou que tem PRs e não tem linha de controle, o relatório traz `[collection_qc_failed] qc_coleta.csv <repo_id>: <motivo>`. A validação regrava o arquivo com a contagem atual do armazenamento.
 
-**As regras.** São doze regras, e cada uma é uma classe de `domain/validation/`:
+**As regras.** São dezenove regras, e cada uma é uma classe de `domain/validation/`:
 
 | Regra (código) | O que confere |
 |---|---|
@@ -439,7 +459,14 @@ Além das regras abaixo, a validação confere o controle de qualidade da coleta
 | `child_row_without_pull_request` | Toda linha de `pr_arquivos`, `reviews`, `comentarios_inline`, `comentarios_conversa` e `commits_pr` tem o seu PR em `pr_dados` (sobra de uma gravação interrompida no CSV). |
 | `comment_count_matches_rows` | `n_comentarios` do PR é o número de linhas de comentário (inline e de conversa) de humanos que não são o autor, bots nem contas removidas. |
 | `file_count_matches_rows` | `arquivos_alterados` do PR é o número de linhas de `pr_arquivos` dele. |
+| `fixed_window_matches_merge_date` | `janela_fixa` de cada PR é a janela da grade que contém `merged_at` (vazia fora dela); só confere com `study.window_end` configurado, e então um PR sem `janela` nem `janela_fixa` também é violação. |
+| `snapshots_cover_the_grid` | Cobertura e coerência de `snapshots` (veja a etapa de snapshots): uma linha por janela e repositório do roster quando `[study]` tem `window_end`, datas de commit que não recuam e SHA que só se repete em janelas seguidas. |
 | `truncated_pull_request_unmarked` | Nenhum PR tem menos linhas de arquivo ou de commit do que `arquivos_alterados_total` ou `n_commits` sem estar marcado `truncado`. |
+| `modules_cover_the_layout` | Para cada repositório com `modulos_resumo`: nenhum arquivo de produção do escopo das regras de módulo fica sem dono (`n_arquivos_sem_dono = 0`), os `n_arquivos` dos módulos somam `n_arquivos_producao` e `n_modulos` é o número de linhas de `modulos`. Linhas de `modulos` sem resumo também são violação. |
+| `no_container_module` | A `raiz` de um módulo não contém a `raiz` de outro, salvo no módulo `core` (regras `python_core` e `ts_src_core`), que só possui o que os submódulos não possuem. |
+| `unresolved_ratio_within_limit` | Para cada repositório com dados de snapshot: todo snapshot com arestas ou módulos tem o registro de `nao_resolvidos` completo (uma linha por tipo, L14) e a razão `(workspace + alias) / arestas medidas`, agregada nos snapshots, não passa de `[study] unresolved_ratio_max` (veja a etapa `extract-snapshot-edges`). Grava também `logs/extratibilidade_Pn.csv`. |
+| `pr_edges_cover_the_census` | Todo PR com `janela_fixa` e ao menos um arquivo de produção tem uma linha em `pr_arestas` (veja a etapa `extract-pr-edges`). Acusa os PRs sem linha. |
+| `pr_edges_consistency` | `churn_total = churn_entre + churn_intra`, `|delta_fronteira| <= churn_entre`, versões por arquivo e marcas coerentes com `pr_dados` e `pr_arquivos`. |
 | `delta_sample_consistency` | `amostra_delta = 1` se e somente se há linha em `delta_pr`, não há `delta_pr` sem PR e cada titular tem exatamente 3 PRs na amostra, e cada PR da amostra cumpre a regra de elegibilidade (autor que não é bot nem `ghost`, revisão humana e arquivo de produção). |
 
 Os limites das regras (6 releases, 20 PRs e 3 PRs de ΔI) são os padrões do código e não mudam com `[selection]`.
@@ -447,7 +474,7 @@ Os limites das regras (6 releases, 20 PRs e 3 PRs de ΔI) são os padrões do c�
 Duas violações vêm da leitura, não de regras:
 
 - `format`: o arquivo não pôde ser lido (cabeçalho com colunas faltando, sobrando ou fora de ordem; número de células errado; valor fora do formato, como SHA que não tem 40 caracteres, data fora de UTC, `NA` ou `-` no lugar de vazio; ou registro que quebra uma invariante, como `merged_at` antes de `created_at`, `arquivos_discutidos` maior que `n_arquivos_producao`, ou este maior que `arquivos_alterados` ou `i` fora de [0, 1]). A leitura descarta o arquivo inteiro, então as regras seguintes o veem vazio. Corrija o `format` primeiro.
-- `duplicate_key`: a mesma chave aparece mais de uma vez no arquivo (vale para as onze tabelas).
+- `duplicate_key`: a mesma chave aparece mais de uma vez no arquivo (vale para as dezoito tabelas).
 
 **Justificativas.** Um titular com menos de 20 PRs coletados só passa se estiver em `logs/justificativas_Pn.txt`, uma linha por repositório no formato `<repo_id>: <motivo>`. Linhas vazias e linhas que começam com `#` são ignoradas. A justificativa vale só para a regra `minimum_pull_requests`. Uma linha mal formada (sem `:`, motivo vazio ou `repo_id` inválido) é erro de configuração, com o número da linha, e o comando termina com código 2. Exemplo do arquivo:
 
@@ -464,13 +491,13 @@ apache__kafka: só 18 PRs integrados nas cinco janelas
 uv run revarq-consolidate --config revarq.toml
 ```
 
-**Lê.** Os arquivos `_P1` a `_P6` de `releases`, `pr_dados`, `pr_arquivos`, `reviews`, `comentarios_inline`, `comentarios_conversa`, `commits_pr`, `arestas`, `acoplamento`, `delta_pr` e `repos`, todos em `dados/`. Arquivo de integrante ausente conta como vazio. A consolidação não valida; rode a etapa 8 de cada integrante antes.
+**Lê.** Os arquivos `_P1` a `_P6` de `releases`, `pr_dados`, `pr_arquivos`, `reviews`, `comentarios_inline`, `comentarios_conversa`, `commits_pr`, `arestas`, `acoplamento`, `delta_pr`, `modulos`, `modulos_resumo` e `repos`, todos em `dados/`. Arquivo de integrante ausente conta como vazio. A consolidação não valida; rode a etapa 8 de cada integrante antes.
 
 **Escreve.**
 
 - `dados/repos_consolidado.csv`: todas as linhas de `repos` dos seis integrantes (titulares, reservas e rejeitados).
 - `dados/repos_final.csv`: só os repositórios `titular`. É a lista congelada do estudo.
-- `dados/releases_consolidado.csv`, `pr_dados_consolidado.csv`, `pr_arquivos_consolidado.csv`, `reviews_consolidado.csv`, `comentarios_inline_consolidado.csv`, `comentarios_conversa_consolidado.csv`, `commits_pr_consolidado.csv`, `arestas_consolidado.csv`, `acoplamento_consolidado.csv` e `delta_pr_consolidado.csv`: só as linhas dos repositórios de `repos_final.csv`.
+- `dados/releases_consolidado.csv`, `pr_dados_consolidado.csv`, `pr_arquivos_consolidado.csv`, `reviews_consolidado.csv`, `comentarios_inline_consolidado.csv`, `comentarios_conversa_consolidado.csv`, `commits_pr_consolidado.csv`, `arestas_consolidado.csv`, `acoplamento_consolidado.csv`, `delta_pr_consolidado.csv`, `modulos_consolidado.csv` e `modulos_resumo_consolidado.csv`: só as linhas dos repositórios de `repos_final.csv`.
 
 As colunas são as dos arquivos `_Pn`.
 
@@ -542,7 +569,7 @@ uv run revarq-export-csv --config revarq.toml
 uv run revarq-export-csv --config revarq.toml --only reviews --only comentarios_conversa
 ```
 
-**Lê.** Pelo armazenamento configurado, todos os esquemas coletados: `selecao_candidatos`, `repos`, `releases`, `pr_dados`, `pr_arquivos`, `reviews`, `comentarios_inline`, `comentarios_conversa`, `commits_pr`, `arestas`, `acoplamento` e `delta_pr` de cada integrante (`_P1` a `_P6`), os mesmos consolidados (`_consolidado`), `metricas_pr_consolidado`, `metricas_release_consolidado` e `repos_final`. O checkpoint (`progresso`) não é dado coletado e não entra.
+**Lê.** Pelo armazenamento configurado, todos os esquemas coletados: `selecao_candidatos`, `repos`, `releases`, `pr_dados`, `pr_arquivos`, `reviews`, `comentarios_inline`, `comentarios_conversa`, `commits_pr`, `arestas`, `acoplamento`, `delta_pr`, `modulos` e `modulos_resumo` de cada integrante (`_P1` a `_P6`), os mesmos consolidados (`_consolidado`), `metricas_pr_consolidado`, `metricas_release_consolidado` e `repos_final`. O checkpoint (`progresso`) não é dado coletado e não entra.
 
 **Escreve.** `exportacao/<esquema>_<sufixo>.csv`, com os mesmos cabeçalhos em português do contrato. Os arquivos do integrante configurado (`[run] member`) saem sempre, só com o cabeçalho se a tabela estiver vazia. Os dos outros integrantes, os consolidados e `repos_final` só saem quando têm linhas.
 
@@ -553,6 +580,102 @@ uv run revarq-export-csv --config revarq.toml --only reviews --only comentarios_
 **Memória.** Cada tabela é lida uma vez; as linhas são codificadas e gravadas em lotes de 500, sem montar o arquivo inteiro como texto, e só a ordem das chaves é guardada à parte. Uma tabela de PRs com texto grande não existe duas vezes na memória.
 
 **Opções e saída.** `--config` e `--only ESQUEMA` (repetível; aqui `--only` é o nome de um esquema, como `reviews`, e não um repositório). Código 0 sem falhas; 1 se algum arquivo falhou (por exemplo, um arquivo de origem com o cabeçalho trocado: o arquivo é listado como `failed <arquivo>: <motivo>` e os outros continuam) ou a etapa abortou; 2 para configuração inválida ou nome de esquema desconhecido (`configuration error: unknown schema 'x'; available: ...`), sem gravar nada.
+
+## Definir os módulos (`define-modules`)
+
+**O que faz.** Congela o layout de módulos de cada repositório no **último snapshot** (protocolo 6.1, D4) e o grava. Cada arquivo de produção tem um único módulo dono, e o mesmo layout vale, por caminho, para todos os commits anteriores. Não faz parte das 11 etapas do piloto: roda depois da etapa `collect-snapshots` (Plano 10, tarefa 402) e antes de qualquer etapa que atribua arestas a módulos.
+
+```bash
+uv run revarq-define-modules --config revarq.toml
+uv run revarq-define-modules --config revarq.toml --only apache__kafka --force --jobs 4
+```
+
+**Lê.** `repos_Pn.csv` (titulares e reservas), a tabela `snapshots` (`repo_id`, `janela`, `data_fim`, `sha`; vale a maior janela de cada repositório) e o checkout desse commit em `work/`. Do checkout só entram os caminhos rastreados e os manifestos (`package.json`, `pnpm-workspace.yaml`, `lerna.json`).
+
+**Regras dos módulos.** Só conta arquivo de produção (`classify_file`: teste, documentação, exemplo, CI, script, vendorizado e gerado ficam sem módulo e fora das arestas).
+
+| Linguagem | Módulo | Regra gravada |
+|---|---|---|
+| Python | cada subpacote direto do pacote raiz, nomeado `pacote.sub` (`src/pacote/sub/` ou `pacote/sub/`); um subpacote aninhado pertence ao de primeiro nível | `python_subpacote` |
+| Python | `core`: os arquivos do pacote raiz fora dos subpacotes (com vários pacotes raiz, o módulo desses arquivos tem o nome do pacote) | `python_core` |
+| TypeScript | cada pacote de workspace de primeiro nível (`package.json`, `pnpm-workspace.yaml`, `lerna.json`), nomeado pelo caminho; pacote aninhado pertence ao externo | `ts_pacote_workspace` |
+| TypeScript, pacote único | cada pasta de primeiro nível sob `src/`, nomeada `src/pasta` | `ts_diretorio_src` |
+| TypeScript, pacote único | `core`: os arquivos soltos de `src/` | `ts_src_core` |
+
+Sem o módulo único `<root>` do piloto: um repositório TypeScript sem workspace e sem `src/` fica com zero módulos (aparece em `modulos_resumo` com `n_modulos = 0`). Módulo sem nenhum arquivo de produção não existe. O dono é sempre o módulo de raiz mais específica, então `core` só possui o que os submódulos não possuem.
+
+**Escreve.**
+
+- `dados/modulos_Pn`. Colunas: `repo_id`, `modulo`, `raiz`, `n_arquivos`, `regra`. Chave: `repo_id`, `modulo`.
+- `dados/modulos_resumo_Pn`. Colunas: `repo_id`, `janela`, `sha`, `n_modulos`, `n_arquivos_producao`, `n_arquivos_sem_dono`, `fracao_maior_modulo`. Uma linha por repositório. `n_arquivos_producao` conta os arquivos de produção dentro do escopo das regras (pacotes raiz, pacotes de workspace ou `src/`), e `fracao_maior_modulo` é a fração deles que está no maior módulo (vazia sem arquivos). Servem à seleção futura (número de módulos e concentração).
+- `modulos/<owner__name>/modules.json`, no `run.data_dir`, versionável: `repositorio`, `linguagem`, `snapshot` (`janela`, `sha`), `modulos` (ordenados por nome, com `modulo`, `raiz`, `regra`, `n_arquivos`) e `estatisticas`. O conteúdo é determinístico: as mesmas entradas geram os mesmos bytes, com `--jobs` 1 ou 4 e com `csv` ou `sqlite`.
+
+**Unidade: um repositório** (`owner__name`, checkpoint `define-modules`). Substitui as linhas do repositório nas duas tabelas e regrava o `modules.json`. Repositório sem snapshot, ou com `package.json` inválido, falha só a sua unidade. `--only`, `--force` e `--jobs` funcionam como nas demais etapas.
+
+**Detecção de PR que cria ou remove módulo.** `creates_or_removes_modules(layout, arquivos_antes, arquivos_depois)` (em `domain/rules/module_set_change.py`) compara os módulos com ao menos um arquivo de produção nas árvores do commit pai e do commit de merge, sempre com o layout congelado. A etapa `extract-pr-edges` (abaixo) usa os mesmos módulos presentes (`modules_present`, a base dessa função) e preenche a marca `cria_ou_remove_modulo`.
+
+## Respostas de acoplamento por PR (`extract-pr-edges`)
+
+**O que faz.** Para cada PR de `pr_dados` com `janela_fixa` calcula as respostas de acoplamento em camadas (protocolo 6.3, 7.9) por **extração local ao diff** (`GitDiffImportExtractor`, veja [extratores](extratores.md#extração-local-ao-diff)), sem checkout por PR. Roda depois de `collect-prs` e `define-modules`.
+
+```bash
+uv run revarq-extract-pr-edges --config revarq.toml
+uv run revarq-extract-pr-edges --config revarq.toml --only apache__kafka --force --jobs 4
+```
+
+**Lê.** `repos_Pn`, `pr_dados` (`janela_fixa`, `parent_sha`, `merge_commit_sha`, `pr_grande`), `pr_arquivos` (só as linhas com `e_producao`), a tabela `snapshots` e o clone em `work/`. O layout congelado é reconstruído do último snapshot, como em `define-modules`; o pai é o primeiro pai do merge, exatamente como `pr_dados` o grava (em rebase-merge o diff pai a merge cobre só o último commit, veja `metodo_de_merge`).
+
+**Definições.**
+
+- Conjunto de arestas de um commit = arestas de **saída** dos arquivos de produção **alterados pelo PR** (decisão 5); arestas que chegam a eles vindas de arquivos não alterados não entram (limite da extração local ao diff). Aresta = par (arquivo de origem, arquivo de destino).
+- `intra` (mesmo módulo), `entre` (módulos diferentes) ou `ignorada` (uma ponta sem módulo, pelo layout congelado aplicado ao caminho). A `ignorada` não entra em nenhuma resposta.
+- `churn_total = |E_merge △ E_pai|` (só `entre` + `intra`), `churn_entre`, `churn_intra`, `delta_fronteira = entre adicionadas - entre removidas`. Cada aresta conta **uma vez**, no par (módulo de origem, módulo de destino): uma aresta entre dois módulos dá `delta_fronteira = 1`, e não 2 (ce de um mais ca do outro, como no piloto).
+- **Por arquivo:** cada resposta dividida pelo número de arquivos de produção alterados do PR (`n_arquivos_producao`, as linhas de `pr_arquivos` com `e_producao`; pode diferir da coluna de mesmo nome de `pr_dados`, que usa a regra dos extratores).
+- **Renomeação:** conta como caminho antigo removido mais caminho novo adicionado; um renomear sem mudança de import dá `churn_total` igual ao dobro das arestas de saída do arquivo (e `delta_fronteira` 0), e importadores do arquivo não entram. Cópia: só o arquivo novo (a origem não mudou). Arquivo que deixa de ser de produção ao ser renomeado não entra.
+- `status`: `ok`; `sem_arquivos_de_producao` (respostas zero, sem versões por arquivo, nenhuma leitura do git); `falha` com `motivo` e respostas vazias (commit pai ou de merge ausente do clone ou história truncada, arquivo alterado ilegível como erro de sintaxe ou blob maior que 2 MiB, falha ao listar a árvore). Uma falha nunca derruba o repositório nem a etapa.
+- `modulos_tocados`: módulos congelados dos arquivos de produção alterados. `nao_resolvidos`: imports sem arquivo nos arquivos alterados do commit de merge (soma de `Unresolved`). `pr_grande`: copiado de `pr_dados` (mesmo limite `[study] large_pr_files`). `tempo_ms`: tempo do lote dividido pelos PRs do lote, mais o do cálculo do PR (não determinístico; fora das comparações de `--jobs`).
+- `cria_ou_remove_modulo` (também em `pr_dados`): o conjunto de módulos com arquivo de produção difere entre as árvores do pai e do merge. Só as linhas de `pr_dados` cujo valor muda são regravadas. Em `falha` a marca fica vazia.
+
+**Escreve.** `dados/pr_arestas_Pn` (colunas: `repo_id`, `pr_id`, `status`, `motivo`, `churn_total`, `churn_entre`, `churn_intra`, `delta_fronteira`, as quatro `*_por_arquivo`, `n_arquivos_producao`, `modulos_tocados`, `cria_ou_remove_modulo`, `pr_grande`, `nao_resolvidos`, `tempo_ms`; chave `repo_id`, `pr_id`) e a coluna `cria_ou_remove_modulo` de `pr_dados`.
+
+**Unidade e lotes.** Unidade = PR (`owner__name#número`), grupo de paralelismo = repositório. Os PRs de um repositório vão em lotes de 50 na ordem do merge: um pedido de extração por lote (um processo `git cat-file` por lote), `pr_arestas` e depois `pr_dados` gravados por lote (cada gravação é atômica; não há transação entre as duas tabelas, e a ordem mais o checkpoint por PR tornam a repetição segura). Se o pedido do lote falha, cada PR é refeito sozinho. A retomada pula os PRs `ok`; os `falha` são refeitos. Com `--jobs` maior que 1 os repositórios rodam em paralelo e o resultado é o mesmo (menos `tempo_ms`).
+
+**Validação.** `pr_edges_cover_the_census` (todo PR com `janela_fixa` e arquivo de produção tem linha) e `pr_edges_consistency` (`churn_total = churn_entre + churn_intra`, `|delta_fronteira| <= churn_entre`, versões por arquivo, contagem de arquivos e marcas contra `pr_dados`/`pr_arquivos`). Até a etapa rodar, a primeira regra acusa os PRs sem linha.
+
+## Extrair as arestas de cada snapshot (`extract-snapshot-edges`)
+
+**O que faz.** Para cada snapshot com commit, extrai o grafo arquivo a arquivo do código inteiro, atribui o módulo (layout congelado de `define-modules`) às duas pontas de cada aresta e grava o registro obrigatório dos imports que não viraram aresta (protocolo 6.2, 7.8, L13, L14, L29). Não faz parte das 11 etapas do piloto, que continuam como estão. Roda depois de `collect-snapshots` e `define-modules`.
+
+```bash
+uv run revarq-extract-snapshot-edges --config revarq.toml
+uv run revarq-extract-snapshot-edges --config revarq.toml --only apache__kafka --force --jobs 4
+```
+
+**Lê.** `repos_Pn` (titulares e reservas), `snapshots` (janelas com `sha`; janela sem commit não gera unidade), `modulos` e o checkout do SHA de cada snapshot (cadeia de checkout do Plano 8, com o portão de rede). O layout é o do **último** snapshot, aplicado por caminho a todos; nunca é recalculado por commit. Se `define-modules` rodar de novo com outro resultado, refaça esta etapa com `--force`.
+
+**Escreve.**
+
+- `arestas_snapshot_Pn`: `repo_id`, `janela`, `arquivo_origem`, `arquivo_destino`, `modulo_origem`, `modulo_destino`, `tipo`, `extrator`. Só arestas entre arquivos rastreados e de produção (`classify_file`), sem auto-aresta nem duplicata. `tipo` é `intra` (mesmo módulo), `entre` (módulos diferentes) ou `ignorada` (uma ponta de produção sem módulo, com o módulo vazio).
+- `nao_resolvidos_Pn`: `repo_id`, `janela`, `tipo` (`workspace`, `alias`, `externo`), `quantidade`, `exemplos` (lista JSON de até 5 especificadores). Sempre as **três** linhas por snapshot, mesmo com zero: elas são o registro de que o log foi gerado. A quantidade conta pares distintos (arquivo de origem, especificador) de arquivos que têm módulo. Uma extração que não produz o registro faz a unidade falhar, e o grafo não é gravado.
+- `snapshot_modulos_Pn`: `repo_id`, `janela`, `modulo`, `n_arquivos`. Uma linha por módulo do layout em cada snapshot, com zero quando o módulo ainda não existia.
+
+**Unidade: um snapshot** (`owner__name@W01`, checkpoint `extract-snapshot-edges`; grupo de paralelismo: o repositório). As três tabelas são trocadas juntas (uma transação no SQLite; no CSV, um arquivo por vez com o registro por último). `jobs=1` e `jobs=4`, e os dois backends, geram os mesmos dados.
+
+**Extratores.** São os mesmos do piloto para as arestas: grimp (Python) e dependency-cruiser (TypeScript).
+
+- Python: as arestas são as do grimp. O registro dos não resolvidos vem do `PythonImportResolver` (o mesmo da extração local ao diff), que lê os módulos dos pacotes raiz e registra como `workspace` o import de pacote do repositório que não leva a um arquivo (por exemplo, relativo que sobe além do pacote). Biblioteca padrão e terceiros não são registrados, então `externo` é sempre 0 em Python.
+- TypeScript: o dependency-cruiser aceita um único `--ts-config` por execução, então **não é possível** configurá-lo por pacote. A execução continua única (com o `tsconfig.json` da raiz) e tudo o que ele devolve como `couldNotResolve` é resolvido de novo pelo `TsImportResolver` compartilhado: `tsconfig` mais próximo do arquivo (`paths`, `baseUrl`, `extends`), `package.json` `imports` (`#alias`) e `exports`, e nomes de pacote de workspace sem `node_modules`. Assim, alias, `#imports` e pacotes do workspace viram aresta; o que continua sem arquivo vira `workspace` (casou nome de pacote), `alias` (casou `paths`/`imports` ou tem forma `@/x`, `~/x`, `#x`) ou `externo` (npm, relativo inexistente). O que o dependency-cruiser **resolveu** é aceito como veio; se o `tsconfig` da raiz apontar para outro arquivo que o mais próximo apontaria, a divergência fica (é o que a tarefa 408 compara).
+
+**Extratibilidade (`unresolved_ratio_within_limit`, `logs/extratibilidade_Pn.csv`).** A razão de um repositório é `(workspace + alias) / arestas medidas`, somada em todos os seus snapshots, e deve ficar em `[study] unresolved_ratio_max` (padrão 0,3, **[calibrar]**, "a confirmar pelo piloto"). Decisões:
+
+- *Arestas medidas* são as `intra` e `entre`: as que alimentam as respostas de acoplamento. `ignorada` não conta.
+- O tipo `externo` **não entra** na razão. Ele reúne pacotes npm legítimos (`react`) e alvos relativos inexistentes, e incluí-lo reprovaria qualquer repositório TypeScript sem que o extrator tenha falhado. A preocupação de L13 são imports de workspace e de alias que deveriam resolver e não resolvem; `externo` continua gravado e aparece no relatório.
+- Só entram imports de arquivos que têm módulo, os mesmos que podem gerar uma aresta medida.
+- Sem aresta medida e com não resolvidos, a razão é infinita e reprova; sem nada a medir, não há violação.
+
+O relatório (`logs/extratibilidade_Pn.csv`, escrito pela etapa `validate` quando há dados de snapshot) tem: `repo_id`, `linguagem`, `snapshots`, `arestas_medidas`, `workspace`, `alias`, `externo`, `nao_resolvidos`, `razao` (`NA` sem nada a medir, `inf` sem arestas), `limite`, `dentro_do_limite`.
+
+**Não verificado com as ferramentas reais.** Node, dependency-cruiser e grimp não estavam disponíveis: os testes usam extratores falsos nos limites e repositórios git reais, com os resolvedores puros no lugar das ferramentas. Não foi verificado que o `module` de uma dependência `couldNotResolve` do dependency-cruiser é sempre o especificador escrito no código, nem a divergência entre o alvo da ferramenta e o do `tsconfig` mais próximo em repositórios reais.
 
 ## O que mudou em relação ao piloto
 

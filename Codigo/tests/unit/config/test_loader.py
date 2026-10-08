@@ -1,3 +1,4 @@
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -5,6 +6,7 @@ import pytest
 
 from revarq.config.app_config import AppConfig, RunConfig, StorageConfig
 from revarq.config.loader import load_config
+from revarq.config.study_config import StudyConfig
 from revarq.domain.criteria.acceptance_thresholds import AcceptanceThresholds
 from revarq.domain.errors import ConfigurationError, ContractViolation
 from revarq.domain.models.member import Member
@@ -18,6 +20,7 @@ from tests.fakes.criteria_config_builders import (
 from tests.fakes.extractors_config_builders import build_extractors_config, with_extractors_section
 from tests.fakes.github_config_builders import build_github_config, with_github_section
 from tests.fakes.selection_config_builders import build_selection_config, with_selection_section
+from tests.fakes.study_config_builders import build_study_config, with_study_section
 
 _BASE = """
 [run]
@@ -344,4 +347,76 @@ def test_java_manifest_files_key_is_rejected_with_the_reason(tmp_path: Path) -> 
     )
 
     with pytest.raises(ConfigurationError, match=r"github\.manifest_files\.java.*Java.*L15/D1"):
+        load_config(_write(tmp_path, content))
+
+
+def test_absent_study_section_gives_the_defaults_and_changes_nothing(tmp_path: Path) -> None:
+    config = load_config(_write(tmp_path, _VALID))
+
+    assert config.study == StudyConfig()
+    assert config.study.window_end is None
+
+
+def test_study_section_is_loaded(tmp_path: Path) -> None:
+    config = load_config(_write(tmp_path, with_study_section(_VALID)))
+
+    assert config.study == build_study_config()
+
+
+def test_study_values_are_read_from_the_section(tmp_path: Path) -> None:
+    content = _VALID + (
+        "\n[study]\nwindow_end = 2025-03-31\nwindow_days = 60\nwindow_count = 12\n"
+        "unresolved_ratio_max = 1\ndiff_local_gate_prs = 50\n"
+        "diff_local_min_agreement = 0.9\nlarge_pr_files = 80\n"
+    )
+
+    assert load_config(_write(tmp_path, content)).study == StudyConfig(
+        window_end=date(2025, 3, 31),
+        window_days=60,
+        window_count=12,
+        unresolved_ratio_max=1.0,
+        diff_local_gate_prs=50,
+        diff_local_min_agreement=0.9,
+        large_pr_files=80,
+    )
+
+
+def test_study_section_without_window_end_loads_and_fails_only_when_asked(
+    tmp_path: Path,
+) -> None:
+    config = load_config(_write(tmp_path, _VALID + "\n[study]\nwindow_days = 7\n"))
+
+    assert config.study.window_days == 7
+    with pytest.raises(ConfigurationError, match=r"study\.window_end is required"):
+        config.study.grid()
+
+
+@pytest.mark.parametrize(
+    ("line", "key"),
+    [
+        ('window_end = "31/12/2024"', "window_end"),
+        ('window_end = "2024-13-01"', "window_end"),
+        ("window_end = 2024", "window_end"),
+        ("window_end = 2024-12-31T10:00:00Z", "window_end"),
+        ("window_days = 0", "window_days"),
+        ('window_days = "30"', "window_days"),
+        ("window_count = -1", "window_count"),
+        ("unresolved_ratio_max = -1", "unresolved_ratio_max"),
+        ('unresolved_ratio_max = "0.3"', "unresolved_ratio_max"),
+        ("diff_local_gate_prs = 0", "diff_local_gate_prs"),
+        ("diff_local_min_agreement = 1.5", "diff_local_min_agreement"),
+        ("large_pr_files = true", "large_pr_files"),
+    ],
+)
+def test_invalid_study_value_names_the_key(tmp_path: Path, line: str, key: str) -> None:
+    content = _VALID + f"\n[study]\n{line}\n"
+
+    with pytest.raises(ConfigurationError, match=rf"study\.{key}"):
+        load_config(_write(tmp_path, content))
+
+
+def test_study_must_be_a_table(tmp_path: Path) -> None:
+    content = 'study = "x"\n' + _VALID
+
+    with pytest.raises(ConfigurationError, match=r"study must be a table"):
         load_config(_write(tmp_path, content))

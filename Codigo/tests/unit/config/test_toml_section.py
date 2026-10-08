@@ -1,3 +1,4 @@
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import pytest
@@ -99,3 +100,33 @@ def test_load_reports_undecodable_file(tmp_path: Path) -> None:
 def test_key_names_lists_the_entries_in_file_order() -> None:
     assert _section().key_names() == ("run", "bots")
     assert _section().section("run").key_names() == ("member", "seed", "ratio", "flag")
+
+
+@pytest.mark.parametrize(
+    "value", [date(2024, 12, 31), "2024-12-31"], ids=["native-date", "iso-string"]
+)
+def test_iso_date_accepts_a_date_or_an_iso_string(value: object) -> None:
+    section = TomlSection("study", {"window_end": value})
+
+    assert section.iso_date("window_end") == date(2024, 12, 31)
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["31/12/2024", "2024-13-01", "2024-02-30", "20241231", "2024-12-31T00:00:00Z", 2024, True],
+)
+def test_iso_date_rejects_anything_else(value: object) -> None:
+    with pytest.raises(ConfigurationError, match=r"study\.window_end must be an ISO date"):
+        TomlSection("study", {"window_end": value}).iso_date("window_end")
+
+
+def test_iso_date_rejects_a_toml_datetime() -> None:
+    with pytest.raises(ConfigurationError, match=r"study\.window_end"):
+        TomlSection("study", {"window_end": datetime(2024, 12, 31, tzinfo=UTC)}).iso_date(
+            "window_end"
+        )
+
+
+def test_iso_date_of_a_missing_key_reports_the_path() -> None:
+    with pytest.raises(ConfigurationError, match=r"missing configuration key: study\.window_end"):
+        TomlSection("study", {}).iso_date("window_end")

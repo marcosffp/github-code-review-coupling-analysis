@@ -110,3 +110,13 @@ def test_coupling_of_unknown_release_is_a_contract_violation() -> None:
 def test_pull_request_in_a_window_without_release_is_a_contract_violation() -> None:
     with pytest.raises(ContractViolation, match=r"window without release.*revarq-validate"):
         release_metrics([], [_metrics(1, 0.5)], [_pr(1, 3)], releases(2))
+
+
+def test_pull_request_only_in_the_fixed_grid_is_left_out_of_the_period_mean() -> None:
+    only_grid = pull_request_record(2, window=None, fixed_window=4)
+
+    _, r1 = release_metrics(
+        [], [_metrics(1, 0.2), _metrics(2, 0.9)], [_pr(1, 1), only_grid], releases(2)
+    )
+
+    assert r1.mean_sar_period == pytest.approx(0.2)

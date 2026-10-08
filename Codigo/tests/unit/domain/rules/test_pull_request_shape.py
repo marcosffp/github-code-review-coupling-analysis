@@ -35,3 +35,8 @@ def test_threshold_and_validation() -> None:
     assert LARGE_PULL_REQUEST_FILES == 100
     with pytest.raises(ContractViolation):
         is_large(-1)
+
+
+@pytest.mark.parametrize(("count", "expected"), [(49, False), (50, True), (51, True)])
+def test_the_threshold_can_be_configured(count: int, expected: bool) -> None:
+    assert is_large(count, 50) is expected

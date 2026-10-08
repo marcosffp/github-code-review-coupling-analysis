@@ -18,8 +18,8 @@ def is_stacked(base_ref: str, default_branch: str) -> bool:
     return base_ref != default_branch
 
 
-def is_large(changed_files: int) -> bool:
-    """PR grande: ``changed_files`` ≥ ``LARGE_PULL_REQUEST_FILES``."""
+def is_large(changed_files: int, threshold: int = LARGE_PULL_REQUEST_FILES) -> bool:
+    """PR grande: ``changed_files`` ≥ ``threshold`` (padrão ``LARGE_PULL_REQUEST_FILES``)."""
     if changed_files < 0:
         raise ContractViolation(f"changed_files must not be negative, got {changed_files}")
-    return changed_files >= LARGE_PULL_REQUEST_FILES
+    return changed_files >= threshold

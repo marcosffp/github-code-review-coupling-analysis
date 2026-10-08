@@ -15,7 +15,7 @@ from revarq.domain.models.repository_status import RepositoryStatus
 from revarq.factories.github_http_stack import build_http_client
 from revarq.factories.member_files import MemberFiles
 from revarq.factories.roster_layout_detector import RosterLayoutDetector
-from revarq.factories.validation_files import justifications_reader, report_writer
+from revarq.factories.validation_files import justifications_reader, report_writer, text_writer
 from tests.fakes.fake_clock import FakeClock, FakeSleeper
 from tests.fakes.fake_local_code import FakeLayoutDetector
 from tests.fakes.github_config_builders import build_github_config
@@ -74,6 +74,16 @@ def test_report_writer_replaces_the_report(tmp_path: Path) -> None:
     write("OK")
 
     assert path.read_text(encoding="utf-8") == "OK\n"
+
+
+def test_text_writer_keeps_the_text_as_it_came(tmp_path: Path) -> None:
+    path = tmp_path / "logs" / "extratibilidade_P1.csv"
+    write = text_writer(path)
+
+    write("old\n")
+    write("a,b\n")
+
+    assert path.read_text(encoding="utf-8") == "a,b\n"
 
 
 def test_justifications_are_empty_when_the_file_is_missing(tmp_path: Path) -> None:

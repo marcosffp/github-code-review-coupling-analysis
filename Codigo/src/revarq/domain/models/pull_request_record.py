@@ -27,7 +27,7 @@ class PullRequestRecord:
     repo_id: RepoId
     pr_id: int
     member: Member
-    window: WindowIndex
+    window: WindowIndex | None
     created_at: datetime
     merged_at: datetime
     merge_commit_sha: Sha
@@ -67,6 +67,7 @@ class PullRequestRecord:
     large: bool
     merge_subject_pr_number: int | None
     creates_or_removes_module: bool | None
+    fixed_window: int | None = None
 
     def __post_init__(self) -> None:
         require_aware(self.created_at, "created_at")
@@ -74,6 +75,7 @@ class PullRequestRecord:
         require_non_blank(self.author_login, "author_login")
         require_non_blank(self.base_ref, "base_ref")
         self._require_valid_detail_fields()
+        self._require_valid_fixed_window()
         self._require_non_negative_fields()
         self._require_merge_after_creation()
         self._require_files_nested()
@@ -97,6 +99,12 @@ class PullRequestRecord:
             value = getattr(self, name)
             if value is not None:
                 require_non_negative(value, name)
+
+    def _require_valid_fixed_window(self) -> None:
+        if self.fixed_window is not None and (
+            isinstance(self.fixed_window, bool) or self.fixed_window < 1
+        ):
+            raise ContractViolation(f"PR {self.pr_id}: fixed_window must be >= 1")
 
     def _require_non_negative_fields(self) -> None:
         numeric_fields = {

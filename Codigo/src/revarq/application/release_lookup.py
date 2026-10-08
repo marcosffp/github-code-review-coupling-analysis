@@ -2,6 +2,7 @@
 
 from collections import defaultdict
 from collections.abc import Sequence
+from datetime import datetime
 from itertools import pairwise
 
 from revarq.domain.errors import ContractViolation
@@ -42,6 +43,15 @@ class ReleaseLookup:
             if release.release_index == index:
                 return release
         raise ContractViolation(f"repository {repo} has no release {index}")
+
+    def nearest(self, repo: RepoId, moment: datetime) -> ReleaseRecord:
+        """A release mais próxima de ``moment``: ``R0`` até a sua data, senão a última.
+
+        Serve ao PR que está fora das janelas por release (só na grade fixa) e precisa de um
+        layout de módulos: usa-se o da release mais próxima, até o layout congelado do Plano 10.
+        """
+        releases = self.of(repo)
+        return releases[0] if moment <= releases[0].release_date else releases[-1]
 
     def sha_set(self, repo: RepoId) -> frozenset[Sha]:
         """SHAs de commit das releases do repositório."""

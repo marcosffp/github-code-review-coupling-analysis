@@ -5,13 +5,18 @@ from dataclasses import replace
 from revarq.application.checked_selection import select_checked_starters
 from revarq.application.code_snapshot import take_snapshot
 from revarq.application.pull_request_bundle_builder import build_pull_request_bundle
-from revarq.application.pull_request_census import census_of_pull_requests
+from revarq.application.pull_request_census import (
+    PlacedPullRequest,
+    census_of_pull_requests,
+    collection_intervals,
+)
 from revarq.application.pull_request_record_builder import build_pull_request_record
 from revarq.application.release_lookup import ReleaseLookup
 from revarq.application.roster import RepositoryRoster
 from revarq.application.stage_options import StageOptions
 from revarq.application.unit_error import as_unit_error
 from revarq.application.unit_of_work import RunSummary, UnitOfWorkRunner
+from revarq.domain.errors import ContractViolation
 from revarq.domain.models.collection_qc_record import CollectionQcRecord
 from revarq.domain.models.module_layout import ModuleLayout
 from revarq.domain.models.pull_request import PullRequest
@@ -19,12 +24,15 @@ from revarq.domain.models.pull_request_bundle import PullRequestBundle
 from revarq.domain.models.pull_request_record import GHOST_LOGIN, PullRequestRecord
 from revarq.domain.models.repo_id import RepoId
 from revarq.domain.models.repository_record import RepositoryRecord
+from revarq.domain.models.search_totals import SearchTotals
 from revarq.domain.models.sha import Sha
 from revarq.domain.models.window_index import WindowIndex
 from revarq.domain.review_activity.review_activity import measure_review_activity
 from revarq.domain.rules.ai_agent_detector import AiAgentDetector
 from revarq.domain.rules.bot_detector import BotDetector
+from revarq.domain.rules.fixed_window_grid import FixedWindowGrid
 from revarq.domain.rules.production_files import ProductionFileClassifier, production_files_for
+from revarq.domain.rules.pull_request_shape import LARGE_PULL_REQUEST_FILES
 from revarq.domain.rules.pull_request_type_classifier import PullRequestTypeClassifier
 from revarq.domain.sampling.delta_sample import select_delta_sample
 from revarq.domain.sampling.seeded_sampler import SeededSampler
@@ -56,6 +64,11 @@ class CollectPullRequests:
     nem montados de novo. Uma falha no meio da unidade deixa gravados os PRs anteriores, marca
     a unidade com falha e a próxima execução continua do que falta. ``--force`` apaga os PRs do
     repositório antes e coleta tudo de novo.
+
+    Com ``grid`` (``[study]``), a busca cobre a união do intervalo das releases e da grade de
+    janelas fixas, e cada PR ganha ``janela_fixa`` pela data de merge (vazia fora da grade). A
+    ``janela`` por release segue como antes e fica vazia para o PR só da grade; esse PR usa o
+    layout da release mais próxima. Sem ``grid`` nada muda em relação ao piloto.
 
     A marca de amostra de ΔI depende do repositório inteiro, então é calculada no fim, sobre os
     PRs gravados (os de antes e os novos), e só reescreve ``pr_dados`` se alguma marca mudou.
@@ -95,6 +108,8 @@ class CollectPullRequests:
         logger: RunLogger,
         search_tally: SearchTally | None = None,
         qc_store: CollectionQcStore | None = None,
+        grid: FixedWindowGrid | None = None,
+        large_pr_files: int = LARGE_PULL_REQUEST_FILES,
     ) -> None:
         self._roster = roster
         self._releases = releases
@@ -112,6 +127,8 @@ class CollectPullRequests:
         self._logger = logger
         self._tally = search_tally
         self._qc_store = qc_store
+        self._grid = grid
+        self._large_pr_files = large_pr_files
 
     def run(self, options: StageOptions) -> RunSummary:
         """Processa os titulares escolhidos por ``options``, um repositório por unidade."""
@@ -142,44 +159,56 @@ class CollectPullRequests:
         stored = self._store.records_of(repo)
         classifier = production_files_for(starter.language)
         branch = self._info.metadata(repo).default_branch
-        census = self._census(repo, branch, frozenset(record.pr_id for record in stored))
+        census, totals = self._census(repo, branch, frozenset(record.pr_id for record in stored))
         layouts = _LayoutCache(self._checkout, self._detector, classifier, repo)
-        for pr, window in census:
-            self._store.save(self._bundle_of(starter, pr, window, layouts, classifier, branch))
+        for placed in census:
+            self._store.save(self._bundle_of(starter, placed, layouts, classifier, branch))
         stored = self._store.records_of(repo)
         self._finish_delta_sample(repo, stored)
-        self._record_quality(repo)
+        self._record_quality(repo, totals)
 
-    def _record_quality(self, repo: RepoId) -> None:
+    def _record_quality(self, repo: RepoId, totals: SearchTotals | None) -> None:
         """Grava a linha de controle: lê o armazenamento de novo, já com a amostra de ΔI."""
         if self._qc_store is None:
             return
         stored = self._store.records_of(repo)
-        totals = None if self._tally is None else self._tally.totals(repo)
         truncated = sum(1 for record in stored if record.truncated)
         self._qc_store.save(CollectionQcRecord.from_totals(repo, len(stored), truncated, totals))
 
     def _census(
         self, repo: RepoId, branch: str, known: frozenset[int]
-    ) -> tuple[tuple[PullRequest, WindowIndex], ...]:
+    ) -> tuple[tuple[PlacedPullRequest, ...], SearchTotals | None]:
+        """O censo e a soma dos totais das buscas, uma busca por intervalo a buscar.
+
+        A fonte zera a contabilidade do repositório a cada ``merged_between``, então a soma
+        dos intervalos é feita aqui, logo depois de cada chamada.
+        """
         assigner = self._releases.assigner(repo)
         releases = self._releases.of(repo)
-        prs = self._pr_source.merged_between(
-            repo, branch, releases[0].release_date, releases[-1].release_date, known=known
-        )
-        return census_of_pull_requests(prs, assigner, branch)
+        span = (releases[0].release_date, releases[-1].release_date)
+        prs: list[PullRequest] = []
+        totals: SearchTotals | None = None
+        for start, end in collection_intervals(span, self._grid):
+            prs.extend(self._pr_source.merged_between(repo, branch, start, end, known=known))
+            totals = self._add_totals(repo, totals)
+        return census_of_pull_requests(prs, assigner, branch, self._grid), totals
 
-    def _bundle_of(  # noqa: PLR0913, PLR0917 - o contexto de um PR
+    def _add_totals(self, repo: RepoId, so_far: SearchTotals | None) -> SearchTotals | None:
+        part = None if self._tally is None else self._tally.totals(repo)
+        if part is None:
+            return None
+        return part if so_far is None else so_far.plus(part)
+
+    def _bundle_of(
         self,
         starter: RepositoryRecord,
-        pr: PullRequest,
-        window: WindowIndex,
+        placed: PlacedPullRequest,
         layouts: "_LayoutCache",
         classifier: ProductionFileClassifier,
         branch: str,
     ) -> PullRequestBundle:
-        closing = self._releases.at(starter.repo_id, window.closing_release)
-        layout = layouts.layout_at(closing.commit_sha)
+        pr, window, fixed_window = placed
+        layout = layouts.layout_at(self._layout_release(starter.repo_id, pr, window))
         record = build_pull_request_record(
             pr,
             starter.repo_id,
@@ -193,8 +222,18 @@ class CollectPullRequests:
             bots=self._bots,
             ai_agents=self._ai_agents,
             default_branch=branch,
+            fixed_window=fixed_window,
+            large_threshold=self._large_pr_files,
         )
         return build_pull_request_bundle(record, pr, layout, starter.language, self._bots)
+
+    def _layout_release(self, repo: RepoId, pr: PullRequest, window: WindowIndex | None) -> Sha:
+        """SHA da release do layout: a que fecha a janela do PR, ou a mais próxima fora delas."""
+        if window is not None:
+            return self._releases.at(repo, window.closing_release).commit_sha
+        if pr.merged_at is None:
+            raise ContractViolation(f"PR {pr.number}: merged_at is required")
+        return self._releases.nearest(repo, pr.merged_at).commit_sha
 
     def _finish_delta_sample(self, repo: RepoId, stored: list[PullRequestRecord]) -> None:
         eligible = _eligible_ids(stored)
@@ -222,13 +261,15 @@ class CollectPullRequests:
 def _eligible_ids(records: list[PullRequestRecord]) -> frozenset[int]:
     """PRs que a regra antiga de elegibilidade aceitaria, lidos da linha gravada.
 
-    Autor humano (nem bot nem conta apagada), pelo menos um revisor humano e pelo menos um
-    arquivo de produção; "integrado no branch padrão" o censo já garante.
+    Janela por release (o PR só da grade fixa não entra na amostra de ΔI), autor humano (nem bot
+    nem conta apagada), pelo menos um revisor humano e pelo menos um arquivo de produção;
+    "integrado no branch padrão" o censo já garante.
     """
     return frozenset(
         record.pr_id
         for record in records
-        if not record.author_is_bot
+        if record.window is not None
+        and not record.author_is_bot
         and record.author_login != GHOST_LOGIN
         and record.had_human_review
         and record.production_files >= 1
