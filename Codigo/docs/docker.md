@@ -8,6 +8,7 @@ O `Codigo/Dockerfile` é opcional. Ele monta uma imagem com Python 3.12, git, No
 
 - Base `python:3.12-slim`, com `git` e `ca-certificates` instalados por `apt`.
 - Node 22 e `npx`, copiados da imagem `node:22-slim`.
+- A pasta `tools/` (ferramenta Node `ts_imports` da extração local ao diff), copiada para `/app/tools`.
 - `uv` 0.12.21 e o projeto instalado em `/app/.venv` com `uv sync --locked --no-dev`. Os comandos `revarq-*` ficam no `PATH`.
 - Usuário comum `revarq` (uid 1000), `WORKDIR /app` e `ENTRYPOINT` vazio: você escolhe o comando a rodar.
 

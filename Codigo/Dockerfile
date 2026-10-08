@@ -29,6 +29,8 @@ ENV UV_PYTHON_DOWNLOADS=never \
 
 COPY --chown=revarq:revarq pyproject.toml uv.lock README.md ./
 COPY --chown=revarq:revarq src ./src
+# Ferramenta Node da extração de imports local ao diff (tools/ts_imports).
+COPY --chown=revarq:revarq tools ./tools
 RUN uv sync --locked --no-dev
 
 # O revarq.toml e os dados entram por volume (-v). Os comandos revarq-* ficam no PATH.

@@ -149,15 +149,16 @@ def test_default_checkout_is_gated_with_the_configured_limits(tmp_path: Path) ->
         checkout = container.checkout
 
         assert isinstance(checkout, ResilientCheckout)
-        assert checkout._max_attempts == 4
-        assert [checkout._gate.acquire(blocking=False) for _ in range(4)] == [
+        network = checkout.network
+        assert network._max_attempts == 4
+        assert [network._gate.acquire(blocking=False) for _ in range(4)] == [
             True,
             True,
             True,
             False,
         ]
         assert isinstance(checkout._inner, GitCliCheckout)
-        assert checkout._sleeper is sleeper
+        assert network._sleeper is sleeper
 
 
 def test_an_overridden_checkout_is_used_as_is(tmp_path: Path) -> None:

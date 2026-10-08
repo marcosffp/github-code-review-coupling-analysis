@@ -36,6 +36,13 @@ def test_dockerfile_installs_node_for_the_typescript_extractor() -> None:
     assert "npx" in text
 
 
+def test_dockerfile_copies_the_node_tools_used_by_the_diff_local_extractor() -> None:
+    text = (_PROJECT / "Dockerfile").read_text(encoding="utf-8")
+
+    assert re.search(r"^COPY\s+(?:--\S+\s+)*tools\s+\./tools\s*$", text, re.MULTILINE)
+    assert (_PROJECT / "tools" / "ts_imports" / "ts_imports.js").is_file()
+
+
 def test_dockerignore_keeps_config_and_virtualenv_out() -> None:
     lines = (_PROJECT / ".dockerignore").read_text(encoding="utf-8").splitlines()
 

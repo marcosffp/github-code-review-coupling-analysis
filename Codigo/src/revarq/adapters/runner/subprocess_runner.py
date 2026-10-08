@@ -10,7 +10,7 @@ from pathlib import Path
 from revarq.domain.errors import ConfigurationError, ContractViolation, PermanentError
 from revarq.ports.command_runner import CommandResult
 
-__all__ = ["SubprocessRunner"]
+__all__ = ["SubprocessRunner", "merged_env", "stderr_tail"]
 
 _STDERR_TAIL_LINES = 20
 
@@ -52,7 +52,7 @@ class SubprocessRunner:
             raise ContractViolation("command arguments must not be empty")
         completed = self._execute(args, cwd, timeout_seconds, env)
         if completed.returncode != 0:
-            tail = _stderr_tail(completed.stderr)
+            tail = stderr_tail(completed.stderr)
             raise PermanentError(f"{args[0]} exited with {completed.returncode}: {tail}")
         return CommandResult(stdout=completed.stdout, stderr=completed.stderr)
 
@@ -67,7 +67,7 @@ class SubprocessRunner:
             process = subprocess.Popen(
                 list(args),
                 cwd=cwd,
-                env=_merged_env(env),
+                env=merged_env(env),
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
@@ -100,7 +100,7 @@ def _kill_group(process: "subprocess.Popen[str]") -> None:
         process.kill()
 
 
-def _merged_env(env: Mapping[str, str] | None) -> dict[str, str]:
+def merged_env(env: Mapping[str, str] | None) -> dict[str, str]:
     """Ambiente herdado sem as variáveis de localização do git, com ``env`` por cima."""
     inherited = {
         name: value for name, value in os.environ.items() if name not in _GIT_LOCATION_VARIABLES
@@ -108,5 +108,5 @@ def _merged_env(env: Mapping[str, str] | None) -> dict[str, str]:
     return {**inherited, **(env or {})}
 
 
-def _stderr_tail(stderr: str) -> str:
+def stderr_tail(stderr: str) -> str:
     return "\n".join(stderr.splitlines()[-_STDERR_TAIL_LINES:])
