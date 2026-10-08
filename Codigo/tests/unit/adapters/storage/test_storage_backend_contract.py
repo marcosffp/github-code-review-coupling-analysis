@@ -12,6 +12,7 @@ from revarq.adapters.storage.backend import StorageBackend
 from revarq.adapters.storage.csv.csv_storage_backend import CsvStorageBackend
 from revarq.adapters.storage.schema import Schema
 from revarq.adapters.storage.schemas.diff_local import DIFF_LOCAL_SCHEMA
+from revarq.adapters.storage.schemas.module_window_sar_metrics import MODULE_WINDOW_SAR_SCHEMA
 from revarq.adapters.storage.schemas.module_windows import MODULE_WINDOWS_SCHEMA
 from revarq.adapters.storage.schemas.modules import MODULE_SUMMARIES_SCHEMA, MODULES_SCHEMA
 from revarq.adapters.storage.schemas.pr_edges import PR_EDGES_SCHEMA
@@ -55,7 +56,7 @@ from tests.fakes.pr_edge_builders import (
     pr_edge_row,
     pr_edge_rows_without_production,
 )
-from tests.fakes.sar_builders import sar_row
+from tests.fakes.sar_builders import module_window_sar_row, sar_row
 from tests.fakes.snapshot_edge_builders import edge_row, full_log, log_row, module_count_row
 
 type _Factory = Callable[[Path], StorageBackend]
@@ -524,5 +525,27 @@ def test_the_sar_rows_round_trip_with_their_empty_cells(backend: StorageBackend)
     backend.writer(PULL_REQUEST_SAR_SCHEMA, "consolidado").overwrite(records)
 
     read = backend.reader(PULL_REQUEST_SAR_SCHEMA, "consolidado").read_all()
+
+    assert sorted(read, key=repr) == sorted(records, key=repr)
+
+
+def test_the_module_window_sar_rows_round_trip_with_their_empty_cells(
+    backend: StorageBackend,
+) -> None:
+    records = [
+        module_window_sar_row("a", 2),
+        module_window_sar_row("b", 2, prs_count=0, mean_sar=None, shrunk_sar=None),
+        module_window_sar_row(
+            "a",
+            1,
+            previous_boundary=None,
+            relative_growth=None,
+            absolute_growth=None,
+            growth_per_30_days=None,
+        ),
+    ]
+    backend.writer(MODULE_WINDOW_SAR_SCHEMA, "consolidado").overwrite(records)
+
+    read = backend.reader(MODULE_WINDOW_SAR_SCHEMA, "consolidado").read_all()
 
     assert sorted(read, key=repr) == sorted(records, key=repr)

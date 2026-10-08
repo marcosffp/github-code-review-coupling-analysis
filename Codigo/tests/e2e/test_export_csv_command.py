@@ -18,6 +18,7 @@ from revarq.adapters.storage.schemas.coupling import COUPLING_SCHEMA
 from revarq.adapters.storage.schemas.deltas import DELTAS_SCHEMA
 from revarq.adapters.storage.schemas.diff_local import DIFF_LOCAL_SCHEMA
 from revarq.adapters.storage.schemas.edges import EDGES_SCHEMA
+from revarq.adapters.storage.schemas.module_window_sar_metrics import MODULE_WINDOW_SAR_SCHEMA
 from revarq.adapters.storage.schemas.module_windows import MODULE_WINDOWS_SCHEMA
 from revarq.adapters.storage.schemas.modules import MODULE_SUMMARIES_SCHEMA, MODULES_SCHEMA
 from revarq.adapters.storage.schemas.pr_edges import PR_EDGES_SCHEMA
@@ -97,7 +98,12 @@ def _records(schema: Schema[Any]) -> list[Any]:
     return builders.get(schema.name, [])
 
 
-_METRICS = (PULL_REQUEST_METRICS_SCHEMA, RELEASE_METRICS_SCHEMA, PULL_REQUEST_SAR_SCHEMA)
+_METRICS = (
+    PULL_REQUEST_METRICS_SCHEMA,
+    RELEASE_METRICS_SCHEMA,
+    PULL_REQUEST_SAR_SCHEMA,
+    MODULE_WINDOW_SAR_SCHEMA,
+)
 _MEMBER_SCHEMAS = tuple(schema for schema in EXPORTED_SCHEMAS if schema not in _METRICS)
 
 

@@ -4,11 +4,12 @@ from dataclasses import replace
 from typing import Any
 
 from revarq.domain.models.language import Language
+from revarq.domain.models.module_window_sar_record import ModuleWindowSarRecord
 from revarq.domain.models.pull_request_sar_record import PullRequestSarRecord
 from revarq.domain.models.pull_request_type import PullRequestType
 from revarq.domain.models.repo_id import RepoId
 
-__all__ = ["sar_row"]
+__all__ = ["module_window_sar_row", "sar_row"]
 
 
 def sar_row(pr_id: int = 1, full_name: str = "o/r", **overrides: Any) -> PullRequestSarRecord:
@@ -38,5 +39,25 @@ def sar_row(pr_id: int = 1, full_name: str = "o/r", **overrides: Any) -> PullReq
         had_human_review=True,
         creates_or_removes_module=False,
         large=False,
+    )
+    return replace(default, **overrides)
+
+
+def module_window_sar_row(
+    module: str = "core", window: int = 2, full_name: str = "o/r", **overrides: Any
+) -> ModuleWindowSarRecord:
+    default = ModuleWindowSarRecord(
+        repo_id=RepoId.from_full_name(full_name),
+        module=module,
+        window=window,
+        language=Language.PYTHON,
+        prs_count=3,
+        mean_sar=0.6,
+        shrunk_sar=0.55,
+        boundary=3,
+        previous_boundary=2,
+        relative_growth=0.5,
+        absolute_growth=1,
+        growth_per_30_days=1.0,
     )
     return replace(default, **overrides)
