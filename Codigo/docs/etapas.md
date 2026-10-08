@@ -1,6 +1,6 @@
 # Etapas
 
-Esta página descreve cada uma das 11 etapas e o comando de exportação: o que faz, o comando, o que lê e escreve e as decisões do plano piloto que aplica. Tudo aqui foi conferido no código. Voltar para o [README](../README.md).
+Esta página descreve cada uma das 11 etapas e o comando de exportação: o que faz, o comando, o que lê e escreve e as decisões do plano piloto que aplica. Tudo aqui foi conferido no código. Voltar para o [README](../README.md). O que a coleta corrigida muda em relação ao piloto, como começar um `data_dir` novo e o que ainda está em aberto estão resumidos em [mudanças da coleta](mudancas_da_coleta.md).
 
 ## Opções e comportamento comum
 
@@ -48,7 +48,7 @@ Unidades de um mesmo repositório nunca rodam ao mesmo tempo, porque o clone em 
 
 **Rede.** As etapas 1, 2 e 4 consultam a API do GitHub com os tokens. As etapas 3 a 7 também usam `git` (clone parcial e checkout em `work/`) e, nas etapas 3 e 5, os extratores. As etapas 8 a 11 só leem e gravam arquivos locais.
 
-> **Aviso:** as etapas 1, 2 e 4 consomem o rate limit dos tokens, e as etapas 3 a 7 clonam repositórios. O pipeline ainda não foi executado contra o GitHub real. Antes de uma execução completa, teste com `--only` em um ou dois repositórios.
+> **Aviso:** as etapas 1, 2 e 4 consomem o rate limit dos tokens, e as etapas 3 a 7 clonam repositórios. O pipeline do piloto rodou contra o GitHub real, mas a coleta corrigida (a consulta de PRs com o texto, o censo e o adaptador SQLite) só foi exercitada com fakes e sem rede: nenhum teste a executou contra a API real. Antes de uma execução completa, teste com `--only` em um ou dois repositórios. Com o censo, a etapa 4 passa a custar bem mais requisições do que no piloto; veja a seção sobre rate limit em [mudanças da coleta](mudancas_da_coleta.md#rate-limit-e-tokens).
 
 ## Etapa 1: selecionar e sortear os repositórios
 
@@ -295,7 +295,7 @@ uv run revarq-collect-prs --config revarq.toml --only apache__kafka --force
 
 > **Consumo:** todos os PRs integrados em 5 janelas, com reviews, comentários, commits e arquivos, para cada titular. É uma etapa cara em rate limit, mas as respostas ficam em `brutos/` e uma nova execução as reaproveita.
 >
-> **Consulta com o texto (Plano 9):** a consulta de PRs agora também pede o texto de reviews, comentários inline e de conversa, os ids, o estado dos reviews, o tipo de conta, `authorAssociation`, quem integrou, os pais e o assunto do merge commit, `additions`/`deletions`/`changedFiles`, o autor de cada commit, o status de cada arquivo e o instante de "pronto para revisão". Como a consulta mudou, a chave de `brutos/` também mudou: **a primeira execução refaz todas as requisições** e os arquivos antigos de `brutos/` deixam de ser usados (podem ser apagados). Custo por chamada, no pior caso (todas as conexões cheias): 1.473 nós por PR, ou 36.825 nós com a página padrão de 25 PRs e 147.300 com a página máxima de 100, contra o limite de 500.000 nós do GitHub. O GraphQL não informa o caminho anterior de um arquivo renomeado, então `previous_path` fica vazio. Um PR cuja conexão o GitHub não entrega por inteiro (mais de 250 commits ou 3.000 arquivos) é mantido e marcado com `truncated`.
+> **Consulta com o texto (Plano 9):** a consulta de PRs agora também pede o texto de reviews, comentários inline e de conversa, os ids, o estado dos reviews, o tipo de conta, `authorAssociation`, quem integrou, os pais e o assunto do merge commit, `additions`/`deletions`/`changedFiles`, o autor de cada commit, o status de cada arquivo e o instante de "pronto para revisão". Como a consulta mudou, a chave de `brutos/` também mudou: **a primeira execução refaz todas as requisições** e os arquivos antigos de `brutos/` deixam de ser usados (podem ser apagados). Custo por chamada, no pior caso (todas as conexões cheias): 1.473 nós por PR, ou 36.825 nós com a página padrão de 25 PRs e 147.300 com a página máxima de 100, contra o limite de 500.000 nós do GitHub. O GraphQL não informa o caminho anterior de um arquivo renomeado, então `previous_path` fica vazio. Um PR cuja conexão o GitHub não entrega por inteiro (a contagem informada de commits, de arquivos ou de pais do merge passa dos itens recebidos, ou ainda sobra página) é mantido e marcado com `truncado = 1`.
 
 ## Etapa 5: extrair as arestas de dependência
 
@@ -413,7 +413,7 @@ uv run revarq-compute-delta --config revarq.toml --force
 uv run revarq-validate --config revarq.toml
 ```
 
-**Lê.** `repos_Pn.csv`, `releases_Pn.csv`, `pr_dados_Pn.csv`, `pr_arquivos_Pn`, `reviews_Pn`, `comentarios_inline_Pn`, `comentarios_conversa_Pn`, `commits_pr_Pn`, `arestas_Pn.csv`, `acoplamento_Pn.csv`, `delta_pr_Pn.csv` e `logs/justificativas_Pn.txt`. Só funciona com o backend de armazenamento `csv`; com outro, o comando termina com código 2. Um arquivo que não existe é lido como vazio, e as regras reportam o que faltar. A validação não usa a rede e ignora `--only` e `--force`.
+**Lê.** `repos_Pn.csv`, `releases_Pn.csv`, `pr_dados_Pn.csv`, `pr_arquivos_Pn`, `reviews_Pn`, `comentarios_inline_Pn`, `comentarios_conversa_Pn`, `commits_pr_Pn`, `arestas_Pn.csv`, `acoplamento_Pn.csv`, `delta_pr_Pn.csv` e `logs/justificativas_Pn.txt`. Funciona com os dois backends de armazenamento (`csv` e `sqlite`): lê pela mesma porta de armazenamento. Um arquivo (ou tabela) que não existe é lido como vazio, e as regras reportam o que faltar. A validação não usa a rede e ignora `--only` e `--force`.
 
 **Escreve.** `logs/validacao_Pn.txt`, sempre por cima do anterior. Com tudo certo, o arquivo tem só a palavra `OK`. Com problemas, tem uma linha por violação, no formato `[regra] arquivo chave: mensagem`, por exemplo:
 
@@ -505,6 +505,8 @@ uv run revarq-compute-metrics --config revarq.toml
 
 `norm` é a normalização min-max `(x − mínimo) / (máximo − mínimo)`, ajustada sobre **todos** os PRs consolidados com `n_arquivos_producao` maior ou igual a 1 (um PR só de testes ou documentação não tem DR nem AR e fica sem linha em `metricas_pr`). Uma coluna constante contribui 0 ao SAR.
 
+**População das métricas.** O cálculo não filtra nada além de `n_arquivos_producao ≥ 1`: PRs de bot, de agente de IA e sem revisão entram nas métricas e no ajuste do min-max (para PRs sem revisão humana, `dr`, `ar` e `n_revisores` valem 0). A definição da população analítica (humanos, com e sem revisão, e as sensibilidades) e o SAR por ranks, residual e encolhido do protocolo ainda não existem; ficam para o Plano 10. As fórmulas acima são as do piloto, só que com o DR sem o autor.
+
 **Fórmulas por release.**
 
 | Métrica | Fórmula |
@@ -528,6 +530,8 @@ uv run revarq-analyze --config revarq.toml
 **Escreve.** Em `analise/`: `rq1_descritivas.csv`, `rq1_concentracao.csv`, `rq2_asi_por_release.csv`, `rq2_tendencia_por_repo.csv`, `rq2_resumo_linguagem.csv`, `rq3_correlacao.csv`, `rq3_regressao.csv`, `rq4_correlacao.csv` e `rq4_regressao.csv`. Em `graficos/`: `rq1_hist_dr.png`, `rq1_hist_ti.png`, `rq1_hist_ar.png`, `rq1_hist_sar.png`, `rq1_hist_n_revisores.png`, `rq2_asi_linhas.png`, `rq3_sar_delta_relativo.png` e `rq4_sar_delta_release.png`.
 
 As quatro análises rodam em ordem e de forma independente: se uma falha, as outras ainda rodam e, no fim, a etapa termina com código 1 e `analyses failed: rq3` (por exemplo). O significado de cada coluna e como interpretar os números estão na página de [análise](analise.md).
+
+A análise continua a do piloto (correlação de Spearman, OLS com erros padrão clássicos, Mann-Kendall por release) e não filtra a população: RQ1, RQ2 e RQ4 usam todos os PRs com métrica, inclusive os de bot e os sem revisão, e a RQ3 só os 3 PRs de ΔI por repositório. Os números que ela produz sobre a coleta corrigida não respondem às hipóteses do protocolo novo; a análise estatística nova é o Plano 10.
 
 ## Exportar os dados como CSV
 

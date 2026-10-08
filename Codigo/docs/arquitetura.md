@@ -35,7 +35,7 @@ Voltar para o [README](../README.md).
 | `adapters/` | As implementações das portas. |
 | `factories/` | `StorageFactory`, `GitHubSourceFactory`, `ExtractorFactory`, `ModuleLayoutFactory` e o `Container`. |
 | `config/` | Leitura e validação do `revarq.toml` e da tabela de `tipo_pr`. |
-| `cli/` | Os 11 comandos e as opções comuns (`common.py`). |
+| `cli/` | Os 12 comandos (as 11 etapas e `revarq-export-csv`) e as opções comuns (`common.py`). |
 
 ### Regras de dependência
 
@@ -54,9 +54,12 @@ O teste `tests/unit/test_architecture.py` lê os `import` de cada arquivo e falh
 
 | Porta (arquivo em `ports/`) | Responsabilidade | Adapter |
 |---|---|---|
-| `RecordReader`, `RecordWriter` (`storage.py`) | Ler e gravar registros: `read_all`, `replace_matching` (por predicado), `overwrite`; extensões opcionais do escritor, achadas com `getattr`: `replace_matching_many`, `append` (acrescentar sem reescrever) e `upsert` (substituir por chave natural) | `CsvRecordReader`, `CsvRecordWriter` |
-| `ProgressStore` (`progress_store.py`) | Status por `(etapa, unidade)` | `RecordProgressStore` (grava `logs/progresso_Pn.csv` pela porta de storage; índice em memória e uma linha acrescentada por marca, via `append` do escritor quando existe) |
+| `RecordReader`, `RecordWriter` (`storage.py`) | Ler e gravar registros: `read_all`, `replace_matching` (por predicado), `overwrite`; extensões opcionais do escritor, achadas com `getattr`: `replace_matching_many`, `append` (acrescentar sem reescrever; só o escritor CSV do checkpoint tem) e `upsert` (substituir por chave natural; só o SQLite tem) | `CsvRecordReader`, `CsvRecordWriter` e `SqliteRecordReader`, `SqliteRecordWriter` |
+| `ProgressStore` (`progress_store.py`) | Status por `(etapa, unidade)` | `RecordProgressStore` (grava pela porta de storage: `logs/progresso_Pn.csv` no CSV, tabela `progresso` no SQLite; índice em memória e uma gravação de custo constante por marca, via `append` do escritor quando existe, senão `upsert`) |
 | `RunLogger` (`run_logger.py`) | `info` e `failure` | `FileRunLogger` (`logs/execucao_Pn.log`) |
+| `CollectionQcStore` (`collection_qc_store.py`) | Grava e lê o controle de qualidade da coleta de PRs, uma linha por repositório | `CsvCollectionQcStore` (`logs/qc_coleta_Pn.csv`, em arquivo com os dois backends) |
+| `RunMetadataStore`, `RunEnvironmentProbe` (`run_metadata_store.py`) | Gravar os metadados de execução e descobrir o hash do código e as versões das ferramentas | `JsonRunMetadataStore` (`logs/metadados_Pn.json`), `SystemEnvironmentProbe` |
+| `SearchTally` (`search_tally.py`) | A fonte de PRs registra o que cada busca informou (`issueCount`, teto, bordas), para o controle de qualidade | `InMemorySearchTally` |
 | `Clock`, `Sleeper` (`clock.py`) | Hora atual (UTC) e espera | `SystemClock`, `SystemSleeper` |
 | `RepositorySearch` (`repository_search.py`) | Candidatos por linguagem e estrelas | `RestRepositorySearch` |
 | `RepositoryInfoSource` (`repository_info.py`) | Metadados e contagem de PRs integrados | `GraphQLRepositoryInfoSource` |
@@ -87,7 +90,7 @@ Cada ponto de variação tem uma factory que escolhe o adapter por configuraçã
 
 ## O Container
 
-`factories/container.py` é a raiz de composição. Ele recebe o `AppConfig` e tem um método por etapa (`select_repositories()`, `collect_releases()`, `check_repository()`, `collect_pull_requests()`, `extract_edges()`, `aggregate_coupling()`, `compute_delta()`, `validate_data()`, `consolidate()`, `compute_metrics()`, `analyze()`). Cada comando em `cli/` só pede a etapa ao container e a executa.
+`factories/container.py` é a raiz de composição. Ele recebe o `AppConfig` e tem um método por etapa (`select_repositories()`, `collect_releases()`, `check_repository()`, `collect_pull_requests()`, `extract_edges()`, `aggregate_coupling()`, `compute_delta()`, `validate_data()`, `consolidate()`, `compute_metrics()`, `analyze()`) e `export_csv()` para a exportação. Cada comando em `cli/` só pede a etapa ao container e a executa.
 
 - Monta cada peça só quando uma etapa a pede. Os tokens do GitHub e o cliente HTTP só existem para as etapas que consultam a API (1, 2 e 4). Rodar a etapa 3 ou as de 5 em diante não exige token.
 - É um gerenciador de contexto: `with Container(config) as container:` fecha o `httpx.Client` na saída.
@@ -105,7 +108,7 @@ O armazenamento é a única parte do pipeline atrás da porta `RecordReader`/`Re
 5. **Escolha o backend** no `revarq.toml`: `storage.adapter = "<nome>"`.
 6. **Teste.** `tests/fakes/in_memory_records.py` mostra o comportamento esperado das duas operações. `tests/unit/adapters/storage/test_storage_backend_contract.py` é a bateria de contrato: ela roda em todos os backends (ordem pela chave em texto, atomicidade, chaves repetidas, texto grande, tipos); acrescente o seu backend ao dicionário `_FACTORIES`.
 
-O que não passa pelo `StorageBackend` e continua em arquivos, qualquer que seja o backend: o log (`FileRunLogger`), os arquivos brutos em `brutos/`, os clones em `work/`, o relatório de validação, as tabelas e os gráficos da análise (`CsvAnalysisSink`).
+O que não passa pelo `StorageBackend` e continua em arquivos, qualquer que seja o backend: o log (`FileRunLogger`), os arquivos brutos em `brutos/`, os clones em `work/`, o relatório de validação, o controle de qualidade da coleta (`logs/qc_coleta_Pn.csv`), os metadados de execução (`logs/metadados_Pn.json`), as tabelas e os gráficos da análise (`CsvAnalysisSink`) e a exportação em `exportacao/`.
 
 ### O adapter SQLite (`storage.adapter = "sqlite"`)
 
@@ -117,7 +120,8 @@ O que não passa pelo `StorageBackend` e continua em arquivos, qualquer que seja
 - `write_unit(sufixo, gravações)` (em `StorageBackend`, não nas portas de registro) troca as linhas de um escopo (por exemplo `repo_id` e `pr_id`) em várias tabelas do mesmo arquivo/integrante como uma unidade: no SQLite, uma só transação; no CSV, uma gravação atômica por arquivo, na ordem dada (quem chama põe por último a gravação que marca a unidade como completa). É o que `StoragePullRequestStore` usa para gravar um PR com as suas linhas filhas.
 - `StorageBackend.close()` (opcional) fecha as conexões; o `Container` o chama ao sair.
 - A validação, a consolidação e a carga da análise leem pelo `StorageBackend`, então funcionam com os dois adapters. O que continua em arquivos: log, `brutos/`, `work/`, o relatório de validação e as saídas da análise.
-- Os dados não são trocados entre adapters: ao mudar `storage.adapter`, use outra `data_dir` (a exportação para CSV vem em tarefa própria).
+- Os dados não são migrados entre adapters: ao mudar `storage.adapter`, use outra `data_dir`. Para entregar CSV a partir de uma coleta em SQLite, use `revarq-export-csv` (veja a página de [etapas](etapas.md#exportar-os-dados-como-csv)): ele lê pelo backend configurado e grava `exportacao/`, com os mesmos bytes que o adaptador CSV produziria.
+- Quando usar qual: o SQLite é o padrão do `revarq.example.toml` e o indicado para o censo. O CSV continua disponível, mas cada gravação de PR reescreve arquivos inteiros (custo proporcional ao tamanho do arquivo, portanto quadrático no total de PRs de uma coleta em escala de censo).
 
 ## Como adicionar outras peças
 
