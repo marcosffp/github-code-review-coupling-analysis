@@ -24,8 +24,23 @@ _MEMBER_CHAIN = (
     "revarq-compute-delta",
     "revarq-validate",
 )
-_FINAL_STAGES = ("revarq-consolidate", "revarq-compute-metrics", "revarq-analyze")
-_ALL_COMMANDS = ("revarq-select-repos", *_MEMBER_CHAIN, *_FINAL_STAGES)
+_STUDY_STAGES = (
+    "revarq-collect-snapshots",
+    "revarq-define-modules",
+    "revarq-extract-snapshot-edges",
+    "revarq-extract-pr-edges",
+    "revarq-aggregate-module-windows",
+    "revarq-validate-diff-local",
+)
+_STUDY_CHAIN = (*_MEMBER_CHAIN[:-1], *_STUDY_STAGES, _MEMBER_CHAIN[-1])
+_FINAL_STAGES = (
+    "revarq-consolidate",
+    "revarq-compute-metrics",
+    "revarq-analyze",
+    "revarq-export-csv",
+)
+_ALL_COMMANDS = ("revarq-select-repos", *_STUDY_CHAIN, *_FINAL_STAGES)
+_STUDY_CONFIG = '[study]\nwindow_end = "2024-12-31"\n'
 
 _FAKE_COMMAND = r"""#!/usr/bin/env bash
 name=$(basename "$0")
@@ -124,6 +139,11 @@ def workspace(tmp_path: Path) -> Path:
     return tmp_path
 
 
+def _enable_study(workspace: Path, text: str = _STUDY_CONFIG) -> None:
+    config = workspace / "project" / "revarq.toml"
+    config.write_text(config.read_text(encoding="utf-8") + text, encoding="utf-8")
+
+
 def _run_script(workspace: Path, **env: str) -> Outcome:
     environment = {k: v for k, v in os.environ.items() if not k.startswith(("REVARQ_", "FAKE_"))}
     environment["PATH"] = f"{workspace / 'bin'}{os.pathsep}{environment['PATH']}"
@@ -161,11 +181,12 @@ def test_serial_run_orders_stages(workspace: Path) -> None:
     assert outcome.returncode == 0, outcome.stderr
     starts = [e.command for e in outcome.events if e.kind == "start"]
     assert starts[0] == "revarq-select-repos"
-    assert starts[-3:] == list(_FINAL_STAGES)
+    assert starts[-len(_FINAL_STAGES) :] == list(_FINAL_STAGES)
     for member in _MEMBERS:
         chain = [c for c in _commands(outcome, member) if c in _MEMBER_CHAIN]
         assert chain == list(_MEMBER_CHAIN)
     assert (outcome.logs / "orquestrador.log").read_text().count("pipeline completed") == 1
+    assert {e.command for e in outcome.events}.isdisjoint(_STUDY_STAGES)
 
 
 @_needs_bash
@@ -356,9 +377,8 @@ def test_heartbeat_lines_are_whole_lines_in_both_logs(workspace: Path) -> None:
     )
 
     assert outcome.returncode == 0, outcome.stderr
-    pattern = re.compile(
-        r"^\[[^\]]+\] (still running: (P[1-6]: revarq-[a-z-]+|stage [0-9]+: [a-z ]+) \(\d+s\))$"
-    )
+    label = r"(P[1-6]: revarq-[a-z-]+|stage [0-9]+: [a-z ]+|export: [a-z ]+)"
+    pattern = re.compile(rf"^\[[^\]]+\] (still running: {label} \(\d+s\))$")
     for path in (outcome.logs / "orquestrador.log", outcome.logs / "orquestrador-P1.log"):
         lines = path.read_text().splitlines()
         assert all(line.startswith("[") for line in lines), path
@@ -387,6 +407,71 @@ def test_temporary_configs_are_removed_after_a_failure(workspace: Path) -> None:
 
     assert outcome.returncode != 0
     assert list((workspace / "project").glob(".revarq-*.toml")) == []
+
+
+@_needs_bash
+@pytest.mark.parametrize("member_jobs", ["1", "3"])
+def test_study_stages_run_in_order_before_validate_when_window_end_is_set(
+    workspace: Path, member_jobs: str
+) -> None:
+    _enable_study(workspace)
+
+    outcome = _run_script(workspace, REVARQ_MEMBER_JOBS=member_jobs, REVARQ_JOBS="4")
+
+    assert outcome.returncode == 0, outcome.stderr
+    for member in _MEMBERS:
+        chain = [c for c in _commands(outcome, member) if c in _STUDY_CHAIN]
+        assert chain == list(_STUDY_CHAIN)
+        ended = [c for c in _commands(outcome, member, "end") if c in _STUDY_CHAIN]
+        assert ended == list(_STUDY_CHAIN)
+    starts = [e.command for e in outcome.events if e.kind == "start"]
+    assert starts[-len(_FINAL_STAGES) :] == list(_FINAL_STAGES)
+    assert {e.command for e in outcome.events if e.kind == "start" and e.jobs == "4"} == {
+        "revarq-select-repos",
+        *_STUDY_CHAIN,
+    }
+
+
+@_needs_bash
+def test_commented_window_end_does_not_enable_the_study_stages(workspace: Path) -> None:
+    _enable_study(workspace, '# [study]\n# window_end = "2024-12-31"\n')
+
+    outcome = _run_script(workspace)
+
+    assert outcome.returncode == 0, outcome.stderr
+    assert {e.command for e in outcome.events}.isdisjoint(_STUDY_STAGES)
+
+
+@_needs_bash
+def test_study_stage_failure_stops_that_chain_and_skips_the_final_stages(workspace: Path) -> None:
+    _enable_study(workspace)
+
+    outcome = _run_script(
+        workspace,
+        REVARQ_MEMBER_JOBS="6",
+        REVARQ_RETRIES="0",
+        FAKE_FAIL_COMMAND="revarq-extract-pr-edges",
+        FAKE_FAIL_MEMBER="P2",
+    )
+
+    assert outcome.returncode != 0
+    assert "member chains failed: P2" in outcome.stderr
+    assert _commands(outcome, "P2", "start")[-1] == "revarq-extract-pr-edges"
+    assert "revarq-validate" not in _commands(outcome, "P2", "start")
+    for member in ("P1", "P3", "P4", "P5", "P6"):
+        assert _commands(outcome, member, "end")[-1] == "revarq-validate"
+    assert {e.command for e in outcome.events}.isdisjoint(_FINAL_STAGES)
+
+
+@pytest.mark.parametrize("script", [_SH, _FISH], ids=["bash", "fish"])
+def test_scripts_declare_the_study_stages_in_order_and_export_last(script: Path) -> None:
+    # O fish não roda aqui; esta conferência de texto vale para os dois scripts.
+    text = script.read_text(encoding="utf-8")
+    declared = text[text.index("study_commands") :]
+    positions = [declared.index(name) for name in _STUDY_STAGES]
+
+    assert positions == sorted(positions)
+    assert text.rindex("revarq-export-csv") > text.rindex("revarq-analyze")
 
 
 @_needs_bash

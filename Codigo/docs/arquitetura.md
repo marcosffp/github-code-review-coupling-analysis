@@ -33,9 +33,9 @@ Voltar para o [README](../README.md).
 | `ports/` | Interfaces `Protocol`, uma por responsabilidade externa. |
 | `application/` | As etapas (`stages/`), a seleção (`selection/`), as análises (`analysis/`) e utilitários comuns, como o executor de unidades de trabalho (`unit_of_work.py`). |
 | `adapters/` | As implementações das portas. |
-| `factories/` | `StorageFactory`, `GitHubSourceFactory`, `ExtractorFactory`, `ModuleLayoutFactory` e o `Container`. |
+| `factories/` | `StorageFactory`, `GitHubSourceFactory`, `ExtractorFactory`, `ModuleLayoutFactory`, `FrozenLayoutFactory` e o `Container`. |
 | `config/` | Leitura e validação do `revarq.toml` e da tabela de `tipo_pr`. |
-| `cli/` | Os 12 comandos (as 11 etapas e `revarq-export-csv`) e as opções comuns (`common.py`). |
+| `cli/` | Os 18 comandos (as 11 etapas do piloto, `collect-snapshots` e as cinco etapas da medição nova `define-modules`, `extract-snapshot-edges`, `extract-pr-edges`, `aggregate-module-windows` e `validate-diff-local`, mais `revarq-export-csv`) e as opções comuns (`common.py`). |
 
 ### Regras de dependência
 
@@ -71,6 +71,12 @@ O teste `tests/unit/test_architecture.py` lê os `import` de cada arquivo e falh
 | `CommandRunner` (`command_runner.py`) | Comando externo com tempo limite | `SubprocessRunner` |
 | `DependencyExtractor` (`dependency_extractor.py`) | Arestas arquivo→arquivo de um checkout | `DependencyCruiserExtractor`, `GrimpExtractor` |
 | `ModuleLayoutDetector` (`module_layout_detector.py`) | Módulos (D2) de um checkout | `TsWorkspaceLayout`, `PythonPackageLayout` |
+| `FrozenLayoutBuilder` (`frozen_layout_builder.py`) | Monta o layout de módulos congelado (dono único por arquivo) da árvore do último snapshot | `PythonFrozenLayout`, `TsFrozenLayout` |
+| `SnapshotTreeSource` (`snapshot_tree.py`), `LastSnapshotIndex` (`last_snapshot_index.py`) | A árvore de arquivos e o índice do último snapshot de cada repositório, para o `define-modules` | `CheckoutSnapshotTree`, `StorageSnapshotIndex` |
+| `ModulesFileStore` (`modules_file_store.py`) | Grava o `modules.json` de um repositório | `JsonModulesFileStore` |
+| `CommitFileLister` (`commit_file_lister.py`), `CommitDiffLister` (`commit_diff_lister.py`) | Os arquivos de um commit e os que diferem entre dois commits, sem checkout | `GitCommitFileLister`, `GitCommitDiffLister` |
+| `DiffImportExtractor` (`diff_import_extractor.py`) | Arestas de saída só dos arquivos alterados por um PR, lidas dos objetos do git (a extração local ao diff) | `GitDiffImportExtractor` (com `GitObjectReader` e `NodeTsImportLister`) |
+| `BytesCommandRunner` (`bytes_command_runner.py`) | Comando externo que lê e escreve bytes (`git cat-file --batch`) | `SubprocessBytesRunner` |
 | `SnapshotExtractor` (`snapshot_extractor.py`) | Arestas de um snapshot inteiro e o registro dos imports não resolvidos | `PythonSnapshotExtractor`, `TypeScriptSnapshotExtractor` |
 | `SnapshotGraphStore` (`snapshot_graph_store.py`) | Grava as arestas, os módulos e o registro de um snapshot juntos | `StorageSnapshotGraphStore` |
 | `FrozenLayoutSource` (`frozen_layout_source.py`) | O layout congelado de um repositório | `StorageFrozenLayoutSource` |
@@ -90,13 +96,13 @@ Cada ponto de variação tem uma factory que escolhe o adapter por configuraçã
 - **Storage.** `StorageFactory.create(adapter, data_dir)` escolhe o backend pela chave `storage.adapter`. Existem `csv` (`CsvStorageBackend`, um arquivo por schema e por integrante) e `sqlite` (`SqliteStorageBackend`, descrito abaixo). Um nome desconhecido dá `ConfigurationError` listando os disponíveis.
 - **GitHub.** `GitHubSourceFactory` devolve cada porta conforme `[github.strategies]`. O que existe hoje: `repository_search = "rest"`, `repository_info = "graphql"`, `releases = "graphql"` e `pull_requests = "graphql"`. Pedir qualquer outra combinação (por exemplo `releases = "rest"`) dá `ConfigurationError` dizendo que a estratégia ainda não foi implementada e quais existem.
 - **Extratores.** `ExtractorFactory.for_language`: TypeScript usa o dependency-cruiser e Python usa o grimp (decisão D8).
-- **Módulos.** `ModuleLayoutFactory.for_language`: workspace TypeScript e pacotes Python (decisão D2).
+- **Módulos.** `ModuleLayoutFactory.for_language`: workspace TypeScript e pacotes Python (decisão D2, usada pelas etapas do piloto). `FrozenLayoutFactory.for_language`: o layout congelado da medição nova (`TsFrozenLayout`, `PythonFrozenLayout`).
 
 ## O Container
 
-`factories/container.py` é a raiz de composição. Ele recebe o `AppConfig` e tem um método por etapa (`select_repositories()`, `collect_releases()`, `check_repository()`, `collect_pull_requests()`, `extract_edges()`, `aggregate_coupling()`, `compute_delta()`, `validate_data()`, `consolidate()`, `compute_metrics()`, `analyze()`) e `export_csv()` para a exportação. Cada comando em `cli/` só pede a etapa ao container e a executa.
+`factories/container.py` é a raiz de composição. Ele recebe o `AppConfig` e tem um método por etapa (`select_repositories()`, `collect_releases()`, `check_repository()`, `collect_pull_requests()`, `extract_edges()`, `aggregate_coupling()`, `compute_delta()`, `validate_data()`, `consolidate()`, `compute_metrics()`, `analyze()`), os da medição nova (`collect_snapshots()`, `define_modules()`, `extract_snapshot_edges()`, `extract_pr_edges()`, `aggregate_module_windows()` e `validate_diff_local()`) e `export_csv()` para a exportação. Cada comando em `cli/` só pede a etapa ao container e a executa.
 
-- Monta cada peça só quando uma etapa a pede. Os tokens do GitHub e o cliente HTTP só existem para as etapas que consultam a API (1, 2 e 4). Rodar a etapa 3 ou as de 5 em diante não exige token.
+- Monta cada peça só quando uma etapa a pede. Os tokens do GitHub e o cliente HTTP só existem para as etapas que consultam a API (1, 2, 4 e `collect-snapshots`). Rodar a etapa 3 ou as de 5 em diante não exige token.
 - É um gerenciador de contexto: `with Container(config) as container:` fecha o `httpx.Client` na saída.
 - Cada método de etapa lê os arquivos de entrada na hora da chamada, então uma etapa criada depois de outra rodar enxerga o que a anterior gravou.
 - `ContainerOverrides` troca peças por fakes (relógio, transporte HTTP, fontes do GitHub, checkout, extratores, detectores). É assim que os testes de ponta a ponta rodam sem rede e sem processos externos.
@@ -112,7 +118,7 @@ O armazenamento é a única parte do pipeline atrás da porta `RecordReader`/`Re
 5. **Escolha o backend** no `revarq.toml`: `storage.adapter = "<nome>"`.
 6. **Teste.** `tests/fakes/in_memory_records.py` mostra o comportamento esperado das duas operações. `tests/unit/adapters/storage/test_storage_backend_contract.py` é a bateria de contrato: ela roda em todos os backends (ordem pela chave em texto, atomicidade, chaves repetidas, texto grande, tipos); acrescente o seu backend ao dicionário `_FACTORIES`.
 
-O que não passa pelo `StorageBackend` e continua em arquivos, qualquer que seja o backend: o log (`FileRunLogger`), os arquivos brutos em `brutos/`, os clones em `work/`, o relatório de validação, o controle de qualidade da coleta (`logs/qc_coleta_Pn.csv`), os metadados de execução (`logs/metadados_Pn.json`), as tabelas e os gráficos da análise (`CsvAnalysisSink`) e a exportação em `exportacao/`.
+O que não passa pelo `StorageBackend` e continua em arquivos, qualquer que seja o backend: o log (`FileRunLogger`), os arquivos brutos em `brutos/`, os clones em `work/`, o relatório de validação e o de extratibilidade (`logs/extratibilidade_Pn.csv`), o resumo do gate da extração local ao diff (`validacao/diff_local_resumo_Pn.csv`), o `modules.json` de cada repositório (`modulos/<owner__name>/`), o controle de qualidade da coleta (`logs/qc_coleta_Pn.csv`), os metadados de execução (`logs/metadados_Pn.json`), as tabelas e os gráficos da análise (`CsvAnalysisSink`) e a exportação em `exportacao/`.
 
 ### O adapter SQLite (`storage.adapter = "sqlite"`)
 
@@ -123,7 +129,7 @@ O que não passa pelo `StorageBackend` e continua em arquivos, qualquer que seja
 - Além de `replace_matching` (qualquer predicado: lê, filtra, apaga e insere em uma transação), `overwrite` e `replace_matching_many`, o escritor tem `upsert(records)`: substitui por chave natural, sem ler a tabela. É uma extensão opcional da porta (`getattr(escritor, "upsert", None)`); o adapter CSV não a tem.
 - `write_unit(sufixo, gravações)` (em `StorageBackend`, não nas portas de registro) troca as linhas de um escopo (por exemplo `repo_id` e `pr_id`) em várias tabelas do mesmo arquivo/integrante como uma unidade: no SQLite, uma só transação; no CSV, uma gravação atômica por arquivo, na ordem dada (quem chama põe por último a gravação que marca a unidade como completa). É o que `StoragePullRequestStore` usa para gravar um PR com as suas linhas filhas.
 - `StorageBackend.close()` (opcional) fecha as conexões; o `Container` o chama ao sair.
-- A validação, a consolidação e a carga da análise leem pelo `StorageBackend`, então funcionam com os dois adapters. O que continua em arquivos: log, `brutos/`, `work/`, o relatório de validação e as saídas da análise.
+- A validação, a consolidação e a carga da análise leem pelo `StorageBackend`, então funcionam com os dois adapters. O que continua em arquivos: log, `brutos/`, `work/`, o relatório de validação, o `modules.json`, os resumos de extratibilidade e do gate e as saídas da análise.
 - Os dados não são migrados entre adapters: ao mudar `storage.adapter`, use outra `data_dir`. Para entregar CSV a partir de uma coleta em SQLite, use `revarq-export-csv` (veja a página de [etapas](etapas.md#exportar-os-dados-como-csv)): ele lê pelo backend configurado e grava `exportacao/`, com os mesmos bytes que o adaptador CSV produziria.
 - Quando usar qual: o SQLite é o padrão do `revarq.example.toml` e o indicado para o censo. O CSV continua disponível, mas cada gravação de PR reescreve arquivos inteiros (custo proporcional ao tamanho do arquivo, portanto quadrático no total de PRs de uma coleta em escala de censo).
 

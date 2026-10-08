@@ -1,5 +1,11 @@
 #!/usr/bin/env fish
-# Executa o pipeline inteiro: etapa 1, cadeias por integrante, e as etapas 9 a 11.
+# Executa o pipeline inteiro: etapa 1, cadeias por integrante, as etapas 9 a 11 e a exportação.
+#
+# Com "window_end" em [study] do revarq.toml, cada cadeia roda também as etapas da medição nova
+# (collect-snapshots, define-modules, extract-snapshot-edges, extract-pr-edges,
+# aggregate-module-windows e validate-diff-local) antes de revarq-validate. Sem "window_end"
+# (seção ausente ou comentada), a cadeia é a do piloto, porque collect-snapshots exige a data.
+# O último passo é revarq-export-csv.
 #
 # Variáveis de ambiente (todas opcionais):
 #   REVARQ_RETRIES            tentativas extras por comando (padrão 2).
@@ -7,7 +13,8 @@
 #                             o comportamento serial de sempre). Com mais de 1, cada cadeia
 #                             roda num processo fish filho deste mesmo script.
 #   REVARQ_JOBS               se definida (1 a 32), vira "--jobs N" em cada comando de etapa,
-#                             menos consolidate, compute-metrics e analyze, que o ignoram.
+#                             menos consolidate, compute-metrics, analyze e export-csv, que não
+#                             têm unidades por repositório (export-csv nem aceita a opção).
 #                             Versões antigas dos comandos não conhecem "--jobs" e o rejeitam
 #                             (código 2): deixe a variável sem definir nelas.
 #   REVARQ_HEARTBEAT_SECONDS  intervalo da linha "still running" (padrão 60).
@@ -82,14 +89,25 @@ if set -q REVARQ_HEARTBEAT_SECONDS
 end
 
 set members P1 P2 P3 P4 P5 P6
+set study_commands \
+    revarq-collect-snapshots \
+    revarq-define-modules \
+    revarq-extract-snapshot-edges \
+    revarq-extract-pr-edges \
+    revarq-aggregate-module-windows \
+    revarq-validate-diff-local
 set member_commands \
     revarq-collect-releases \
     revarq-check-repo \
     revarq-collect-prs \
     revarq-extract-edges \
     revarq-aggregate-coupling \
-    revarq-compute-delta \
-    revarq-validate
+    revarq-compute-delta
+# A medição nova só entra se "window_end" está configurado (linha não comentada).
+if string match -qr '^[[:space:]]*window_end[[:space:]]*=' <"$config_path"
+    set -a member_commands $study_commands
+end
+set -a member_commands revarq-validate
 
 # Estado do processo corrente. Cada cadeia (processo filho) tem o seu próprio.
 set -g chain_log ''
@@ -342,7 +360,7 @@ if test $member_jobs -eq 1
         set -l chain_status $status
         if test $chain_status -ne 0
             emit err 'member chains failed: %s' $member
-            emit err 'pipeline stopped: stages 9 to 11 skipped'
+            emit err 'pipeline stopped: stages 9 to 11 and the export skipped'
             exit $chain_status
         end
     end
@@ -353,7 +371,7 @@ else
         if test (count $skipped_members) -gt 0
             emit err 'member chains not started: %s' (string join ' ' $skipped_members)
         end
-        emit err 'pipeline stopped: stages 9 to 11 skipped'
+        emit err 'pipeline stopped: stages 9 to 11 and the export skipped'
         exit $first_failure
     end
 end
@@ -362,5 +380,6 @@ make_member_config P1
 run_required 'stage 9: consolidation' uv run revarq-consolidate --config "$member_config"
 run_required 'stage 10: metrics' uv run revarq-compute-metrics --config "$member_config"
 run_required 'stage 11: analysis' uv run revarq-analyze --config "$member_config"
+run_required 'export: csv files' uv run revarq-export-csv --config "$member_config"
 
 emit out 'pipeline completed'

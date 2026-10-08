@@ -32,18 +32,47 @@ def _all_text(project: Path) -> str:
     return "\n".join(path.read_text(encoding="utf-8") for path in _documents(project))
 
 
-def _missing_scripts(project: Path) -> list[str]:
+_MEASUREMENT_ORDER = (
+    "revarq-collect-snapshots",
+    "revarq-define-modules",
+    "revarq-extract-snapshot-edges",
+    "revarq-extract-pr-edges",
+    "revarq-aggregate-module-windows",
+    "revarq-validate-diff-local",
+    "revarq-validate",
+    "revarq-export-csv",
+)
+
+
+def _missing_scripts(
+    project: Path, documents: tuple[str, ...] = ("etapas.md", "analise.md")
+) -> list[str]:
     with (project / "pyproject.toml").open("rb") as handle:
         scripts = tomllib.load(handle)["project"]["scripts"]
-    text = "\n".join(
-        (project / "docs" / name).read_text(encoding="utf-8")
-        for name in ("etapas.md", "analise.md")
-    )
+    text = "\n".join(_page(project, name) for name in documents)
     return [
         name
         for name in scripts
         if re.search(rf"(?<![\w-]){re.escape(name)}(?![\w-])", text) is None
     ]
+
+
+def _page(project: Path, name: str) -> str:
+    path = project / name if name == "README.md" else project / "docs" / name
+    return path.read_text(encoding="utf-8")
+
+
+def _out_of_order(text: str, commands: tuple[str, ...]) -> list[str]:
+    """Comandos que faltam em ``text`` ou que aparecem antes do anterior da sequência."""
+    problems: list[str] = []
+    last = -1
+    for command in commands:
+        found = re.search(rf"(?<![\w-]){re.escape(command)}(?![\w-])", text[last + 1 :])
+        if found is None:
+            problems.append(command)
+        else:
+            last += 1 + found.start()
+    return problems
 
 
 def _missing_sections(project: Path) -> list[str]:
@@ -63,6 +92,25 @@ def test_every_project_script_is_documented() -> None:
 
 def test_every_example_config_section_is_documented() -> None:
     assert _missing_sections(_PROJECT) == []
+
+
+def test_every_project_script_is_in_the_readme_map() -> None:
+    assert _missing_scripts(_PROJECT, ("README.md",)) == []
+
+
+def test_measurement_stages_are_documented_in_run_order() -> None:
+    page = _page(_PROJECT, "mudancas_da_coleta.md")
+    section = page[page.index("## Medição nova (Plano 10)") :]
+
+    assert _out_of_order(section, _MEASUREMENT_ORDER) == []
+    assert _out_of_order(_page(_PROJECT, "etapas.md"), _MEASUREMENT_ORDER[:6]) == []
+
+
+def test_order_checker_reports_a_command_out_of_order() -> None:
+    text = "revarq-b depois revarq-a e revarq-c"
+
+    assert _out_of_order(text, ("revarq-a", "revarq-b", "revarq-c")) == ["revarq-b"]
+    assert _out_of_order(text, ("revarq-b", "revarq-a", "revarq-c", "revarq-d")) == ["revarq-d"]
 
 
 def test_documents_include_readme_and_pages() -> None:
