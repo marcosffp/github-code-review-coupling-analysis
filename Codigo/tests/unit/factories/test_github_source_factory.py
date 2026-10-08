@@ -8,6 +8,7 @@ from revarq.adapters.github.graphql.in_memory_search_tally import InMemorySearch
 from revarq.adapters.github.graphql.pull_request_source import GraphQLPullRequestSource
 from revarq.adapters.github.graphql.release_source import GraphQLReleaseSource
 from revarq.adapters.github.graphql.repository_info import GraphQLRepositoryInfoSource
+from revarq.adapters.github.graphql.window_commit_source import GraphQLWindowCommitSource
 from revarq.adapters.github.http.http_types import HttpRequest, HttpResponse
 from revarq.adapters.github.rest.rest_repository_search import RestRepositorySearch
 from revarq.config.github_config import GitHubStrategy
@@ -118,3 +119,7 @@ def test_all_sources_send_through_the_same_http_client() -> None:
     assert urls[0].startswith(config.api_url)
     assert not urls[0].startswith(config.graphql_url)
     assert all(url.startswith(config.graphql_url) for url in urls[1:])
+
+
+def test_the_window_commit_source_is_graphql_and_has_no_strategy_key() -> None:
+    assert isinstance(_factory().window_commits(), GraphQLWindowCommitSource)

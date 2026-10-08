@@ -10,6 +10,7 @@ from revarq.domain.validation.extractor_consistent_per_repo import ExtractorCons
 from revarq.domain.validation.file_count_matches_rows import FileCountMatchesRows
 from revarq.domain.validation.instability_matches_coupling import InstabilityMatchesCoupling
 from revarq.domain.validation.minimum_pull_requests import MinimumPullRequests
+from revarq.domain.validation.snapshots_cover_the_grid import SnapshotsCoverTheGrid
 from revarq.domain.validation.starter_has_all_releases import StarterHasAllReleases
 from revarq.domain.validation.truncation_is_marked import TruncationIsMarked
 from revarq.domain.validation.validation_report import validate
@@ -17,7 +18,7 @@ from revarq.domain.validation.window_matches_releases import WindowMatchesReleas
 from tests.fakes.contract_builders import edge, valid_dataset
 
 
-def test_there_are_twelve_rules_in_task_order() -> None:
+def test_there_are_thirteen_rules_in_task_order() -> None:
     kinds = [type(rule) for rule in default_validation_rules()]
 
     assert kinds == [
@@ -33,13 +34,14 @@ def test_there_are_twelve_rules_in_task_order() -> None:
         CommentCountMatchesRows,
         FileCountMatchesRows,
         TruncationIsMarked,
+        SnapshotsCoverTheGrid,
     ]
 
 
 def test_codes_are_unique() -> None:
     codes = [rule.code for rule in default_validation_rules()]
 
-    assert len(codes) == len(set(codes)) == 12
+    assert len(codes) == len(set(codes)) == 13
 
 
 def test_each_call_returns_a_tuple() -> None:

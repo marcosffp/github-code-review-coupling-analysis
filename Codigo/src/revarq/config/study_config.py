@@ -33,6 +33,10 @@ class StudyConfig:
         _require_ratio_max(self.unresolved_ratio_max)
         _require_agreement(self.diff_local_min_agreement)
 
+    def configured_grid(self) -> FixedWindowGrid | None:
+        """A grade, ou ``None`` se ``window_end`` não foi configurado (sem erro)."""
+        return None if self.window_end is None else self.grid()
+
     def grid(self) -> FixedWindowGrid:
         """A grade de janelas fixas; erro claro se ``window_end`` não foi configurado."""
         if self.window_end is None:

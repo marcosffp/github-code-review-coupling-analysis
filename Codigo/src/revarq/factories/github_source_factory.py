@@ -9,6 +9,7 @@ from revarq.adapters.github.graphql.graphql_client import GraphQLClient
 from revarq.adapters.github.graphql.pull_request_source import GraphQLPullRequestSource
 from revarq.adapters.github.graphql.release_source import GraphQLReleaseSource
 from revarq.adapters.github.graphql.repository_info import GraphQLRepositoryInfoSource
+from revarq.adapters.github.graphql.window_commit_source import GraphQLWindowCommitSource
 from revarq.adapters.github.http.http_client import HttpClient
 from revarq.adapters.github.rest.rest_client import RestClient
 from revarq.adapters.github.rest.rest_repository_search import RestRepositorySearch
@@ -20,6 +21,7 @@ from revarq.ports.repository_info import RepositoryInfoSource
 from revarq.ports.repository_search import RepositorySearch
 from revarq.ports.run_logger import RunLogger
 from revarq.ports.search_tally import SearchTally
+from revarq.ports.snapshot_source import WindowCommitSource
 
 __all__ = ["GitHubSourceFactory"]
 
@@ -112,3 +114,7 @@ class GitHubSourceFactory:
     def pull_requests(self) -> PullRequestSource:
         strategy = self._context.config.strategies.pull_requests
         return _select("pull_requests", strategy, _PULL_REQUESTS, self._context)
+
+    def window_commits(self) -> WindowCommitSource:
+        """O commit do branch padrão numa data; só existe a estratégia GraphQL (sem chave)."""
+        return GraphQLWindowCommitSource(self._context.graphql())

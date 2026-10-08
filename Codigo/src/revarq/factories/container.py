@@ -42,6 +42,7 @@ from revarq.adapters.storage.schemas.pull_requests import PULL_REQUESTS_SCHEMA
 from revarq.adapters.storage.schemas.release_metrics import RELEASE_METRICS_SCHEMA
 from revarq.adapters.storage.schemas.releases import RELEASES_SCHEMA
 from revarq.adapters.storage.schemas.repos import REPOS_SCHEMA
+from revarq.adapters.storage.schemas.snapshots import SNAPSHOTS_SCHEMA
 from revarq.adapters.synchronized import (
     SynchronizedProgressStore,
     SynchronizedRecordReader,
@@ -66,6 +67,7 @@ from revarq.application.stages.analyze import Analyze
 from revarq.application.stages.check_repository import CheckRepository
 from revarq.application.stages.collect_pull_requests import CollectPullRequests
 from revarq.application.stages.collect_releases import CollectReleases
+from revarq.application.stages.collect_snapshots import CollectSnapshots
 from revarq.application.stages.compute_delta import ComputeDelta, DeltaInputs
 from revarq.application.stages.compute_metrics import ComputeMetrics, MetricsInputs, MetricsOutputs
 from revarq.application.stages.consolidate import Consolidate
@@ -115,6 +117,7 @@ from revarq.ports.repository_search import RepositorySearch
 from revarq.ports.run_logger import RunLogger
 from revarq.ports.run_metadata_store import RunEnvironmentProbe
 from revarq.ports.search_tally import SearchTally
+from revarq.ports.snapshot_source import WindowCommitSource
 from revarq.ports.storage import RecordReader, RecordWriter
 
 __all__ = ["CONSOLIDATED_SUFFIX", "FINAL_SUFFIX", "Container", "ContainerOverrides"]
@@ -124,6 +127,7 @@ FINAL_SUFFIX: Final = "final"
 
 _CONSOLIDATED_SCHEMAS: Final[tuple[Schema[Any], ...]] = (
     RELEASES_SCHEMA,
+    SNAPSHOTS_SCHEMA,
     PULL_REQUESTS_SCHEMA,
     PULL_REQUEST_FILES_SCHEMA,
     REVIEWS_SCHEMA,
@@ -154,6 +158,7 @@ class ContainerOverrides:
     info: RepositoryInfoSource | None = None
     releases: ReleaseSource | None = None
     pull_requests: PullRequestSource | None = None
+    window_commits: WindowCommitSource | None = None
     checkout: RepositoryCheckout | None = None
     extractors: _LanguageChoice[DependencyExtractor] | None = None
     detectors: _LanguageChoice[ModuleLayoutDetector] | None = None
@@ -341,6 +346,17 @@ class Container:
             logger=self.logger,
         )
 
+    def collect_snapshots(self) -> CollectSnapshots:
+        grid = self._config.study.grid()  # a configuração é conferida antes dos tokens
+        return CollectSnapshots(
+            roster_reader=self._reader(REPOS_SCHEMA),
+            source=self._window_commit_source,
+            grid=grid,
+            writer=self._writer(SNAPSHOTS_SCHEMA),
+            progress=self.progress,
+            logger=self.logger,
+        )
+
     def check_repository(self) -> CheckRepository:
         return CheckRepository(
             roster_reader=self._reader(REPOS_SCHEMA),
@@ -419,7 +435,7 @@ class Container:
         member = self._config.run.member
         return ValidateData(
             self._contract_source(),
-            default_validation_rules(),
+            default_validation_rules(self._config.study.configured_grid()),
             report_writer(self.paths.validation_report(member)),
             justifications_reader(self.paths.justifications(member)),
             member,
@@ -560,6 +576,11 @@ class Container:
     def _pull_request_source(self) -> PullRequestSource:
         override = self._overrides.pull_requests
         return override if override is not None else self.github.pull_requests()
+
+    @cached_property
+    def _window_commit_source(self) -> WindowCommitSource:
+        override = self._overrides.window_commits
+        return override if override is not None else self.github.window_commits()
 
     def _open_http(self) -> httpx.Client:
         if self._http is None:

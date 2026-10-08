@@ -75,12 +75,13 @@ Se o arquivo não existe, tem chave faltando ou valor inválido, o comando termi
 |---|---|---|---|
 | 1 | `revarq-select-repos` | API do GitHub (busca, metadados, tags e PRs) | `dados/selecao_candidatos_Pn.csv` e os seis `dados/repos_P1.csv` a `repos_P6.csv` |
 | 2 | `revarq-collect-releases` | `repos_Pn.csv` e API | `dados/releases_Pn.csv` |
+| | `revarq-collect-snapshots` | `repos_Pn.csv`, API (exige `[study] window_end`) | `dados/snapshots_Pn.csv` |
 | 3 | `revarq-check-repo` | `repos_Pn.csv`, `releases_Pn.csv`, clones | `dados/repos_Pn.csv` (atualizado) |
 | 4 | `revarq-collect-prs` | `repos_Pn.csv`, `releases_Pn.csv`, API, clones | `dados/pr_dados_Pn.csv` e as tabelas de detalhe `pr_arquivos_Pn`, `reviews_Pn`, `comentarios_inline_Pn`, `comentarios_conversa_Pn` e `commits_pr_Pn` |
 | 5 | `revarq-extract-edges` | `repos_Pn.csv`, `releases_Pn.csv`, `pr_dados_Pn.csv`, clones | `dados/arestas_Pn.csv` |
 | 6 | `revarq-aggregate-coupling` | `repos_Pn.csv`, `releases_Pn.csv`, `arestas_Pn.csv`, clones | `dados/acoplamento_Pn.csv` |
 | 7 | `revarq-compute-delta` | `repos_Pn.csv`, `pr_dados_Pn.csv`, `arestas_Pn.csv`, clones | `dados/delta_pr_Pn.csv` |
-| 8 | `revarq-validate` | os onze `_Pn` do integrante (os seis do contrato e as cinco tabelas de detalhe do PR), `logs/qc_coleta_Pn.csv` e `logs/justificativas_Pn.txt` | `logs/validacao_Pn.txt` |
+| 8 | `revarq-validate` | os doze `_Pn` do integrante (os seis do contrato, `snapshots` e as cinco tabelas de detalhe do PR), `logs/qc_coleta_Pn.csv` e `logs/justificativas_Pn.txt` | `logs/validacao_Pn.txt` |
 | 9 | `revarq-consolidate` | os arquivos `_P1` a `_P6` | `*_consolidado` e `repos_final` (em `dados/*.csv` no CSV; nos bancos `revarq_consolidado.sqlite` e `revarq_final.sqlite` no SQLite) |
 | 10 | `revarq-compute-metrics` | `dados/*_consolidado.csv` | `metricas/metricas_pr_consolidado.csv` e `metricas/metricas_release_consolidado.csv` |
 | 11 | `revarq-analyze` | `metricas/*_consolidado.csv`, `dados/pr_dados_consolidado.csv`, `dados/repos_consolidado.csv` | `analise/rq*.csv` e `graficos/*.png` |

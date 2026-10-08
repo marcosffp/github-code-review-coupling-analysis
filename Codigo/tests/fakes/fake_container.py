@@ -17,6 +17,7 @@ _STAGE_METHODS: Final = frozenset(
     {
         "select_repositories",
         "collect_releases",
+        "collect_snapshots",
         "check_repository",
         "collect_pull_requests",
         "extract_edges",

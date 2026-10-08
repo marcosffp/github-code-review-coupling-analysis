@@ -14,6 +14,7 @@ Itens da seção 3.9 que não viram regra aqui, e onde cada um é garantido:
   as violações ``duplicate_key`` e ``format``, e o escritor CSV recusa chave repetida na escrita.
 """
 
+from revarq.domain.rules.fixed_window_grid import FixedWindowGrid
 from revarq.domain.validation.child_rows_have_pull_request import ChildRowsHavePullRequest
 from revarq.domain.validation.comment_count_matches_rows import CommentCountMatchesRows
 from revarq.domain.validation.delta_sample_consistency import DeltaSampleConsistency
@@ -23,6 +24,7 @@ from revarq.domain.validation.extractor_consistent_per_repo import ExtractorCons
 from revarq.domain.validation.file_count_matches_rows import FileCountMatchesRows
 from revarq.domain.validation.instability_matches_coupling import InstabilityMatchesCoupling
 from revarq.domain.validation.minimum_pull_requests import MinimumPullRequests
+from revarq.domain.validation.snapshots_cover_the_grid import SnapshotsCoverTheGrid
 from revarq.domain.validation.starter_has_all_releases import StarterHasAllReleases
 from revarq.domain.validation.truncation_is_marked import TruncationIsMarked
 from revarq.domain.validation.validation_rule import ValidationRule
@@ -31,7 +33,8 @@ from revarq.domain.validation.window_matches_releases import WindowMatchesReleas
 __all__ = ["default_validation_rules"]
 
 
-def default_validation_rules() -> tuple[ValidationRule, ...]:
+def default_validation_rules(grid: FixedWindowGrid | None = None) -> tuple[ValidationRule, ...]:
+    """As regras da 3.9; ``grid`` (``[study]``) liga a cobertura dos snapshots."""
     return (
         WindowMatchesReleases(),
         InstabilityMatchesCoupling(),
@@ -45,4 +48,5 @@ def default_validation_rules() -> tuple[ValidationRule, ...]:
         CommentCountMatchesRows(),
         FileCountMatchesRows(),
         TruncationIsMarked(),
+        SnapshotsCoverTheGrid(grid),
     )

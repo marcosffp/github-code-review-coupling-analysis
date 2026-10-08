@@ -21,13 +21,14 @@ from revarq.adapters.storage.schemas.pull_request_inline_comments import INLINE_
 from revarq.adapters.storage.schemas.pull_request_reviews import REVIEWS_SCHEMA
 from revarq.adapters.storage.schemas.pull_requests import PULL_REQUESTS_SCHEMA
 from revarq.adapters.storage.schemas.releases import RELEASES_SCHEMA
+from revarq.adapters.storage.schemas.snapshots import SNAPSHOTS_SCHEMA
 from revarq.adapters.storage.sqlite.sqlite_storage_backend import SqliteStorageBackend
 from revarq.domain.errors import ContractViolation
 from revarq.domain.models.progress_record import ProgressRecord
 from revarq.domain.models.progress_status import ProgressStatus
 from revarq.domain.models.release_record import ReleaseRecord
 from revarq.domain.models.repo_id import RepoId
-from tests.fakes.contract_builders import pull_request_record, release, sha
+from tests.fakes.contract_builders import pull_request_record, release, sha, snapshot_row
 from tests.fakes.detail_builders import (
     commit_row,
     conversation_row,
@@ -282,3 +283,32 @@ def test_replace_matching_many_replaces_several_units_at_once(backend: StorageBa
         ("b__b", 1),
         ("c__c", 0),
     ]
+
+
+def test_snapshots_round_trip_with_and_without_a_commit(backend: StorageBackend) -> None:
+    records = [snapshot_row(1, "a/a", None), snapshot_row(2, "a/a", "b"), snapshot_row(1, "b/b")]
+
+    backend.writer(SNAPSHOTS_SCHEMA, "P1").overwrite(records)
+
+    read = backend.reader(SNAPSHOTS_SCHEMA, "P1").read_all()
+    assert sorted(read, key=repr) == sorted(records, key=repr)
+
+
+def test_a_snapshot_unit_is_replaced_by_repository_and_window(backend: StorageBackend) -> None:
+    writer = backend.writer(SNAPSHOTS_SCHEMA, "P1")
+    writer.overwrite([snapshot_row(1, "a/a", "a"), snapshot_row(2, "a/a", "a")])
+
+    writer.replace_matching(
+        lambda r: r.repo_id == RepoId.from_full_name("a/a") and r.window == 2,
+        [snapshot_row(2, "a/a", "f")],
+    )
+
+    read = backend.reader(SNAPSHOTS_SCHEMA, "P1").read_all()
+    assert [(r.window, r.sha) for r in read] == [(1, sha("a")), (2, sha("f"))]
+
+
+def test_two_snapshots_with_the_same_key_are_refused(backend: StorageBackend) -> None:
+    with pytest.raises(ContractViolation, match="duplicated"):
+        backend.writer(SNAPSHOTS_SCHEMA, "P1").overwrite(
+            [snapshot_row(1, "a/a", "a"), snapshot_row(1, "a/a", "b")]
+        )

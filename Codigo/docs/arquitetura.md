@@ -64,13 +64,14 @@ O teste `tests/unit/test_architecture.py` lê os `import` de cada arquivo e falh
 | `RepositorySearch` (`repository_search.py`) | Candidatos por linguagem e estrelas | `RestRepositorySearch` |
 | `RepositoryInfoSource` (`repository_info.py`) | Metadados e contagem de PRs integrados | `GraphQLRepositoryInfoSource` |
 | `ReleaseSource` (`release_source.py`) | Tags com SHA e data do commit | `GraphQLReleaseSource` |
+| `WindowCommitSource` (`snapshot_source.py`) | Último commit do branch padrão com data até um instante (o snapshot de uma janela fixa) | `GraphQLWindowCommitSource` |
 | `PullRequestSource` (`pull_request_source.py`) | PRs integrados em `(início, fim]`, sem os `known` (já gravados) | `GraphQLPullRequestSource` |
 | `PullRequestStore` (`pull_request_store.py`) | Grava um PR e suas linhas de detalhe juntos (`save`), lista os PRs completos (`records_of`), atualiza a marca da amostra (`update_records`) e apaga um repositório (`remove_repository`); uma linha em `pr_dados` implica todos os filhos gravados | `StoragePullRequestStore` |
 | `RepositoryCheckout` (`repository_checkout.py`) | Código de um SHA e arquivos rastreados | `GitCliCheckout` |
 | `CommandRunner` (`command_runner.py`) | Comando externo com tempo limite | `SubprocessRunner` |
 | `DependencyExtractor` (`dependency_extractor.py`) | Arestas arquivo→arquivo de um checkout | `DependencyCruiserExtractor`, `GrimpExtractor` |
 | `ModuleLayoutDetector` (`module_layout_detector.py`) | Módulos (D2) de um checkout | `TsWorkspaceLayout`, `PythonPackageLayout` |
-| `ContractSource` (`contract_source.py`) | Lê os onze arquivos de um integrante (seis do contrato e cinco tabelas de detalhe do PR) para a validação | `CsvContractLoader` |
+| `ContractSource` (`contract_source.py`) | Lê os doze arquivos de um integrante (seis do contrato, `snapshots` e cinco tabelas de detalhe do PR) para a validação | `CsvContractLoader` |
 | `ConsolidationFile` (`consolidation_file.py`) | Descreve de onde ler cada integrante e onde gravar o consolidado | montada por `consolidation_file()` |
 | `AnalysisSource` (`analysis_source.py`) | Carrega os consolidados para a análise | `AnalysisLoader` |
 | `AnalysisSink` (`analysis_sink.py`) | Grava tabelas e dá o caminho dos gráficos | `CsvAnalysisSink` |

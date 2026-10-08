@@ -12,9 +12,10 @@ from revarq.adapters.storage.schemas.pull_request_inline_comments import INLINE_
 from revarq.adapters.storage.schemas.pull_request_reviews import REVIEWS_SCHEMA
 from revarq.adapters.storage.schemas.pull_requests import PULL_REQUESTS_SCHEMA
 from revarq.adapters.storage.schemas.repos import REPOS_SCHEMA
+from revarq.adapters.storage.schemas.snapshots import SNAPSHOTS_SCHEMA
 from revarq.adapters.storage.unit_write import UnitWrite
 from revarq.domain.models.member import Member
-from tests.fakes.contract_builders import pull_request_record, repo, repository
+from tests.fakes.contract_builders import pull_request_record, repo, repository, snapshot_row
 from tests.fakes.detail_builders import (
     commit_row,
     conversation_row,
@@ -142,3 +143,26 @@ def _unit(pr_id: int) -> list[UnitWrite[Any]]:
         UnitWrite(CONVERSATION_COMMENTS_SCHEMA, scope, (conversation_row(pr_id),)),
         UnitWrite(PULL_REQUEST_COMMITS_SCHEMA, scope, (commit_row(pr_id),)),
     ]
+
+
+def test_snapshots_are_loaded_into_the_dataset(tmp_path: Path) -> None:
+    backend, loader = _loader(tmp_path)
+    rows = [snapshot_row(1, char=None), snapshot_row(2)]
+    backend.writer(SNAPSHOTS_SCHEMA, "P1").overwrite(rows)
+
+    loaded = loader.load(Member.P1, frozenset())
+
+    assert loaded.violations == ()
+    assert loaded.dataset.snapshots == tuple(rows)
+
+
+def test_a_repeated_snapshot_key_is_reported(tmp_path: Path) -> None:
+    backend, loader = _loader(tmp_path)
+    path = backend.path_for(SNAPSHOTS_SCHEMA, "P1")
+    backend.writer(SNAPSHOTS_SCHEMA, "P1").overwrite([snapshot_row(1)])
+    lines = path.read_text(encoding="utf-8").splitlines()
+    path.write_text("\n".join([*lines, lines[-1]]) + "\n", encoding="utf-8")
+
+    violations = loader.load(Member.P1, frozenset()).violations
+
+    assert [(v.rule, v.file) for v in violations] == [("duplicate_key", "snapshots.csv")]

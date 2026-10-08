@@ -23,6 +23,7 @@ from revarq.adapters.storage.schemas.pull_requests import PULL_REQUESTS_SCHEMA
 from revarq.adapters.storage.schemas.release_metrics import RELEASE_METRICS_SCHEMA
 from revarq.adapters.storage.schemas.releases import RELEASES_SCHEMA
 from revarq.adapters.storage.schemas.repos import REPOS_SCHEMA
+from revarq.adapters.storage.schemas.snapshots import SNAPSHOTS_SCHEMA
 from revarq.domain.models.member import Member
 from revarq.ports.csv_export import ExportFile
 
@@ -32,6 +33,7 @@ _MEMBER_SCHEMAS: Final[tuple[Schema[Any], ...]] = (
     CANDIDATES_SCHEMA,
     REPOS_SCHEMA,
     RELEASES_SCHEMA,
+    SNAPSHOTS_SCHEMA,
     PULL_REQUESTS_SCHEMA,
     PULL_REQUEST_FILES_SCHEMA,
     REVIEWS_SCHEMA,

@@ -14,6 +14,7 @@ from revarq.domain.models.release_record import ReleaseRecord
 from revarq.domain.models.repo_id import RepoId
 from revarq.domain.models.repository_record import RepositoryRecord
 from revarq.domain.models.review_record import ReviewRecord
+from revarq.domain.models.snapshot_record import SnapshotRecord
 
 __all__ = ["ContractDataset"]
 
@@ -32,3 +33,4 @@ class ContractDataset:
     inline_comments: tuple[InlineCommentRecord, ...] = ()
     conversation_comments: tuple[ConversationCommentRecord, ...] = ()
     commits: tuple[PullRequestCommitRecord, ...] = ()
+    snapshots: tuple[SnapshotRecord, ...] = ()

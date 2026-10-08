@@ -4,6 +4,7 @@ from pathlib import Path
 import httpx
 import pytest
 
+from revarq.adapters.github.graphql.window_commit_source import GraphQLWindowCommitSource
 from revarq.adapters.github.http.http_types import HttpRequest
 from revarq.adapters.storage.schemas.candidates import CANDIDATES_SCHEMA
 from revarq.adapters.storage.schemas.repos import REPOS_SCHEMA
@@ -21,12 +22,14 @@ from revarq.application.stages.analyze import Analyze
 from revarq.application.stages.check_repository import CheckRepository
 from revarq.application.stages.collect_pull_requests import CollectPullRequests
 from revarq.application.stages.collect_releases import CollectReleases
+from revarq.application.stages.collect_snapshots import CollectSnapshots
 from revarq.application.stages.compute_delta import ComputeDelta
 from revarq.application.stages.compute_metrics import ComputeMetrics
 from revarq.application.stages.consolidate import Consolidate
 from revarq.application.stages.extract_edges import ExtractEdges
 from revarq.application.stages.select_repositories import SelectRepositories
 from revarq.application.stages.validate_data import ValidateData
+from revarq.config.app_config import AppConfig
 from revarq.config.selection_config import SelectionConfig
 from revarq.domain.errors import ConfigurationError, ContractViolation
 from revarq.domain.models.candidate_record import CandidateRecord
@@ -36,9 +39,11 @@ from revarq.domain.models.progress_status import ProgressStatus
 from revarq.domain.models.repo_id import RepoId
 from revarq.domain.models.repository_record import RepositoryRecord
 from revarq.domain.models.repository_status import RepositoryStatus
+from revarq.domain.validation.snapshots_cover_the_grid import SnapshotsCoverTheGrid
 from revarq.factories.container import Container, ContainerOverrides
 from tests.fakes.app_config_builders import build_app_config
 from tests.fakes.fake_clock import FakeClock, FakeSleeper
+from tests.fakes.fake_snapshot_source import FakeWindowCommitSource
 from tests.fakes.scenario import Scenario
 
 _MEMBER = Member.P5
@@ -351,3 +356,64 @@ def test_waits_are_counted_by_the_metered_sleepers(tmp_path: Path) -> None:
     assert snapshot is not None
     assert snapshot.retry_waits == 1
     assert snapshot.rate_limit_waits == 0
+
+
+def test_collect_snapshots_needs_the_study_window_end(tmp_path: Path) -> None:
+    with (
+        _container(tmp_path) as container,
+        pytest.raises(ConfigurationError, match=r"study\.window_end is required"),
+    ):
+        container.collect_snapshots()
+
+
+def test_collect_snapshots_uses_the_configured_grid_and_the_overridden_source(
+    tmp_path: Path,
+) -> None:
+    config = build_app_config(tmp_path, _MEMBER, window_end="2024-12-31")
+    source = FakeWindowCommitSource({})
+    overrides = replace(_overrides(), window_commits=source)
+
+    with Container(config, {}, overrides) as container:
+        stage = container.collect_snapshots()
+
+    assert isinstance(stage, CollectSnapshots)
+    assert stage._source is source
+    assert stage._grid == config.study.grid()
+    assert isinstance(stage._writer, SynchronizedRecordWriter)
+
+
+def test_collect_snapshots_asks_for_the_tokens_without_an_override(tmp_path: Path) -> None:
+    config = build_app_config(tmp_path, _MEMBER, window_end="2024-12-31")
+
+    with (
+        Container(config, {}) as container,
+        pytest.raises(ConfigurationError, match="GITHUB_TOKENS"),
+    ):
+        container.collect_snapshots()
+
+
+def test_the_default_window_commit_source_is_the_graphql_one(tmp_path: Path) -> None:
+    config = build_app_config(tmp_path, _MEMBER, window_end="2024-12-31")
+    transport = _RecordingTransport()
+    overrides = ContainerOverrides(clock=FakeClock(), transport=transport)
+
+    with Container(config, {"GITHUB_TOKENS": "token-1"}, overrides) as container:
+        stage = container.collect_snapshots()
+
+    assert isinstance(stage._source, GraphQLWindowCommitSource)
+
+
+def test_validation_gets_the_grid_only_when_it_is_configured(tmp_path: Path) -> None:
+    (tmp_path / "plain").mkdir()
+    (tmp_path / "studied").mkdir()
+    plain = build_app_config(tmp_path / "plain", _MEMBER)
+    studied = build_app_config(tmp_path / "studied", _MEMBER, window_end="2024-12-31")
+
+    assert _snapshot_rule(plain)._grid is None
+    assert _snapshot_rule(studied)._grid == studied.study.grid()
+
+
+def _snapshot_rule(config: AppConfig) -> SnapshotsCoverTheGrid:
+    with Container(config, {}) as container:
+        rules = container.validate_data()._rules
+    return next(rule for rule in rules if isinstance(rule, SnapshotsCoverTheGrid))

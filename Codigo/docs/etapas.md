@@ -36,6 +36,7 @@ Unidades de um mesmo repositório nunca rodam ao mesmo tempo, porque o clone em 
 | 1 (avaliação) | `select-repositories` | `<linguagem>:<owner__name>`, por exemplo `python:psf__requests` |
 | 1 (sorteio) | `draw-repositories` | `sorteio` |
 | 2 | `collect-releases` | `owner__name` |
+| snapshots | `collect-snapshots` | `owner__name@W01` (repositório e janela) |
 | 3 | `check-repository` | `owner__name` |
 | 4 | `collect-pull-requests` | `owner__name` |
 | 5 | `extract-edges` | `owner__name@<sha do commit>` |
@@ -155,6 +156,22 @@ uv run revarq-collect-releases --config revarq.toml --only apache__kafka --only 
 ```bash
 uv run revarq-collect-releases --config revarq.toml --force
 ```
+
+## Etapa de snapshots: o commit no fim de cada janela fixa
+
+**O que faz.** Para cada repositório aceito (titular ou reserva) e cada janela da grade de 30 dias (`[study]`), grava o último commit do branch padrão com data de commit até o fim da janela (protocolo 6.6 e 7.8). É a etapa nova do Plano 10: não altera as etapas de releases, ΔI e ASI do piloto.
+
+```bash
+uv run revarq-collect-snapshots --config revarq.toml
+```
+
+Exige `study.window_end` no `revarq.toml`; sem ele o comando termina com código 2 e a mensagem `study.window_end is required by this stage`. A janela `k` cobre `(limite − (count−k+1)·days, limite − (count−k)·days]` em UTC, com `limite` igual a `window_end` mais um dia, às 00:00 UTC: aberta à esquerda e fechada à direita, então o commit exatamente no fim de uma janela pertence a ela.
+
+**Lê.** `repos_Pn` e a API GraphQL do GitHub (`defaultBranchRef.target.history(first: 10, until: ...)`, que não depende do nome do branch padrão). Não há estratégia REST nem chave em `github.strategies`. O `until` enviado é o fim da janela mais 1 segundo e o adaptador descarta do lado do cliente o que passa do fim, porque a documentação pública do GitHub não diz se o `until` é inclusivo no instante exato. O resultado é o primeiro commit, na ordem do log do git, alcançável da ponta do branch padrão com `committedDate` até o fim da janela (vale a data de commit, não a de autoria). Se os 10 mais recentes do intervalo estão todos depois do fim da janela, a unidade falha em vez de adivinhar.
+
+**Escreve.** `dados/snapshots_Pn.csv`. Colunas: `repo_id`, `janela` (1 a `window_count`), `data_fim` (o fim da janela, UTC), `sha`, `data_commit` e `motivo`. Repositório mais novo que a janela (nenhum commit até o fim dela) não falha: `sha` e `data_commit` ficam vazios e `motivo` explica. A unidade é `owner__name@W01` (checkpoint `collect-snapshots`), o grupo de paralelismo é o repositório, e `--only`, `--force` e `--jobs` valem como nas outras etapas. A saída é a mesma com `--jobs 1` e `--jobs 4`.
+
+**Validação.** A regra `snapshots_cover_the_grid`: com `study.window_end` configurado e ao menos uma linha de snapshot, todo repositório aceito do roster tem uma linha por janela, com `data_fim` igual ao fim dela; sempre, por repositório, a data de commit não recua entre janelas, um SHA só se repete em janelas seguidas (repositório parado) e a janela não volta a ficar vazia depois de um commit. A consolidação e `revarq-export-csv` incluem a tabela.
 
 ## Etapa 3: checar os repositórios (C11 e C12) e promover reservas
 
@@ -407,7 +424,7 @@ uv run revarq-compute-delta --config revarq.toml --force
 
 ## Etapa 8: validar os arquivos do integrante
 
-**O que faz.** Confere os onze arquivos `_Pn` do integrante (os seis do contrato e as cinco tabelas de detalhe do PR) contra as regras da seção 3.9 do plano piloto e as do censo, e grava o relatório. Cada integrante roda antes de entregar os arquivos.
+**O que faz.** Confere os doze arquivos `_Pn` do integrante (os seis do contrato, `snapshots` e as cinco tabelas de detalhe do PR) contra as regras da seção 3.9 do plano piloto e as do censo, e grava o relatório. Cada integrante roda antes de entregar os arquivos.
 
 ```bash
 uv run revarq-validate --config revarq.toml
@@ -425,7 +442,7 @@ O comando também mostra as violações como unidades que falharam e termina com
 
 Além das regras abaixo, a validação confere o controle de qualidade da coleta de PRs (`logs/qc_coleta_Pn.csv`, descrito na etapa 4): para cada repositório em que `ok` é falso, ou que tem PRs e não tem linha de controle, o relatório traz `[collection_qc_failed] qc_coleta.csv <repo_id>: <motivo>`. A validação regrava o arquivo com a contagem atual do armazenamento.
 
-**As regras.** São doze regras, e cada uma é uma classe de `domain/validation/`:
+**As regras.** São treze regras, e cada uma é uma classe de `domain/validation/`:
 
 | Regra (código) | O que confere |
 |---|---|
@@ -439,6 +456,7 @@ Além das regras abaixo, a validação confere o controle de qualidade da coleta
 | `child_row_without_pull_request` | Toda linha de `pr_arquivos`, `reviews`, `comentarios_inline`, `comentarios_conversa` e `commits_pr` tem o seu PR em `pr_dados` (sobra de uma gravação interrompida no CSV). |
 | `comment_count_matches_rows` | `n_comentarios` do PR é o número de linhas de comentário (inline e de conversa) de humanos que não são o autor, bots nem contas removidas. |
 | `file_count_matches_rows` | `arquivos_alterados` do PR é o número de linhas de `pr_arquivos` dele. |
+| `snapshots_cover_the_grid` | Cobertura e coerência de `snapshots` (veja a etapa de snapshots): uma linha por janela e repositório do roster quando `[study]` tem `window_end`, datas de commit que não recuam e SHA que só se repete em janelas seguidas. |
 | `truncated_pull_request_unmarked` | Nenhum PR tem menos linhas de arquivo ou de commit do que `arquivos_alterados_total` ou `n_commits` sem estar marcado `truncado`. |
 | `delta_sample_consistency` | `amostra_delta = 1` se e somente se há linha em `delta_pr`, não há `delta_pr` sem PR e cada titular tem exatamente 3 PRs na amostra, e cada PR da amostra cumpre a regra de elegibilidade (autor que não é bot nem `ghost`, revisão humana e arquivo de produção). |
 
@@ -447,7 +465,7 @@ Os limites das regras (6 releases, 20 PRs e 3 PRs de ΔI) são os padrões do c�
 Duas violações vêm da leitura, não de regras:
 
 - `format`: o arquivo não pôde ser lido (cabeçalho com colunas faltando, sobrando ou fora de ordem; número de células errado; valor fora do formato, como SHA que não tem 40 caracteres, data fora de UTC, `NA` ou `-` no lugar de vazio; ou registro que quebra uma invariante, como `merged_at` antes de `created_at`, `arquivos_discutidos` maior que `n_arquivos_producao`, ou este maior que `arquivos_alterados` ou `i` fora de [0, 1]). A leitura descarta o arquivo inteiro, então as regras seguintes o veem vazio. Corrija o `format` primeiro.
-- `duplicate_key`: a mesma chave aparece mais de uma vez no arquivo (vale para as onze tabelas).
+- `duplicate_key`: a mesma chave aparece mais de uma vez no arquivo (vale para as doze tabelas).
 
 **Justificativas.** Um titular com menos de 20 PRs coletados só passa se estiver em `logs/justificativas_Pn.txt`, uma linha por repositório no formato `<repo_id>: <motivo>`. Linhas vazias e linhas que começam com `#` são ignoradas. A justificativa vale só para a regra `minimum_pull_requests`. Uma linha mal formada (sem `:`, motivo vazio ou `repo_id` inválido) é erro de configuração, com o número da linha, e o comando termina com código 2. Exemplo do arquivo:
 

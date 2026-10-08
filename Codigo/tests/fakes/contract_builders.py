@@ -19,6 +19,7 @@ from revarq.domain.models.repo_id import RepoId
 from revarq.domain.models.repository_record import RepositoryRecord
 from revarq.domain.models.repository_status import RepositoryStatus
 from revarq.domain.models.sha import Sha
+from revarq.domain.models.snapshot_record import SnapshotRecord
 from revarq.domain.models.window_index import WindowIndex
 from revarq.domain.rules.merge_method import MergeMethod
 from revarq.domain.validation.contract_dataset import ContractDataset
@@ -45,6 +46,7 @@ __all__ = [
     "repo",
     "repository",
     "sha",
+    "snapshot_row",
     "valid_dataset",
 ]
 
@@ -233,3 +235,19 @@ def valid_dataset() -> ContractDataset:
             for position, char in enumerate("123", start=1)
         ),
     )
+
+
+def snapshot_row(
+    window: int = 1, full_name: str = "o/r", char: str | None = "a", **overrides: Any
+) -> SnapshotRecord:
+    """Snapshot da janela ``window`` num fim de janela diário (dias a partir de 2024-01-01)."""
+    end = datetime(2024, 1, 1, tzinfo=UTC) + timedelta(days=30 * window)
+    default = SnapshotRecord(
+        repo_id=repo(full_name),
+        window=window,
+        window_end=end,
+        sha=None if char is None else sha(char),
+        committed_at=None if char is None else end - timedelta(days=1),
+        reason="no commit yet" if char is None else None,
+    )
+    return replace(default, **overrides)

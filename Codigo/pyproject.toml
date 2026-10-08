@@ -25,6 +25,7 @@ dev = [
 [project.scripts]
 revarq-select-repos = "revarq.cli.select_repos:main"
 revarq-collect-releases = "revarq.cli.collect_releases:main"
+revarq-collect-snapshots = "revarq.cli.collect_snapshots:main"
 revarq-check-repo = "revarq.cli.check_repo:main"
 revarq-collect-prs = "revarq.cli.collect_prs:main"
 revarq-extract-edges = "revarq.cli.extract_edges:main"

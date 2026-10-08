@@ -68,3 +68,8 @@ def test_agreement_must_be_in_the_half_open_unit_interval(value: float) -> None:
 
 def test_agreement_of_one_is_allowed() -> None:
     assert build_study_config(diff_local_min_agreement=1.0).diff_local_min_agreement == 1.0
+
+
+def test_configured_grid_is_none_without_window_end_and_the_grid_with_it() -> None:
+    assert StudyConfig().configured_grid() is None
+    assert build_study_config().configured_grid() == build_study_config().grid()
