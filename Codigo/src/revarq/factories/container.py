@@ -67,6 +67,7 @@ from revarq.adapters.storage.schemas.snapshot_edges import (
 )
 from revarq.adapters.storage.schemas.snapshots import SNAPSHOTS_SCHEMA
 from revarq.adapters.storage.snapshot_graph_store import StorageSnapshotGraphStore
+from revarq.adapters.storage.study_analysis_loader import StudyAnalysisLoader
 from revarq.adapters.synchronized import (
     SynchronizedProgressStore,
     SynchronizedRecordReader,
@@ -92,7 +93,7 @@ from revarq.application.stages.aggregate_module_windows import (
     AggregateModuleWindows,
     ModuleWindowInputs,
 )
-from revarq.application.stages.analyze import Analyze
+from revarq.application.stages.analyze import Analyze, StudySetup
 from revarq.application.stages.check_repository import CheckRepository
 from revarq.application.stages.collect_pull_requests import CollectPullRequests
 from revarq.application.stages.collect_releases import CollectReleases
@@ -673,13 +674,21 @@ class Container:
 
     def analyze(self) -> Analyze:
         paths = self.paths
+        statistics = AnalysisStatistics()
         return Analyze(
             AnalysisLoader(self.storage, CONSOLIDATED_SUFFIX),
-            AnalysisStatistics(),
+            statistics,
             MatplotlibChartRenderer(),
             CsvAnalysisSink(paths.analysis, paths.charts),
             self.logger,
+            self._study_setup(statistics),
         )
+
+    def _study_setup(self, statistics: AnalysisStatistics) -> StudySetup | None:
+        """As análises do protocolo só rodam com ``[study].window_end``, como as tabelas delas."""
+        if self._config.study.window_end is None:
+            return None
+        return StudySetup(StudyAnalysisLoader(self.storage, CONSOLIDATED_SUFFIX), statistics)
 
     def record_run_metadata(self, stage: str, summary: RunSummary) -> None:
         """Grava em ``logs/metadados_Pn.json`` o resultado da execução da etapa (protocolo 7.11)."""

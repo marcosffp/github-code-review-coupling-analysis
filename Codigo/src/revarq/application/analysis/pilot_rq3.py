@@ -1,4 +1,4 @@
-"""RQ3: atividade de revisão (SAR) contra a variação de instabilidade (ΔI) dos PRs."""
+"""RQ3 do piloto (exploratória): SAR contra a variação de instabilidade (ΔI) dos PRs."""
 
 from collections.abc import Sequence
 
@@ -9,7 +9,7 @@ from revarq.ports.chart_renderer import ChartRenderer, ScatterSpec
 from revarq.ports.run_logger import RunLogger
 from revarq.ports.statistical_tests import Regression, StatisticalTests, UnestimableRegression
 
-__all__ = ["analyze_rq3"]
+__all__ = ["analyze_pilot_rq3"]
 
 type _Observation = tuple[PullRequestMetricsRecord, float]
 
@@ -28,7 +28,7 @@ _REGRESSION_HEADER = (
 )
 
 
-def analyze_rq3(
+def analyze_pilot_rq3(
     data: AnalysisInput,
     stats: StatisticalTests,
     charts: ChartRenderer,

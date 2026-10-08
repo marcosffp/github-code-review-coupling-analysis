@@ -20,7 +20,7 @@ Escopos: onde a coluna `escopo` existe, o valor é `geral` (todos os titulares) 
 
 ## RQ1: distribuição da atividade de revisão
 
-### `analise/rq1_descritivas.csv`
+### `analise/piloto_rq1_descritivas.csv`
 
 Uma linha por escopo e métrica. Colunas: `escopo`, `metrica`, `n`, `media`, `desvio`, `minimo`, `q1`, `mediana`, `q3`, `maximo`, `assimetria`.
 
@@ -28,43 +28,43 @@ Uma linha por escopo e métrica. Colunas: `escopo`, `metrica`, `n`, `media`, `de
 - Quartis por interpolação linear. `desvio` é o desvio padrão amostral (precisa de `n` ≥ 2) e `assimetria` é a assimetria amostral (precisa de `n` ≥ 3 e desvio diferente de zero). Sem dados suficientes, a célula fica vazia.
 - Como ler: média muito acima da mediana e `assimetria` positiva indicam cauda longa (poucos PRs com muita atividade).
 
-### `analise/rq1_concentracao.csv`
+### `analise/piloto_rq1_concentracao.csv`
 
 Colunas: `escopo`, `n_prs`, `prs_top20`, `fracao_sar_top20`. `prs_top20` é o número de PRs que formam os 20% de maior SAR (arredondado para cima) e `fracao_sar_top20` é a fração da soma do SAR que esses PRs concentram. Com 20% dos PRs, uma distribuição uniforme daria 0,2; quanto maior o valor, mais concentrada a atividade. Vazio se a soma do SAR é zero.
 
 ### Gráficos
 
-`graficos/rq1_hist_dr.png`, `rq1_hist_ti.png`, `rq1_hist_ar.png`, `rq1_hist_sar.png` e `rq1_hist_n_revisores.png`: histogramas (20 faixas) de cada métrica, com todos os PRs titulares.
+`graficos/piloto_rq1_hist_dr.png`, `piloto_rq1_hist_ti.png`, `piloto_rq1_hist_ar.png`, `piloto_rq1_hist_sar.png` e `piloto_rq1_hist_n_revisores.png`: histogramas (20 faixas) de cada métrica, com todos os PRs titulares.
 
 ## RQ2: instabilidade por release e tendência
 
-### `analise/rq2_asi_por_release.csv`
+### `analise/piloto_rq2_asi_por_release.csv`
 
 Colunas: `repo_id`, `linguagem`, `release` (`R0` a `R5`), `asi`, `delta_i_release`. Uma linha por repositório e release.
 
-### `analise/rq2_tendencia_por_repo.csv`
+### `analise/piloto_rq2_tendencia_por_repo.csv`
 
 Colunas: `repo_id`, `linguagem`, `n`, `tau`, `p`, `tendencia`.
 
 Teste de tendência de Mann-Kendall sobre o ASI de `R0` a `R5` de cada repositório, a 5% de significância (`p` menor que 0,05). `n` é o número de releases com ASI. `tau` é o tau-b de Kendall do ASI contra a posição da release (positivo: instabilidade crescente). `tendencia` é `crescente`, `decrescente` ou `sem_tendencia`. Quando há menos de 4 pontos ou todos os valores são iguais, `tau` e `p` ficam vazios e a tendência é `sem_tendencia`.
 
-### `analise/rq2_resumo_linguagem.csv`
+### `analise/piloto_rq2_resumo_linguagem.csv`
 
 Colunas: `linguagem`, `repos`, `crescente`, `decrescente`, `sem_tendencia`, `tau_mediano`, `n_ignorados`. Contagem dos repositórios por tendência em cada linguagem, a mediana do `tau` e quantos repositórios ficaram sem `tau`.
 
 ### Gráfico
 
-`graficos/rq2_asi_linhas.png`: uma linha por repositório com o ASI de `R0` a `R5`. Releases sem ASI aparecem como lacunas.
+`graficos/piloto_rq2_asi_linhas.png`: uma linha por repositório com o ASI de `R0` a `R5`. Releases sem ASI aparecem como lacunas.
 
 ## RQ3: atividade de revisão e ΔI por PR
 
 Usa só os PRs da amostra de ΔI com `status_calculo = ok`.
 
-### `analise/rq3_correlacao.csv`
+### `analise/piloto_rq3_correlacao.csv`
 
 Colunas: `par`, `rho`, `p`, `n`, `n_ignorados`. Duas linhas: `sar~delta_i` e `sar~delta_relativo`. É a correlação de Spearman (bicaudal) entre SAR e a variável de ΔI. `rho` vai de −1 a 1; `p` menor que 0,05 é o limiar adotado para chamar de significativo. `n_ignorados` conta PRs da amostra sem `delta_relativo`. Com menos de 3 pares ou uma série constante, `rho` e `p` ficam vazios.
 
-### `analise/rq3_regressao.csv`
+### `analise/piloto_rq3_regressao.csv`
 
 Colunas: `termo`, `coeficiente`, `erro_padrao`, `p`, `r2`, `n`, `descartados`, `referencia_tipo_pr`, `n_ignorados`.
 
@@ -72,21 +72,21 @@ Regressão linear por mínimos quadrados (OLS) de `delta_relativo` sobre `sar`, 
 
 ### Gráfico
 
-`graficos/rq3_sar_delta_relativo.png`: dispersão de SAR por ΔI relativo, com a reta ajustada.
+`graficos/piloto_rq3_sar_delta_relativo.png`: dispersão de SAR por ΔI relativo, com a reta ajustada.
 
 ## RQ4: atividade de revisão e ΔI por release
 
-### `analise/rq4_correlacao.csv`
+### `analise/piloto_rq4_correlacao.csv`
 
 Colunas: `escopo`, `rho`, `p`, `n`, `n_ignorados`. Spearman entre `sar_medio_periodo` e `delta_i_release`, no geral e por linguagem. Os pares são as releases com os dois valores e cuja release anterior existe nos dados (na prática `R1` a `R5`, 5 pares por repositório, a unidade da decisão D7). `n_ignorados` conta as demais releases (como `R0`).
 
-### `analise/rq4_regressao.csv`
+### `analise/piloto_rq4_regressao.csv`
 
 Colunas: `termo`, `coeficiente`, `erro_padrao`, `p`, `r2`, `n`. OLS de `delta_i_release` sobre `sar_medio_periodo`, com todos os pares.
 
 ### Gráfico
 
-`graficos/rq4_sar_delta_release.png`: dispersão do SAR médio do período por ΔI da release, com a reta ajustada.
+`graficos/piloto_rq4_sar_delta_release.png`: dispersão do SAR médio do período por ΔI da release, com a reta ajustada.
 
 ## Decisões estatísticas
 

@@ -1,25 +1,31 @@
-"""RQ1: distribuição da atividade de revisão (descritivas e concentração do SAR)."""
+"""RQ1: distribuição da atividade de revisão e concentração no topo (protocolo, seção 9)."""
 
 import math
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
-from revarq.application.analysis.scopes import Scope, scopes_of
-from revarq.domain.errors import ContractViolation
-from revarq.domain.models.analysis_input import AnalysisInput
-from revarq.domain.models.pull_request_metrics_record import PullRequestMetricsRecord
-from revarq.domain.models.pull_request_record import PullRequestRecord
+from revarq.application.analysis.study_scopes import (
+    CLASS_EXPLORATORY,
+    MAIN_POPULATION,
+    Population,
+    StudyScope,
+    language_scopes,
+    populations_of,
+    repository_scopes,
+)
+from revarq.domain.models.pull_request_sar_record import PullRequestSarRecord
+from revarq.domain.models.study_analysis_input import StudyAnalysisInput
 from revarq.ports.analysis_sink import AnalysisSink, Cell
 from revarq.ports.chart_renderer import ChartRenderer, HistogramSpec
 from revarq.ports.statistical_tests import Descriptives, StatisticalTests
 
 __all__ = ["analyze_rq1"]
 
-type _PrKey = tuple[str, int]
-
 _TOP_SHARE_DENOMINATOR = 5  # 20% dos PRs, em aritmética inteira (sem erro de ponto flutuante)
 
 _DESCRIPTIVES_HEADER = (
+    "populacao",
+    "nivel",
     "escopo",
     "metrica",
     "n",
@@ -31,88 +37,104 @@ _DESCRIPTIVES_HEADER = (
     "q3",
     "maximo",
     "assimetria",
+    "classe",
 )
-_CONCENTRATION_HEADER = ("escopo", "n_prs", "prs_top20", "fracao_sar_top20")
+_CONCENTRATION_HEADER = (
+    "populacao",
+    "nivel",
+    "escopo",
+    "n_prs",
+    "prs_top20",
+    "fracao_sar_top20",
+    "classe",
+)
 
 
 @dataclass(frozen=True, slots=True)
 class _Metric:
     slug: str
     label: str
-    value_of: Callable[[PullRequestMetricsRecord, Mapping[_PrKey, int]], float]
+    value_of: Callable[[PullRequestSarRecord], float]
 
 
 _METRICS = (
-    _Metric("dr", "DR (densidade de revisão)", lambda record, _: record.review_density),
-    _Metric("ti", "TI (taxa de iteração)", lambda record, _: record.iteration_rate),
-    _Metric("ar", "AR (abrangência relativa)", lambda record, _: record.relative_coverage),
-    _Metric("sar", "SAR (score de atividade de revisão)", lambda r, _: r.review_activity_score),
-    _Metric("n_revisores", "Número de revisores", lambda r, reviewers: reviewers[_key(r)]),
+    _Metric("dr", "DR (densidade de revisão)", lambda r: r.review_density),
+    _Metric("ti", "TI (taxa de iteração)", lambda r: r.iteration_rate),
+    _Metric("ar", "AR (abrangência relativa)", lambda r: r.relative_coverage),
+    _Metric("nr", "NR (número de revisores)", lambda r: float(r.reviewer_count)),
+    _Metric("sar", "SAR principal (ranks percentis)", lambda r: r.review_activity_score),
+    _Metric("sar_minmax", "SAR min-max (sensibilidade)", lambda r: r.sar_minmax),
+    _Metric("sar_winsor", "SAR winsorizado (sensibilidade)", lambda r: r.sar_winsor),
+    _Metric("n_aprovacoes", "Aprovações", lambda r: float(r.approval_count)),
+    _Metric("n_changes_requested", "Changes requested", lambda r: float(r.changes_requested_count)),
+    _Metric(
+        "n_comentarios_conversa",
+        "Comentários de conversa",
+        lambda r: float(r.conversation_comment_count),
+    ),
 )
+_HISTOGRAM_SLUGS = ("dr", "ti", "ar", "nr", "sar")
 
 
 def analyze_rq1(
-    data: AnalysisInput,
+    data: StudyAnalysisInput,
     stats: StatisticalTests,
     charts: ChartRenderer,
     sink: AnalysisSink,
 ) -> None:
-    """Grava ``rq1_descritivas``, ``rq1_concentracao`` e um histograma por métrica (geral)."""
-    reviewers = _reviewer_counts(data)
-    scopes = scopes_of(data)
+    """Grava ``rq1_descritivas``, ``rq1_concentracao`` e um histograma por componente.
+
+    Tudo é exploratório (o protocolo fixa só RQ3 e RQ4 como testes principais). As descritivas
+    e a concentração são calculadas na população principal e em cada conjunto de sensibilidade,
+    no geral e por linguagem; por repositório, só na população principal. A concentração é a
+    fração da soma do SAR principal que os 20% de PRs com maior SAR (``ceil(n/5)``, empates
+    por repositório e número) reúnem.
+    """
+    populations = populations_of(data.require_pull_requests())
+    scoped = [(population, scope) for population in populations for scope in _scopes(population)]
     sink.table(
         "rq1_descritivas",
         _DESCRIPTIVES_HEADER,
-        [row for scope in scopes for row in _descriptive_rows(data, reviewers, stats, scope)],
+        [
+            row
+            for population, scope in scoped
+            for row in _descriptive_rows(population, scope, stats)
+        ],
     )
     sink.table(
         "rq1_concentracao",
         _CONCENTRATION_HEADER,
-        [_concentration_row(data, scope) for scope in scopes],
+        [_concentration_row(population, scope) for population, scope in scoped],
     )
-    _render_histograms(data, reviewers, charts, sink)
+    _render_histograms(populations[0], charts, sink)
 
 
-def _key(record: PullRequestMetricsRecord | PullRequestRecord) -> _PrKey:
-    return (record.repo_id.value, record.pr_id)
-
-
-def _reviewer_counts(data: AnalysisInput) -> dict[_PrKey, int]:
-    """Pareia cada PR com sua métrica; PR sem métrica (ou o inverso) viola o contrato.
-
-    PR sem arquivo de produção não tem DR nem AR e, por isso, não tem métrica: fica fora.
-    """
-    counts = {_key(pr): pr.reviewer_count for pr in data.pull_requests if pr.production_files >= 1}
-    metric_keys = {_key(record) for record in data.pr_metrics}
-    unpaired = sorted(metric_keys.symmetric_difference(counts))
-    if unpaired:
-        raise ContractViolation(
-            f"PRs and PR metrics do not match: {unpaired[:3]}; run revarq-validate"
-        )
-    return counts
-
-
-def _values(
-    metric: _Metric, records: Sequence[PullRequestMetricsRecord], reviewers: Mapping[_PrKey, int]
-) -> list[float]:
-    return [float(metric.value_of(record, reviewers)) for record in records]
+def _scopes(population: Population) -> tuple[StudyScope, ...]:
+    scopes = language_scopes(population.rows)
+    if population.label == MAIN_POPULATION:
+        return (*scopes, *repository_scopes(population.rows))
+    return scopes
 
 
 def _descriptive_rows(
-    data: AnalysisInput,
-    reviewers: Mapping[_PrKey, int],
-    stats: StatisticalTests,
-    scope: Scope,
+    population: Population, scope: StudyScope, stats: StatisticalTests
 ) -> list[list[Cell]]:
-    records = data.pr_metrics_of(scope.language)
     return [
-        _descriptive_row(scope, metric, stats.descriptives(_values(metric, records, reviewers)))
+        _descriptive_row(population, scope, metric, stats.descriptives(_values(metric, scope.rows)))
         for metric in _METRICS
     ]
 
 
-def _descriptive_row(scope: Scope, metric: _Metric, d: Descriptives) -> list[Cell]:
+def _values(metric: _Metric, rows: Sequence[PullRequestSarRecord]) -> list[float]:
+    return [metric.value_of(row) for row in rows]
+
+
+def _descriptive_row(
+    population: Population, scope: StudyScope, metric: _Metric, d: Descriptives
+) -> list[Cell]:
     return [
+        population.label,
+        scope.level,
         scope.label,
         metric.slug,
         d.n,
@@ -124,16 +146,26 @@ def _descriptive_row(scope: Scope, metric: _Metric, d: Descriptives) -> list[Cel
         d.q3,
         d.maximum,
         d.skewness,
+        CLASS_EXPLORATORY,
     ]
 
 
-def _concentration_row(data: AnalysisInput, scope: Scope) -> list[Cell]:
-    sars = sorted(
-        (record.review_activity_score for record in data.pr_metrics_of(scope.language)),
-        reverse=True,
+def _concentration_row(population: Population, scope: StudyScope) -> list[Cell]:
+    ranked = sorted(
+        scope.rows,
+        key=lambda row: (-row.review_activity_score, row.repo_id.value, row.pr_id),
     )
-    top_count = -(-len(sars) // _TOP_SHARE_DENOMINATOR)
-    return [scope.label, len(sars), top_count, _top_fraction(sars, top_count)]
+    top_count = -(-len(ranked) // _TOP_SHARE_DENOMINATOR)
+    sars = [row.review_activity_score for row in ranked]
+    return [
+        population.label,
+        scope.level,
+        scope.label,
+        len(ranked),
+        top_count,
+        _top_fraction(sars, top_count),
+        CLASS_EXPLORATORY,
+    ]
 
 
 def _top_fraction(sorted_desc: Sequence[float], top_count: int) -> float | None:
@@ -143,17 +175,13 @@ def _top_fraction(sorted_desc: Sequence[float], top_count: int) -> float | None:
     return math.fsum(sorted_desc[:top_count]) / total
 
 
-def _render_histograms(
-    data: AnalysisInput,
-    reviewers: Mapping[_PrKey, int],
-    charts: ChartRenderer,
-    sink: AnalysisSink,
-) -> None:
-    records = data.pr_metrics_of(None)
+def _render_histograms(main: Population, charts: ChartRenderer, sink: AnalysisSink) -> None:
     for metric in _METRICS:
+        if metric.slug not in _HISTOGRAM_SLUGS:
+            continue
         spec = HistogramSpec(
             title=f"Distribuição de {metric.label}",
             x_label=metric.label,
-            values=tuple(_values(metric, records, reviewers)),
+            values=tuple(_values(metric, main.rows)),
         )
         charts.render(spec, sink.chart_path(f"rq1_hist_{metric.slug}"))

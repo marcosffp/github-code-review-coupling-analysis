@@ -1,66 +1,133 @@
-"""Etapa 11: roda as análises das RQ1 a RQ4 sobre os dados consolidados."""
+"""Etapa 11: roda as análises das RQ1 a RQ4 do protocolo e as exploratórias do piloto."""
 
 from collections.abc import Callable
+from dataclasses import dataclass
 
+from revarq.application.analysis.pilot_rq1 import analyze_pilot_rq1
+from revarq.application.analysis.pilot_rq2 import analyze_pilot_rq2
+from revarq.application.analysis.pilot_rq3 import analyze_pilot_rq3
+from revarq.application.analysis.pilot_rq4 import analyze_pilot_rq4
+from revarq.application.analysis.pilot_sink import PilotSink
 from revarq.application.analysis.rq1 import analyze_rq1
 from revarq.application.analysis.rq2 import analyze_rq2
-from revarq.application.analysis.rq3 import analyze_rq3
-from revarq.application.analysis.rq4 import analyze_rq4
 from revarq.domain.errors import PermanentError, RevarqError
 from revarq.domain.models.analysis_input import AnalysisInput
+from revarq.domain.models.study_analysis_input import StudyAnalysisInput
 from revarq.ports.analysis_sink import AnalysisSink
 from revarq.ports.analysis_source import AnalysisSource
 from revarq.ports.chart_renderer import ChartRenderer
 from revarq.ports.run_logger import RunLogger
 from revarq.ports.statistical_tests import StatisticalTests
+from revarq.ports.study_analysis_source import StudyAnalysisSource
+from revarq.ports.study_statistics import StudyStatistics
 
-__all__ = ["Analyze"]
+__all__ = ["Analyze", "StudySetup"]
 
-type _Analysis = Callable[[AnalysisInput], None]
+_PILOT_SKIPPED = "pilot analyses skipped: {reason}"
+
+
+@dataclass(frozen=True, slots=True)
+class StudySetup:
+    """O que as análises do protocolo precisam; sem isto só as do piloto rodam."""
+
+    source: StudyAnalysisSource
+    stats: StudyStatistics
 
 
 class Analyze:
-    """Lê os consolidados e grava as tabelas e os gráficos das quatro análises.
+    """Lê os consolidados e grava as tabelas e os gráficos das análises.
 
+    As análises do protocolo (``rq1`` a ``rq4``, sobre ``metricas_pr_sar`` e
+    ``metricas_modulo_janela``) gravam ``analise/rq*``; as do piloto (sobre ``metricas_pr`` e
+    ``delta_pr``) continuam iguais e gravam ``analise/piloto_rq*``, rotuladas como exploratórias.
     Uma análise que falha com ``RevarqError`` é registrada em ``logger.failure`` e as demais
     ainda rodam; no fim, se alguma falhou, a etapa levanta ``PermanentError`` listando-as.
+    Sem ``study``, só o piloto roda e dados ausentes abortam antes de qualquer análise; com
+    ``study``, a falta dos dados do piloto (comum numa coleta nova, sem ``delta_pr``) só pula
+    as análises do piloto.
     """
 
-    def __init__(
+    def __init__(  # noqa: PLR0913, PLR0917 - o piloto e o protocolo compartilham a etapa
         self,
         source: AnalysisSource,
         stats: StatisticalTests,
         charts: ChartRenderer,
         sink: AnalysisSink,
         logger: RunLogger,
+        study: StudySetup | None = None,
     ) -> None:
         self._source = source
         self._stats = stats
         self._charts = charts
         self._sink = sink
         self._logger = logger
+        self._study = study
 
     def run(self) -> None:
-        """Roda RQ1 a RQ4 em ordem; dados ausentes abortam antes de qualquer análise."""
-        data = self._source.load()
-        failed = [name for name, run in self._analyses() if not self._attempt(name, run, data)]
+        """Roda as análises do protocolo e depois as do piloto, cada uma isolada das outras."""
+        pilot = self._pilot_data()
+        analyses = self._study_analyses() + self._pilot_analyses(pilot)
+        failed = [name for name, run in analyses if not self._attempt(name, run)]
         if failed:
             raise PermanentError(f"analyses failed: {', '.join(failed)}")
 
-    def _analyses(self) -> list[tuple[str, _Analysis]]:
-        stats, charts, sink, logger = self._stats, self._charts, self._sink, self._logger
+    def _pilot_data(self) -> AnalysisInput | None:
+        try:
+            return self._source.load()
+        except RevarqError as error:
+            if self._study is None:
+                raise
+            self._logger.info(_PILOT_SKIPPED.format(reason=error))
+            return None
+
+    def _pilot_analyses(self, data: AnalysisInput | None) -> list[tuple[str, Callable[[], None]]]:
+        if data is None:
+            return []
+        stats, charts, logger = self._stats, self._charts, self._logger
+        sink = PilotSink(self._sink)
         return [
-            ("rq1", lambda data: analyze_rq1(data, stats, charts, sink)),
-            ("rq2", lambda data: analyze_rq2(data, stats, charts, sink)),
-            ("rq3", lambda data: analyze_rq3(data, stats, charts, sink, logger=logger)),
-            ("rq4", lambda data: analyze_rq4(data, stats, charts, sink, logger=logger)),
+            ("piloto_rq1", lambda: analyze_pilot_rq1(data, stats, charts, sink)),
+            ("piloto_rq2", lambda: analyze_pilot_rq2(data, stats, charts, sink)),
+            ("piloto_rq3", lambda: analyze_pilot_rq3(data, stats, charts, sink, logger=logger)),
+            ("piloto_rq4", lambda: analyze_pilot_rq4(data, stats, charts, sink, logger=logger)),
         ]
 
-    def _attempt(self, name: str, analysis: _Analysis, data: AnalysisInput) -> bool:
+    def _study_analyses(self) -> list[tuple[str, Callable[[], None]]]:
+        study = self._study
+        if study is None:
+            return []
+        charts, sink = self._charts, self._sink
+        loaded = _Loaded(study.source)
+        return [
+            ("rq1", lambda: analyze_rq1(loaded.get(), study.stats, charts, sink)),
+            ("rq2", lambda: analyze_rq2(loaded.get(), study.stats, charts, sink)),
+        ]
+
+    def _attempt(self, name: str, analysis: Callable[[], None]) -> bool:
         try:
-            analysis(data)
+            analysis()
         except RevarqError as error:
             self._logger.failure(name, str(error))
             return False
         self._logger.info(f"{name} done")
         return True
+
+
+class _Loaded:
+    """Lê as tabelas do protocolo na primeira análise que as pede e reaproveita o resultado."""
+
+    def __init__(self, source: StudyAnalysisSource) -> None:
+        self._source = source
+        self._data: StudyAnalysisInput | None = None
+        self._error: RevarqError | None = None
+
+    def get(self) -> StudyAnalysisInput:
+        if self._error is not None:
+            raise self._error
+        if self._data is None:
+            try:
+                self._data = self._source.load()
+            except RevarqError as error:
+                self._error = error
+                raise
+        return self._data

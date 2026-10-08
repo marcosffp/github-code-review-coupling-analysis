@@ -1,4 +1,4 @@
-"""RQ4: SAR médio do período contra a variação de instabilidade (ΔI) da release."""
+"""RQ4 do piloto (exploratória): SAR médio do período contra o ΔI da release."""
 
 from collections.abc import Sequence
 
@@ -10,7 +10,7 @@ from revarq.ports.chart_renderer import ChartRenderer, ScatterSpec
 from revarq.ports.run_logger import RunLogger
 from revarq.ports.statistical_tests import StatisticalTests, UnestimableRegression
 
-__all__ = ["analyze_rq4"]
+__all__ = ["analyze_pilot_rq4"]
 
 type _Pair = tuple[float, float]
 
@@ -18,7 +18,7 @@ _CORRELATION_HEADER = ("escopo", "rho", "p", "n", "n_ignorados")
 _REGRESSION_HEADER = ("termo", "coeficiente", "erro_padrao", "p", "r2", "n")
 
 
-def analyze_rq4(
+def analyze_pilot_rq4(
     data: AnalysisInput,
     stats: StatisticalTests,
     charts: ChartRenderer,

@@ -3,7 +3,7 @@ from collections.abc import Sequence
 import pytest
 
 from revarq.adapters.analysis.analysis_statistics import AnalysisStatistics
-from revarq.application.analysis.rq4 import analyze_rq4
+from revarq.application.analysis.pilot_rq4 import analyze_pilot_rq4
 from revarq.domain.models.analysis_input import AnalysisInput
 from revarq.domain.models.language import Language
 from revarq.domain.models.release_metrics_record import ReleaseMetricsRecord
@@ -42,7 +42,7 @@ def _run(
     logger: FakeRunLogger | None = None,
 ) -> tuple[FakeStatisticalTests | AnalysisStatistics, FakeChartRenderer, FakeAnalysisSink]:
     charts, sink = FakeChartRenderer(), FakeAnalysisSink()
-    analyze_rq4(_data(records), stats, charts, sink, logger=logger or FakeRunLogger())
+    analyze_pilot_rq4(_data(records), stats, charts, sink, logger=logger or FakeRunLogger())
     return stats, charts, sink
 
 

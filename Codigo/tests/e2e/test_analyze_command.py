@@ -107,7 +107,7 @@ def test_the_command_writes_the_tables_and_the_charts_and_is_idempotent(
 
     tables = _snapshot(data_dir / "analise")
     charts = sorted((data_dir / "graficos").glob("*.png"))
-    for prefix in ("rq1_", "rq2_", "rq3_", "rq4_"):
+    for prefix in ("piloto_rq1_", "piloto_rq2_", "piloto_rq3_", "piloto_rq4_"):
         assert any(name.startswith(prefix) and content for name, content in tables.items())
         assert any(path.name.startswith(prefix) and path.stat().st_size > 0 for path in charts)
     assert "analyze: 1 completed, 0 skipped, 0 failed" in capsys.readouterr().out

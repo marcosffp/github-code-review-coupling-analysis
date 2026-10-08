@@ -4,7 +4,7 @@ from dataclasses import replace
 import pytest
 
 from revarq.adapters.analysis.analysis_statistics import AnalysisStatistics
-from revarq.application.analysis.rq3 import analyze_rq3
+from revarq.application.analysis.pilot_rq3 import analyze_pilot_rq3
 from revarq.domain.errors import ContractViolation
 from revarq.domain.models.analysis_input import AnalysisInput
 from revarq.domain.models.language import Language
@@ -52,7 +52,7 @@ def _run(
     logger: FakeRunLogger | None = None,
 ) -> tuple[FakeChartRenderer, FakeAnalysisSink]:
     charts, sink = FakeChartRenderer(), FakeAnalysisSink()
-    analyze_rq3(_data(records), stats, charts, sink, logger=logger or FakeRunLogger())
+    analyze_pilot_rq3(_data(records), stats, charts, sink, logger=logger or FakeRunLogger())
     return charts, sink
 
 
