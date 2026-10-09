@@ -20,6 +20,7 @@ from revarq.adapters.analysis.design_matrix import (
     validated_columns,
 )
 from revarq.adapters.analysis.numeric_inputs import require_finite_values, require_same_length
+from revarq.adapters.analysis.random_intercept_ml import fit_random_intercept_ml
 from revarq.adapters.analysis.scipy_statistics import ScipyStatistics
 from revarq.domain.inference.mixed_fit import (
     FixedEffect,
@@ -172,6 +173,8 @@ def _fit(problem: _Problem) -> MixedFit:
     partidas (a padrão e uma com a variância do intercepto aleatório igual à residual), o
     resultado deixa de depender disso.
     """
+    if problem.method == "ml" and problem.nested_codes is None:
+        return _fit_profiled(problem)
     model = _model(problem)
     best: tuple[float, Any, str] | None = None
     with warnings.catch_warnings(record=True) as caught:
@@ -190,6 +193,35 @@ def _fit(problem: _Problem) -> MixedFit:
     if best is None:
         return _unconverged(problem, "optimizer did not converge")
     return _result(problem, best[1], best[2])
+
+
+def _fit_profiled(problem: _Problem) -> MixedFit:
+    """ML exata do intercepto aleatório único, igual em qualquer plataforma."""
+    exog = problem.design.to_numpy(dtype=float)
+    fitted = fit_random_intercept_ml(problem.y, exog, problem.group_codes)
+    if fitted is None:
+        return _unconverged(problem, "fixed-effect covariance is not estimable")
+    errors = numpy.sqrt(numpy.diag(fitted.beta_cov))
+    if not numpy.all(numpy.isfinite(errors)) or numpy.any(errors <= 0):
+        return _unconverged(problem, "fixed-effect covariance is not estimable")
+    n = len(problem.y)
+    n_parameters = exog.shape[1] + 2
+    singular = _is_singular(fitted.group_variance, None, fitted.residual_variance, "")
+    return MixedFit(
+        "singular" if singular else "ok",
+        problem.method,
+        _effects(list(problem.design.columns), fitted.beta, errors),
+        fitted.group_variance,
+        None,
+        fitted.residual_variance,
+        fitted.log_likelihood,
+        -2.0 * fitted.log_likelihood + 2.0 * n_parameters,
+        -2.0 * fitted.log_likelihood + n_parameters * float(numpy.log(n)),
+        n,
+        problem.n_groups,
+        problem.n_nested,
+        "random-effect variance on the boundary" if singular else "",
+    )
 
 
 def _starts(problem: _Problem) -> tuple[MixedLMParams | None, ...]:
