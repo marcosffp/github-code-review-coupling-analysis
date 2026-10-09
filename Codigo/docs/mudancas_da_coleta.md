@@ -215,9 +215,45 @@ G8 e G10 só informam (`ok`, `abaixo do corte`, `acima do corte`, `indeterminado
 - **Itens do protocolo (seção 9) sem implementação:** o pareamento entre as secundárias do RQ3, a secundária repositório × janela do RQ4, a robustez "sem repositórios no extremo de extratibilidade" e a replicação exploratória com os repositórios antigos (o formato novo não lê os dados do piloto). Também não há os gráficos de concentração e de efeito principal com IC: os gráficos são histogramas (RQ1), linhas (RQ2) e dispersões (RQ3 e RQ4).
 - **Independência.** Um PR que toca vários módulos entra em várias unidades módulo × janela; o encolhimento e o SAR por ranks não são refeitos dentro do bootstrap.
 
+## Seleção do protocolo (Plano 12)
+
+O Plano 12 refaz a etapa 1 (`revarq-select-repos`) e a checagem por candidato (`revarq-check-repo`) para seguir a seção 5 do protocolo. O procedimento, passo a passo, está em "Modo `protocol`" na [etapa 1](etapas.md); as opções, com os padrões, estão na seção `[selection]` do `revarq.example.toml`.
+
+### O que muda
+
+| Assunto | Piloto (`mode = "pilot"`) | Protocolo (`mode = "protocol"`) |
+|---|---|---|
+| Como escolhe | Mais estrelados por linguagem, sorteio de 24 (20 titulares e 4 reservas) | Lista de candidatos pela API (universo e atividade), salva com data em `candidatos_lista_<data>.csv`, **embaralhada com a semente 42** e percorrida em ordem até **25 TypeScript e 25 Python** |
+| Linguagens | TypeScript, Python e Java | TypeScript e Python (sem Java) |
+| Rejeições | Só `criterio_reprovado` em `selecao_candidatos_Pn.csv` | `candidatos_rejeitados.csv` com o critério, o valor, o limiar e a posição no percurso; todas as contagens do funil em `candidatos_funil` |
+| Os 46 do piloto | Não se aplica | Excluídos pela lista em `[selection] excluded_repos_file` (`Artefatos/repos_antigos.csv`) |
+| Estrutura e extratibilidade | C11 e C12 em `check-repo`, com promoção de reserva | Por candidato, no percurso (módulos, arestas, tempo e `git diff` em 20 PRs); quem reprova vai para as rejeições e o percurso segue |
+| Lista que acaba | Aborta com a contagem | `exit 1` com orientação: ampliar a consulta (nova versão, com data) e continuar em ordem, **sem substituir à mão** e sem reembaralhar o que já foi avaliado |
+
+### Divisão entre os integrantes
+
+No piloto, a posição no sorteio decidia (ímpares para o primeiro da dupla, pares para o segundo) entre seis integrantes fixos, P1 a P6, e sem Java o P1 e o P2 ficaram sem repositórios. Agora `[run] members` lista os integrantes (padrão `["P1", "P2", "P3", "P4", "P5", "P6"]`) e `[selection] split = "round_robin"` distribui os aceitos, na ordem do percurso, um a um, separadamente por linguagem. Titular e reserva deixam de existir: a meta é 50 repositórios e o mínimo aceitável é 40. O resto do pipeline lê o roster de cada integrante como antes. Com `mode = "pilot"` valem a paridade e os seis integrantes fixos.
+
+### O que continua [calibrar]
+
+São as propostas do protocolo que viraram padrão de `[selection]` e devem ser confirmadas com dados reais antes da seleção definitiva:
+
+- a mediana de pelo menos 20 PRs revisados por janela de 30 dias, com no máximo 10% das janelas abaixo de 8 (`min_median_reviewed_per_window`, `low_window_reviewed_prs`, `max_low_window_ratio`);
+- commits sem PR abaixo de 30% (`max_commits_without_pr_ratio`);
+- de 20% a 80% dos PRs revisados com pelo menos um comentário inline (`min_inline_comment_ratio`, `max_inline_comment_ratio`);
+- pelo menos 20% das arestas cruzando fronteira de módulo (`min_cross_module_edge_ratio`).
+
+Os demais cortes (70% de código da linguagem, 36 meses de histórico, 1.000 a 8.000 PRs integrados, 60% de PRs com revisão humana, bots e IA abaixo de 20%, 80% de merge ou squash, 8 a 60 módulos, nenhum módulo com mais de 40% dos arquivos, 90% de concordância do `git diff`, 60 s por commit) são decisões do plano e não estão marcados como [calibrar].
+
+### Limites conhecidos
+
+- **Aproximações.** Submódulos e código vendorizado são aproximados por `.gitmodules` mais `vendor/` ou `third_party/` com mais de 30% dos arquivos. O método `rebase` não é inferível dos dados baratos: a regra de merge usa `merge` e `squash` inferidos.
+- **Dados reais.** Como o resto da coleta nova, a seleção do protocolo foi exercitada com fontes falsas e git local; **não foi executada contra o GitHub real**, então o tamanho da lista de candidatos, o custo em requisições e a taxa de aceitação por critério são desconhecidos.
+- **A lista dos 46.** `Artefatos/repos_antigos.csv` tem os 46 titulares do piloto (14 TypeScript, 13 Python e 19 Java). Os reservas e os rejeitados na checagem do piloto não estão nela e podem ser selecionados.
+
 ## O que ainda falta
 
-- **Plano 12:** a nova seleção de repositórios (50, disjunta dos 46 do piloto), a divisão entre os integrantes (hoje P1 e P2 ficam sem repositórios) e o classificador de qualidade da revisão com a rotulagem de comentários. O SAR mede atividade de revisão; não há nada que meça a qualidade dela (protocolo 6.5).
+- **Plano 12:** o classificador de qualidade da revisão com a rotulagem de comentários. O SAR mede atividade de revisão; não há nada que meça a qualidade dela (protocolo 6.5). A nova seleção de repositórios e a divisão entre os integrantes estão descritas acima.
 - **Remoção do legado.** O ΔI por PR, o ASI por release e as etapas e tabelas que os sustentam (`revarq-extract-edges`, `revarq-aggregate-coupling`, `revarq-compute-delta`, `arestas`, `acoplamento`, `delta_pr`, `metricas_pr`, `metricas_release`) continuam no pipeline, nas regras de validação e nas análises `piloto_*`. A remoção fica para um plano de limpeza, depois da validação com dados reais.
 - **Validação com dados reais** de toda a cadeia (GitHub, clones, extratores, análise), com a calibração dos cortes marcados **[calibrar]** (`[study]` e `[analysis]`).
 - **Decisões de texto e de escopo** listadas acima: ρ contra coeficiente padronizado, a população principal com bots, a aproximação de 60 dias e o custo do bootstrap em escala real.
