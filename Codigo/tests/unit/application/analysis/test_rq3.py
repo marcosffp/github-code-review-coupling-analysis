@@ -1,298 +1,287 @@
-from collections.abc import Mapping, Sequence
-from dataclasses import replace
+import math
 
+import numpy
 import pytest
 
 from revarq.adapters.analysis.analysis_statistics import AnalysisStatistics
+from revarq.application.analysis.context import AnalysisContext
+from revarq.application.analysis.power_report import RqReport
 from revarq.application.analysis.rq3 import analyze_rq3
 from revarq.domain.errors import ContractViolation
-from revarq.domain.models.analysis_input import AnalysisInput
-from revarq.domain.models.language import Language
-from revarq.domain.models.pull_request_metrics_record import PullRequestMetricsRecord
-from revarq.domain.models.pull_request_type import PullRequestType
+from revarq.domain.inference.analysis_settings import AnalysisSettings
+from revarq.domain.models.study_analysis_input import StudyAnalysisInput
+from revarq.ports.analysis_sink import Cell
 from revarq.ports.chart_renderer import ScatterSpec
-from revarq.ports.statistical_tests import (
-    Correlation,
-    Regression,
-    RegressionTerm,
-    UnestimableRegression,
-)
-from tests.fakes.analysis_builders import pr_metrics
-from tests.fakes.contract_builders import repo
-from tests.fakes.fake_analysis import FakeAnalysisSink, FakeChartRenderer, FakeStatisticalTests
-from tests.fakes.fake_run_logger import FakeRunLogger
+from tests.fakes.fake_analysis import FakeAnalysisSink, FakeChartRenderer
+from tests.fakes.pr_edge_builders import pr_edge_row
+from tests.fakes.rq3_scenarios import Rq3Scenario, rq3_input
+from tests.fakes.sar_builders import sar_row
 
-_LANGUAGES = {repo("o/j"): Language.TYPESCRIPT, repo("o/p"): Language.PYTHON}
+_REPLICATES = 150
+_Row = dict[str, Cell]
 
 
-def _data(records: Sequence[PullRequestMetricsRecord]) -> AnalysisInput:
-    return AnalysisInput(_LANGUAGES, tuple(records), (), ())
+def _num(value: object) -> float:
+    assert isinstance(value, int | float)
+    return float(value)
 
 
-def _sample(count: int = 8) -> list[PullRequestMetricsRecord]:
-    kinds = (PullRequestType.FEAT, PullRequestType.FIX)
-    return [
-        pr_metrics(
-            pr_id,
-            "o/j",
-            sar=0.1 * pr_id,
-            changed_lines=10 * pr_id + (pr_id % 3) * 7,
-            modules_ratio=0.1 + 0.05 * (pr_id % 4),
-            pr_type=kinds[pr_id % 2],
-            delta_i=0.01 * pr_id,
-            delta_relative=0.5 * pr_id,
-        )
-        for pr_id in range(1, count + 1)
-    ]
+def _context(replicates: int = _REPLICATES) -> AnalysisContext:
+    return AnalysisContext(
+        AnalysisStatistics(), AnalysisSettings(bootstrap_replicates=replicates), 42
+    )
 
 
 def _run(
-    records: Sequence[PullRequestMetricsRecord],
-    stats: FakeStatisticalTests | AnalysisStatistics,
-    logger: FakeRunLogger | None = None,
-) -> tuple[FakeChartRenderer, FakeAnalysisSink]:
+    data: StudyAnalysisInput, context: AnalysisContext | None = None
+) -> tuple[RqReport, FakeAnalysisSink, FakeChartRenderer]:
     charts, sink = FakeChartRenderer(), FakeAnalysisSink()
-    analyze_rq3(_data(records), stats, charts, sink, logger=logger or FakeRunLogger())
-    return charts, sink
+    report = analyze_rq3(data, context or _context(), charts, sink)
+    return report, sink, charts
 
 
-def test_only_sample_pull_requests_with_delta_reach_the_statistics() -> None:
-    outside_sample = pr_metrics(50, "o/j", sar=0.99)
-    only_delta_i = pr_metrics(51, "o/p", sar=0.77, delta_i=0.3)
-    stats = FakeStatisticalTests()
+def _rows(sink: FakeAnalysisSink, table: str) -> list[_Row]:
+    header, rows = sink.tables[table]
+    return [dict(zip(header, row, strict=True)) for row in rows]
 
-    _run([*_sample(3), outside_sample, only_delta_i], stats)
 
-    assert stats.spearman_calls == [
-        ([0.1, 0.2, 0.30000000000000004, 0.77], [0.01, 0.02, 0.03, 0.3]),
-        ([0.1, 0.2, 0.30000000000000004], [0.5, 1.0, 1.5]),
+def _exposure(sink: FakeAnalysisSink) -> _Row:
+    return next(r for r in _rows(sink, "rq3_principal") if r["termo"] == "sar_residual")
+
+
+@pytest.fixture(scope="module")
+def effect_run() -> tuple[RqReport, FakeAnalysisSink, FakeChartRenderer]:
+    return _run(rq3_input(Rq3Scenario(effect=0.4)))
+
+
+def test_a_known_effect_is_recovered_within_tolerance(
+    effect_run: tuple[RqReport, FakeAnalysisSink, FakeChartRenderer],
+) -> None:
+    _, sink, _ = effect_run
+
+    row = _exposure(sink)
+    assert row["status"] == "ok"
+    assert row["classe"] == "principal"
+    assert row["coeficiente"] == pytest.approx(0.4, abs=0.12)
+    assert _num(row["p"]) < 0.001
+    assert row["n"] == 30 * 30
+    assert row["n_repos"] == 30
+
+
+def test_the_clustered_standard_error_is_larger_than_the_classic_one(
+    effect_run: tuple[RqReport, FakeAnalysisSink, FakeChartRenderer],
+) -> None:
+    _, sink, _ = effect_run
+
+    row = _exposure(sink)
+    assert _num(row["erro_padrao_agrupado"]) > 1.5 * _num(row["erro_padrao_classico"])
+
+
+def test_the_bootstrap_interval_covers_the_true_effect_and_is_reported(
+    effect_run: tuple[RqReport, FakeAnalysisSink, FakeChartRenderer],
+) -> None:
+    _, sink, _ = effect_run
+
+    row = _exposure(sink)
+    assert row["bootstrap_status"] == "ok"
+    assert row["bootstrap_validas"] == _REPLICATES
+    assert _num(row["bootstrap_ic_baixo"]) < 0.4 < _num(row["bootstrap_ic_alto"])
+    other = next(r for r in _rows(sink, "rq3_principal") if r["termo"] == "log_linhas")
+    assert other["bootstrap_ic_baixo"] is None
+
+
+def test_the_standardized_effect_follows_the_hand_formula(
+    effect_run: tuple[RqReport, FakeAnalysisSink, FakeChartRenderer],
+) -> None:
+    _, sink, _ = effect_run
+    data = rq3_input(Rq3Scenario(effect=0.4))
+    residuals = [_num(p.sar_residual or 0) for p in data.pull_requests]
+    edges = {(e.repo_id.value, e.pr_id): e for e in data.pr_edges}
+    logs = [
+        math.log1p(edges[(p.repo_id.value, p.pr_id)].churn_total or 0) for p in data.pull_requests
     ]
+    mean_x, mean_y = sum(residuals) / len(residuals), sum(logs) / len(logs)
+    sd_x = math.sqrt(sum((v - mean_x) ** 2 for v in residuals) / (len(residuals) - 1))
+    sd_y = math.sqrt(sum((v - mean_y) ** 2 for v in logs) / (len(logs) - 1))
+
+    row = _exposure(sink)
+
+    assert _num(row["efeito_padronizado"]) == pytest.approx(_num(row["coeficiente"]) * sd_x / sd_y)
 
 
-def test_correlation_table_reports_rho_p_n_and_ignored_pull_requests() -> None:
-    only_delta_i = pr_metrics(51, "o/p", sar=0.77, delta_i=0.3)
-    stats = FakeStatisticalTests(spearman=lambda x, y: Correlation(0.25, 0.5, len(x)))
-
-    _, sink = _run([*_sample(3), only_delta_i], stats)
-
-    header, rows = sink.tables["rq3_correlacao"]
-    assert header == ("par", "rho", "p", "n", "n_ignorados")
-    assert rows == [
-        ("sar~delta_i", 0.25, 0.5, 4, 0),
-        ("sar~delta_relativo", 0.25, 0.5, 3, 1),
-    ]
-
-
-def test_regression_is_called_with_the_documented_model() -> None:
-    stats = FakeStatisticalTests()
-    records = _sample()
-
-    _run(records, stats)
-
-    ((y, predictors),) = stats.ols_calls
-    assert y == [0.5 * pr_id for pr_id in range(1, 9)]
-    assert list(predictors) == ["sar", "linhas_alteradas", "modulos_prop", "tipo_pr"]
-    assert predictors["linhas_alteradas"] == [float(r.changed_lines) for r in records]
-    assert predictors["modulos_prop"] == [r.modules_ratio for r in records]
-    assert predictors["tipo_pr"] == ["fix", "feat"] * 4
-
-
-def test_regression_table_has_a_row_per_term() -> None:
-    def ols(y: Sequence[float], predictors: Mapping[str, Sequence[float | str]]) -> Regression:
-        terms = (RegressionTerm("intercept", 1.5, 0.2, 0.01), RegressionTerm("sar", 2.0, 0.5, 0.03))
-        return Regression(terms, 0.75, len(y), ("modulos_prop",))
-
-    _, sink = _run(_sample(), FakeStatisticalTests(ols=ols))
-
-    header, rows = sink.tables["rq3_regressao"]
-    assert header == (
-        "termo",
-        "coeficiente",
-        "erro_padrao",
-        "p",
-        "r2",
-        "n",
-        "descartados",
-        "referencia_tipo_pr",
-        "n_ignorados",
+def test_the_coefficients_match_a_direct_least_squares_fit() -> None:
+    data = rq3_input(Rq3Scenario(effect=0.4, repos=6, prs_per_repo=25))
+    edges = {(e.repo_id.value, e.pr_id): e for e in data.pr_edges}
+    prs = sorted(data.pull_requests, key=lambda p: (p.repo_id.value, p.pr_id))
+    y = numpy.array([math.log1p(edges[(p.repo_id.value, p.pr_id)].churn_total or 0) for p in prs])
+    x = numpy.array(
+        [
+            [1.0, p.sar_residual or 0.0, math.log1p(p.changed_lines), math.log1p(p.changed_files)]
+            for p in prs
+        ]
     )
-    assert rows == [
-        ("intercept", 1.5, 0.2, 0.01, 0.75, 8, "modulos_prop", "feat", 0),
-        ("sar", 2.0, 0.5, 0.03, 0.75, 8, "modulos_prop", "feat", 0),
-    ]
+    expected = numpy.linalg.lstsq(x, y, rcond=None)[0]
+
+    _, sink, _ = _run(data)
+
+    rows = {r["termo"]: r for r in _rows(sink, "rq3_principal")}
+    assert _num(rows["sar_residual"]["coeficiente"]) == pytest.approx(expected[1], abs=1e-6)
+    assert _num(rows["log_linhas"]["coeficiente"]) == pytest.approx(expected[2], abs=1e-6)
+    assert _num(rows["log_arquivos"]["coeficiente"]) == pytest.approx(expected[3], abs=1e-6)
+    assert rows["sar_residual"]["descartados"] == "n_modulos,tipo_pr"
 
 
-def test_reference_category_is_the_first_alphabetical_one_present() -> None:
-    only_fix_and_refactor = [
-        pr_metrics(
-            pr_id, "o/j", sar=0.1 * pr_id, pr_type=kind, delta_i=0.1, delta_relative=0.5 * pr_id
-        )
-        for pr_id, kind in enumerate([PullRequestType.REFACTOR, PullRequestType.FIX] * 3, start=1)
-    ]
+def test_the_null_does_not_become_significant() -> None:
+    _, sink, _ = _run(rq3_input(Rq3Scenario(effect=0.0, seed=5)))
 
-    def ols(y: Sequence[float], predictors: Mapping[str, Sequence[float | str]]) -> Regression:
-        return Regression((RegressionTerm("intercept", 1.0, 0.1, 0.2),), 0.5, len(y), ())
-
-    _, sink = _run(only_fix_and_refactor, FakeStatisticalTests(ols=ols))
-
-    assert sink.tables["rq3_regressao"][1][0][7] == "fix"
+    row = _exposure(sink)
+    assert row["status"] == "ok"
+    assert _num(row["p"]) > 0.05
+    assert _num(row["ic95_baixo"]) < 0.0 < _num(row["ic95_alto"])
+    assert _num(row["bootstrap_ic_baixo"]) < 0.0 < _num(row["bootstrap_ic_alto"])
 
 
-def test_reference_category_is_empty_when_the_type_column_was_dropped() -> None:
-    def ols(y: Sequence[float], predictors: Mapping[str, Sequence[float | str]]) -> Regression:
-        return Regression((RegressionTerm("intercept", 1.0, 0.1, 0.2),), 0.5, len(y), ("tipo_pr",))
-
-    _, sink = _run(_sample(), FakeStatisticalTests(ols=ols))
-
-    assert sink.tables["rq3_regressao"][1][0][7] is None
-
-
-def test_scatter_uses_sar_and_relative_delta_with_a_fit_line() -> None:
-    charts, _ = _run(_sample(3), FakeStatisticalTests())
-
-    ((spec, target),) = charts.rendered
-    assert str(target) == "/fake/rq3_sar_delta_relativo.png"
-    assert isinstance(spec, ScatterSpec)
-    assert spec.x == (0.1, 0.2, 0.30000000000000004)
-    assert spec.y == (0.5, 1.0, 1.5)
-    assert spec.fit_line
-
-
-def test_without_sample_pull_requests_tables_are_empty_and_nothing_fails() -> None:
-    stats = FakeStatisticalTests()
-
-    charts, sink = _run([pr_metrics(1, "o/j")], stats)
-
-    assert sink.tables["rq3_correlacao"][1] == [
-        ("sar~delta_i", None, None, 0, 0),
-        ("sar~delta_relativo", None, None, 0, 0),
-    ]
-    assert sink.tables["rq3_regressao"][1] == []
-    assert stats.ols_calls == []
-    assert len(charts.rendered) == 1
-
-
-def _unestimable(y: Sequence[float], predictors: Mapping[str, Sequence[float | str]]) -> Regression:
-    raise UnestimableRegression("scripted reason")
-
-
-def test_unestimable_regression_is_logged_and_everything_else_is_still_written() -> None:
-    logger = FakeRunLogger()
-
-    charts, sink = _run(_sample(4), FakeStatisticalTests(ols=_unestimable), logger)
-
-    assert sink.tables["rq3_regressao"][1] == []
-    assert sink.tables["rq3_regressao"][0][0] == "termo"
-    assert sink.tables["rq3_correlacao"][1][1][3] == 4
-    assert len(charts.rendered) == 1
-    assert len(logger.infos) == 1
-    assert "scripted reason" in logger.infos[0]
-    assert "rq3" in logger.infos[0]
-
-
-def test_other_contract_violations_are_not_swallowed() -> None:
-    def broken(y: Sequence[float], predictors: Mapping[str, Sequence[float | str]]) -> Regression:
-        raise ContractViolation("malformed")
-
-    with pytest.raises(ContractViolation):
-        _run(_sample(), FakeStatisticalTests(ols=broken))
-
-
-def test_constant_response_does_not_abort_with_real_statistics() -> None:
-    records = [replace(record, delta_relative=0.7) for record in _sample(8)]
-    logger = FakeRunLogger()
-
-    charts, sink = _run(records, AnalysisStatistics(), logger)
-
-    assert sink.tables["rq3_regressao"][1] == []
-    assert [row[3] for row in sink.tables["rq3_correlacao"][1]] == [8, 8]
-    assert sink.tables["rq3_correlacao"][1][1][1] is None
-    assert len(charts.rendered) == 1
-    assert "constant" in logger.infos[0]
-
-
-def test_collinear_predictors_do_not_abort_with_real_statistics() -> None:
-    # linhas_alteradas = 100 * sar em todos os PRs: colinearidade perfeita.
-    records = [
-        pr_metrics(
-            pr_id,
-            "o/j",
-            sar=0.01 * pr_id,
-            changed_lines=pr_id,
-            modules_ratio=0.1 + 0.05 * (pr_id % 4),
-            pr_type=PullRequestType.FEAT if pr_id % 2 else PullRequestType.FIX,
-            delta_i=0.1 * (pr_id % 5),
-            delta_relative=0.3 * (pr_id % 7) + 0.1,
-        )
-        for pr_id in range(1, 13)
-    ]
-    logger = FakeRunLogger()
-
-    charts, sink = _run(records, AnalysisStatistics(), logger)
-
-    assert sink.tables["rq3_regressao"][1] == []
-    assert sink.tables["rq3_correlacao"][1][0][3] == 12
-    assert len(charts.rendered) == 1
-    assert "collinear" in logger.infos[0]
-
-
-def test_real_statistics_give_the_hand_computed_spearman() -> None:
-    # SAR crescente 0,1..0,5; delta_i decrescente 5..1 (rho = -1: postos invertidos);
-    # delta_relativo crescente 0,1; 0,2; 0,4; 0,8; 1,6 (rho = +1: mesmos postos).
-    records = [
-        pr_metrics(
-            index + 1,
-            "o/j",
-            sar=0.1 * (index + 1),
-            delta_i=5.0 - index,
-            delta_relative=0.1 * 2**index,
-        )
-        for index in range(5)
-    ]
-
-    _, sink = _run(records, AnalysisStatistics())
-
-    _, rows = sink.tables["rq3_correlacao"]
-    assert rows[0][1] == pytest.approx(-1.0, abs=1e-12)
-    assert rows[1][1] == pytest.approx(1.0, abs=1e-12)
-    assert (rows[0][3], rows[1][3]) == (5, 5)
-
-
-def test_real_regression_recovers_known_coefficients() -> None:
-    # delta_relativo = 0,5 + 2*sar + 0,01*linhas + 0,3*modulos + 0,4*[tipo = fix] (sem erro).
-    records = [_with_exact_relative(record) for record in _sample(10)]
-
-    _, sink = _run(records, AnalysisStatistics())
-
-    _, rows = sink.tables["rq3_regressao"]
-    coefficients = {row[0]: row[1] for row in rows}
-    assert list(coefficients) == [
-        "intercept",
-        "sar",
-        "linhas_alteradas",
-        "modulos_prop",
-        "tipo_pr_fix",
-    ]
-    assert coefficients == pytest.approx(
-        {
-            "intercept": 0.5,
-            "sar": 2.0,
-            "linhas_alteradas": 0.01,
-            "modulos_prop": 0.3,
-            "tipo_pr_fix": 0.4,
-        },
-        abs=1e-8,
+def test_the_result_is_reproducible_and_does_not_depend_on_the_input_order() -> None:
+    data = rq3_input(Rq3Scenario(effect=0.2, repos=6, prs_per_repo=30))
+    shuffled = StudyAnalysisInput(
+        tuple(reversed(data.pull_requests)), tuple(reversed(data.pr_edges)), ()
     )
-    assert rows[0][4] == pytest.approx(1.0, abs=1e-9)
-    assert rows[0][5] == 10
+
+    first_report, first, _ = _run(data)
+    second_report, second, _ = _run(shuffled)
+
+    assert first.tables == second.tables
+    assert first_report == second_report
 
 
-def _with_exact_relative(record: PullRequestMetricsRecord) -> PullRequestMetricsRecord:
-    relative = (
-        0.5
-        + 2.0 * record.review_activity_score
-        + 0.01 * record.changed_lines
-        + 0.3 * record.modules_ratio
-        + (0.4 if record.pr_type is PullRequestType.FIX else 0.0)
+def test_secondary_models_cover_the_declared_list_and_are_exploratory() -> None:
+    _, sink, _ = _run(rq3_input(Rq3Scenario(effect=0.3, repos=8, prs_per_repo=50)))
+
+    rows = _rows(sink, "rq3_secundarias")
+    models = {r["modelo"] for r in rows}
+    assert models == {
+        "duas_partes_logistica",
+        "duas_partes_magnitude",
+        "estrato_tamanho_pequeno",
+        "estrato_tamanho_medio",
+        "estrato_tamanho_grande",
+        "interacao_sar_linguagem",
+        "resposta_log1p_churn_entre",
+        "resposta_log1p_churn_intra",
+        "resposta_delta_fronteira",
+    }
+    assert {r["classe"] for r in rows} == {"exploratoria"}
+    interaction = {r["termo"] for r in rows if r["modelo"] == "interacao_sar_linguagem"}
+    assert "sar_residual_x_typescript" in interaction
+
+
+def test_a_model_that_cannot_be_estimated_is_reported_by_status_not_by_exception() -> None:
+    # nenhum PR muda arestas: a logística não tem variação na resposta
+    data = rq3_input(Rq3Scenario(effect=0.3, repos=4, prs_per_repo=20))
+    flat_edges = tuple(
+        pr_edge_row(
+            e.pr_id,
+            "o/" + e.repo_id.value.split("__")[1],
+            churn_total=0,
+            churn_between=0,
+            churn_within=0,
+            boundary_delta=0,
+            touched_modules=e.touched_modules,
+        )
+        for e in data.pr_edges
     )
-    return replace(record, delta_relative=relative)
+
+    _, sink, _ = _run(StudyAnalysisInput(data.pull_requests, flat_edges, ()))
+
+    logistic = [r for r in _rows(sink, "rq3_secundarias") if r["modelo"] == "duas_partes_logistica"]
+    assert [r["status"] for r in logistic] != ["ok"]
+    assert logistic[0]["coeficiente"] is None
+    assert "rq3_robustez" in sink.tables
+
+
+def test_robustness_refits_the_exposure_on_each_subset() -> None:
+    _, sink, _ = _run(rq3_input(Rq3Scenario(effect=0.3)))
+
+    rows = _rows(sink, "rq3_robustez")
+    assert [r["modelo"] for r in rows] == [
+        "sem_python",
+        "sem_typescript",
+        "sem_criacao_ou_remocao_de_modulo",
+        "sem_prs_grandes",
+        "so_revisados",
+        "sem_bots",
+        "sem_agentes_ia",
+        "indice_sar",
+        "indice_sar_minmax",
+        "indice_sar_winsor",
+    ]
+    assert {r["classe"] for r in rows} == {"exploratoria"}
+    without_large = next(r for r in rows if r["modelo"] == "sem_prs_grandes")
+    assert without_large["termo"] == "sar_residual"
+    assert _num(without_large["coeficiente"]) == pytest.approx(0.3, abs=0.15)
+
+
+def test_power_row_matches_the_closed_forms() -> None:
+    report, _, _ = _run(rq3_input(Rq3Scenario(effect=0.3, repos=10, prs_per_repo=40)))
+
+    (row,) = report.power_rows
+    # 10 repositórios de 40 PRs: (Σ n)² / Σ n² = 10, igual ao número de repositórios
+    assert row[:2] == ["rq3", "ols_log1p_churn_total~sar_residual"]
+    assert row[3:7] == [400, 10, 10.0, 10]
+    z80, z90 = 1.959964 + 0.841621, 1.959964 + 1.281552
+    assert row[7] == pytest.approx(math.tanh(z80 / math.sqrt(10 - 3)), abs=1e-4)
+    assert row[8] == pytest.approx(math.tanh(z90 / math.sqrt(10 - 3)), abs=1e-4)
+    assert row[9] == pytest.approx(math.tanh(z80 / math.sqrt(10 - 3)), abs=1e-4)
+    assert row[10] == pytest.approx(math.tanh(z90 / math.sqrt(10 - 3)), abs=1e-4)
+    assert row[11] == 0.15
+    assert row[12] == "acima do corte"  # com 10 repositórios o rho mínimo conservador passa de 0,15
+    assert row[-1] == "principal"
+
+
+def test_the_construct_scale_divides_by_the_root_of_the_reliability() -> None:
+    report, _, _ = _run(rq3_input(Rq3Scenario(effect=0.3, repos=10, prs_per_repo=60)))
+
+    (row,) = report.power_rows
+    rho, reliability, construct = row[13], row[16], row[17]
+    assert _num(reliability) > 0
+    assert _num(construct) == pytest.approx(_num(rho) / math.sqrt(_num(reliability)))
+    assert row[20] in {"sim", "nao"}
+    assert row[21] in {"sim", "nao"}
+
+
+def test_the_reliability_rows_report_the_general_scope_and_each_language() -> None:
+    report, _, _ = _run(rq3_input(Rq3Scenario(effect=0.3, repos=10, prs_per_repo=60)))
+
+    scopes = [row[0] for row in report.reliability_rows]
+    assert scopes == ["geral", "python", "typescript"]
+    general = report.reliability_rows[0]
+    assert general[3] == "ok"
+    assert general[6] == 0.5
+    assert general[7] in {"ok", "abaixo do corte"}
+    assert general[-1] == "principal"
+
+
+def test_a_single_repository_is_reported_by_status_and_the_other_tables_are_written() -> None:
+    _, sink, charts = _run(rq3_input(Rq3Scenario(effect=0.3, repos=1, prs_per_repo=40)))
+
+    (row,) = _rows(sink, "rq3_principal")
+    assert row["status"] == "single_cluster"
+    assert row["coeficiente"] is None
+    assert "rq3_secundarias" in sink.tables
+    assert isinstance(charts.rendered[0][0], ScatterSpec)
+
+
+def test_prs_without_a_residual_or_without_an_ok_edge_row_are_left_out() -> None:
+    data = rq3_input(Rq3Scenario(effect=0.3, repos=4, prs_per_repo=20))
+    extra = sar_row(999, "o/r00", sar_residual=None)
+
+    _, sink, _ = _run(StudyAnalysisInput((*data.pull_requests, extra), data.pr_edges, ()))
+
+    assert _exposure(sink)["n"] == 4 * 20
+
+
+def test_without_edge_rows_the_analysis_asks_for_the_edge_stage() -> None:
+    data = rq3_input(Rq3Scenario(effect=0.3, repos=2, prs_per_repo=10))
+
+    with pytest.raises(ContractViolation, match="pr_arestas"):
+        _run(StudyAnalysisInput(data.pull_requests, (), ()))

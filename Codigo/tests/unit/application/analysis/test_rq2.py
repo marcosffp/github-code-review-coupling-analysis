@@ -1,153 +1,120 @@
-from collections.abc import Sequence
-
+import numpy
 import pytest
 
+from revarq.adapters.analysis.analysis_statistics import AnalysisStatistics
 from revarq.application.analysis.rq2 import analyze_rq2
 from revarq.domain.errors import ContractViolation
-from revarq.domain.models.analysis_input import AnalysisInput
 from revarq.domain.models.language import Language
-from revarq.domain.models.release_metrics_record import ReleaseMetricsRecord
+from revarq.domain.models.module_window_sar_record import ModuleWindowSarRecord
+from revarq.domain.models.study_analysis_input import StudyAnalysisInput
 from revarq.ports.chart_renderer import LinesSpec
-from revarq.ports.statistical_tests import Trend
-from tests.fakes.analysis_builders import release_metrics_record
-from tests.fakes.contract_builders import repo
-from tests.fakes.fake_analysis import FakeAnalysisSink, FakeChartRenderer, FakeStatisticalTests
+from tests.fakes.fake_analysis import FakeAnalysisSink, FakeChartRenderer
+from tests.fakes.sar_builders import module_window_sar_row
 
-_LANGUAGES = {
-    repo("o/up"): Language.PYTHON,
-    repo("o/down"): Language.PYTHON,
-    repo("o/flat"): Language.PYTHON,
-    repo("o/ts"): Language.TYPESCRIPT,
-}
+_WINDOWS = range(1, 13)
 
 
-def _scripted_trend(values: Sequence[float | None]) -> Trend:
-    """Tendência roteirizada pela primeira e pela última ASI presentes."""
-    present = [value for value in values if value is not None]
-    n = len(present)
-    if n < 2 or present[0] == present[-1]:
-        return Trend(None, None, "none", n)
-    if present[-1] > present[0]:
-        return Trend(0.8, 0.01, "increasing", n)
-    return Trend(-0.6, 0.02, "decreasing", n)
+def _units(repo: str, language: Language, edges: list[int]) -> list[ModuleWindowSarRecord]:
+    """Dois módulos por repositório, cada um com ``b`` = arestas: metade da soma é ``edges``."""
+    return [
+        module_window_sar_row(module, window, repo, language=language, boundary=count)
+        for window, count in zip(_WINDOWS, edges, strict=True)
+        for module in ("a", "b")
+    ]
 
 
-def _series(
-    name: str, asis: Sequence[float | None], skip: frozenset[int] = frozenset()
-) -> list[ReleaseMetricsRecord]:
-    records = []
-    for position, asi in enumerate(asis):
-        if position in skip:
-            continue
-        delta = None if position == 0 else 0.05
-        records.append(release_metrics_record(position, name, asi=asi, delta_i_release=delta))
-    return records
+def _data() -> StudyAnalysisInput:
+    rng = numpy.random.default_rng(7)
+    units: list[ModuleWindowSarRecord] = []
+    for index in range(6):  # python: crescimento linear
+        edges = [int(10 + 3 * index + 2 * w + rng.integers(-1, 2)) for w in _WINDOWS]
+        units += _units(f"o/py{index}", Language.PYTHON, edges)
+    for index in range(6):  # typescript: crescimento quadrático
+        edges = [int(5 + index + 0.4 * (w - 6) ** 2 * 3 + rng.integers(-1, 2)) for w in _WINDOWS]
+        units += _units(f"o/ts{index}", Language.TYPESCRIPT, edges)
+    return StudyAnalysisInput((), (), tuple(units))
 
 
-def _data(records: list[ReleaseMetricsRecord]) -> AnalysisInput:
-    return AnalysisInput(_LANGUAGES, (), tuple(records), ())
-
-
-def _run(
-    records: list[ReleaseMetricsRecord],
-) -> tuple[FakeStatisticalTests, FakeChartRenderer, FakeAnalysisSink]:
-    stats = FakeStatisticalTests(trend=_scripted_trend)
+def _run(data: StudyAnalysisInput) -> tuple[FakeChartRenderer, FakeAnalysisSink]:
     charts, sink = FakeChartRenderer(), FakeAnalysisSink()
-    analyze_rq2(_data(records), stats, charts, sink)
-    return stats, charts, sink
+    analyze_rq2(data, AnalysisStatistics(), charts, sink)
+    return charts, sink
 
 
-_UP = _series("o/up", [0.1, 0.2, 0.3, 0.4, 0.5, 0.6])
-_DOWN = _series("o/down", [0.6, 0.5, 0.4, 0.3, 0.2, 0.1])
-_FLAT = _series("o/flat", [0.5] * 6)
+def test_edges_between_modules_are_half_the_summed_boundary() -> None:
+    _, sink = _run(_data())
+
+    header, rows = sink.tables["rq2_arestas_por_janela"]
+    assert header == ("repo_id", "linguagem", "janela", "arestas_entre", "n_modulos", "classe")
+    first = rows[0]
+    assert first[:3] == ("o__py0", "python", 1)
+    assert first[4] == 2
+    assert first[-1] == "exploratoria"
+    assert len(rows) == 12 * 12
 
 
-def test_asi_by_release_lists_every_release_ordered() -> None:
-    _, _, sink = _run(_DOWN + _UP)
+def test_the_mixed_model_prefers_the_functional_form_of_each_language() -> None:
+    _, sink = _run(_data())
 
-    header, rows = sink.tables["rq2_asi_por_release"]
-    assert header == ("repo_id", "linguagem", "release", "asi", "delta_i_release")
-    assert rows[0] == ("o__down", "python", "R0", 0.6, None)
-    assert rows[1] == ("o__down", "python", "R1", 0.5, 0.05)
-    assert [row[0] for row in rows] == ["o__down"] * 6 + ["o__up"] * 6
-    assert [row[2] for row in rows[:6]] == ["R0", "R1", "R2", "R3", "R4", "R5"]
-
-
-def test_trend_is_computed_over_the_six_releases_with_gaps_as_none() -> None:
-    stats, _, sink = _run(_UP + _DOWN + _FLAT)
-
-    assert stats.trend_calls == [
-        [0.6, 0.5, 0.4, 0.3, 0.2, 0.1],
-        [0.5] * 6,
-        [0.1, 0.2, 0.3, 0.4, 0.5, 0.6],
-    ]
-    header, rows = sink.tables["rq2_tendencia_por_repo"]
-    assert header == ("repo_id", "linguagem", "n", "tau", "p", "tendencia")
-    assert rows == [
-        ("o__down", "python", 6, -0.6, 0.02, "decrescente"),
-        ("o__flat", "python", 6, None, None, "sem_tendencia"),
-        ("o__up", "python", 6, 0.8, 0.01, "crescente"),
-    ]
+    _, rows = sink.tables["rq2_comparacao"]
+    by_language = {row[0]: row for row in rows}
+    py, ts = by_language["python"], by_language["typescript"]
+    assert py[3:6] == ("linear", "linear", "linear")
+    assert ts[3:6] == ("quadratic", "quadratic", "quadratic")
+    assert ts[2] == pytest.approx(0.0, abs=1e-6)
+    assert float(py[2] or 0) > 0.05
 
 
-def test_missing_release_and_missing_asi_become_none_in_their_position() -> None:
-    no_r2 = _series("o/up", [0.1, 0.2, 0.3, 0.4, 0.5, 0.6], skip=frozenset({2}))
-    no_asi_r4 = _series("o/down", [0.6, 0.5, 0.4, 0.3, None, 0.1])
+def test_the_linear_slope_is_recovered_within_tolerance() -> None:
+    _, sink = _run(_data())
 
-    stats, _, sink = _run(no_r2 + no_asi_r4)
-
-    assert stats.trend_calls == [
-        [0.6, 0.5, 0.4, 0.3, None, 0.1],
-        [0.1, 0.2, None, 0.4, 0.5, 0.6],
-    ]
-    _, rows = sink.tables["rq2_tendencia_por_repo"]
-    assert [row[2] for row in rows] == [5, 5]
-    _, release_rows = sink.tables["rq2_asi_por_release"]
-    assert ("o__down", "python", "R4", None, 0.05) in release_rows
+    _, rows = sink.tables["rq2_modelos"]
+    linear_python = next(r for r in rows if r[0] == "python" and r[1] == "linear")
+    assert linear_python[2] == "ok"
+    assert linear_python[9] == pytest.approx(2.0, abs=0.1)  # coef_t
+    assert linear_python[3:5] == (72, 6)  # n, n_repos
+    assert linear_python[-1] == "exploratoria"
 
 
-def test_language_summary_counts_directions_and_takes_the_median_tau() -> None:
-    # python: crescente (0,8), decrescente (-0,6) e constante (sem tau, ignorado na mediana):
-    # mediana de {0,8; -0,6} = 0,1 e 1 repositório ignorado.
-    # typescript: nenhum repositório com releases.
-    _, _, sink = _run(_UP + _DOWN + _FLAT)
+def test_mann_kendall_by_repository_and_the_language_summary() -> None:
+    _, sink = _run(_data())
 
-    header, rows = sink.tables["rq2_resumo_linguagem"]
-    assert header == (
-        "linguagem",
-        "repos",
-        "crescente",
-        "decrescente",
-        "sem_tendencia",
-        "tau_mediano",
-        "n_ignorados",
-    )
-    assert rows[0][:5] == ("python", 3, 1, 1, 1)
-    assert rows[0][5] == pytest.approx(0.1, abs=1e-12)
-    assert rows[0][6] == 1
-    assert rows[1] == ("typescript", 0, 0, 0, 0, None, 0)
+    _, trends = sink.tables["rq2_tendencia_por_repo"]
+    assert len(trends) == 12
+    assert {row[5] for row in trends if row[1] == "python"} == {"crescente"}
+    _, summary = sink.tables["rq2_resumo_linguagem"]
+    python = next(row for row in summary if row[0] == "python")
+    assert python[1:5] == (6, 6, 0, 0)
 
 
-def test_chart_has_one_series_per_repository_over_r0_to_r5() -> None:
-    _, charts, _ = _run(_UP + _FLAT)
+def test_the_chart_has_a_line_per_repository() -> None:
+    charts, _ = _run(_data())
 
-    ((spec, target),) = charts.rendered
-    assert str(target) == "/fake/rq2_asi_linhas.png"
+    spec, path = charts.rendered[0]
     assert isinstance(spec, LinesSpec)
-    assert [series.label for series in spec.series] == ["o__flat", "o__up"]
-    assert spec.series[1].x == (0.0, 1.0, 2.0, 3.0, 4.0, 5.0)
-    assert spec.series[1].y == (0.1, 0.2, 0.3, 0.4, 0.5, 0.6)
+    assert len(spec.series) == 12
+    assert path.name == "rq2_arestas_linhas.png"
 
 
-def test_without_releases_every_table_is_empty_and_the_chart_is_still_rendered() -> None:
-    _, charts, sink = _run([])
+def test_a_single_repository_is_reported_by_status_not_by_exception() -> None:
+    units = _units("o/only", Language.PYTHON, list(range(10, 22)))
 
-    assert sink.tables["rq2_asi_por_release"][1] == []
-    assert sink.tables["rq2_tendencia_por_repo"][1] == []
-    assert len(sink.tables["rq2_resumo_linguagem"][1]) == 2
-    assert len(charts.rendered) == 1
+    _, sink = _run(StudyAnalysisInput((), (), tuple(units)))
+
+    _, rows = sink.tables["rq2_modelos"]
+    assert {row[2] for row in rows} == {"single_group"}
 
 
-def test_release_beyond_r5_is_a_contract_violation() -> None:
-    with pytest.raises(ContractViolation):
-        _run([release_metrics_record(6, "o/up")])
+def test_output_does_not_depend_on_the_input_order() -> None:
+    data = _data()
+    shuffled = StudyAnalysisInput((), (), tuple(reversed(data.module_windows)))
+
+    _, first = _run(data)
+    _, second = _run(shuffled)
+
+    assert first.tables == second.tables
+
+
+def test_without_module_windows_the_analysis_asks_for_compute_metrics() -> None:
+    with pytest.raises(ContractViolation, match="metricas_modulo_janela"):
+        _run(StudyAnalysisInput((), (), ()))

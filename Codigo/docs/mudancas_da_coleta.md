@@ -1,8 +1,8 @@
 # Mudanças da coleta
 
-Esta é a página para o grupo: o que a coleta corrigida (Plano 9) muda em relação ao piloto, o que a medição nova (Plano 10: janelas fixas, módulo congelado e respostas de acoplamento por PR) acrescenta e em que ordem rodar, como começar uma coleta nova, o que fazer com o rate limit e com os tokens, o que o grupo ainda precisa decidir e o que ainda **não** está pronto. As siglas L1 a L30 e D1 a D9 são as lições e as decisões do protocolo da nova coleta. Voltar para o [README](../README.md). Os detalhes de cada etapa estão em [etapas](etapas.md).
+Esta é a página para o grupo: o que a coleta corrigida (Plano 9) muda em relação ao piloto, o que a medição nova (Plano 10: janelas fixas, módulo congelado e respostas de acoplamento por PR) acrescenta e em que ordem rodar, o que o Plano 11 mudou nas métricas e na análise (SAR por ranks, tabelas novas, RQ1 a RQ4 do protocolo), como começar uma coleta nova, o que fazer com o rate limit e com os tokens, o que o grupo ainda precisa decidir e o que ainda **não** está pronto. As siglas L1 a L30 e D1 a D9 são as lições e as decisões do protocolo da nova coleta. Voltar para o [README](../README.md). Os detalhes de cada etapa estão em [etapas](etapas.md).
 
-> Tudo o que está aqui foi conferido no código e nos testes (que usam fakes e repositórios git criados em pastas temporárias, sem rede). A coleta corrigida e a medição nova **ainda não foram executadas contra o GitHub real nem sobre clones reais**: a consulta nova de PRs, o custo em requisições, o adaptador SQLite com dados reais, o grimp, o dependency-cruiser e o `npx` com repositórios de verdade não foram observados. A lista do que não foi verificado está em "O que a medição nova não verificou".
+> Tudo o que está aqui foi conferido no código e nos testes (que usam fakes, repositórios git criados em pastas temporárias e dados sintéticos, sem rede). A coleta corrigida, a medição nova e a análise nova **ainda não foram executadas contra o GitHub real nem sobre clones reais**: a consulta nova de PRs, o custo em requisições, o adaptador SQLite com dados reais, o grimp, o dependency-cruiser e o `npx` com repositórios de verdade não foram observados. A lista do que não foi verificado está em "O que a medição nova não verificou".
 
 ## O que mudou em relação ao piloto
 
@@ -34,9 +34,9 @@ Chaves de configuração removidas: `selection.prs_per_repo`, `extractors.depend
 2. **Use uma pasta de dados nova e vazia.** Os arquivos do piloto (`../dados`, versionados no repositório) não são lidos: um `pr_dados_Pn.csv` sem as colunas novas, ou com `java`, é recusado na leitura com uma mensagem que aponta a causa. Também não reaproveite um `brutos/` antigo: a consulta de PRs mudou e a chave do cache mudou com ela, então a primeira execução refaz todas as requisições.
 3. Remova do seu `revarq.toml` antigo as chaves removidas (acima), se você partiu de uma cópia antiga.
 4. Defina o token só na variável de ambiente (veja abaixo) e teste com `--only owner__name` em um repositório antes de rodar tudo.
-5. Para a medição nova, descomente `[study]` e defina `window_end` (veja "Medição nova (Plano 10)"). Sem `window_end` o pipeline roda só as etapas do piloto.
+5. Para a medição nova e a análise nova, descomente `[study]` e defina `window_end` (veja "Medição nova (Plano 10)"). Sem `window_end` o pipeline roda só as etapas do piloto. A seção `[analysis]` é opcional (veja "SAR por ranks e análise do protocolo (Plano 11)").
 6. Rode as etapas na ordem (ou `scripts/run_pipeline.sh` / `.fish`, que já incluem as etapas da medição nova quando `window_end` está configurado e terminam com a exportação).
-7. Sem o orquestrador, rode `uv run revarq-export-csv --config revarq.toml` ao final para gerar os CSVs em `exportacao/`.
+7. Sem o orquestrador, depois das etapas por integrante rode `revarq-consolidate`, `revarq-compute-metrics` e `revarq-analyze` (nessa ordem) e, ao final, `uv run revarq-export-csv --config revarq.toml` para gerar os CSVs em `exportacao/`.
 
 Não troque `storage.adapter` no meio de uma coleta: os dados não são migrados entre adaptadores. Não rode dois comandos ao mesmo tempo na mesma pasta de dados e no mesmo integrante. Os arquivos `work/`, `brutos/` e os bancos são grandes; o `.gitignore` ignora `brutos/`, `dados_coleta/work/` e `dados_coleta/**/*.sqlite*`. O que entra no git é decisão do grupo.
 
@@ -45,7 +45,7 @@ Não troque `storage.adapter` no meio de uma coleta: os dados não são migrados
 - **`sqlite` (padrão)**: use para o censo. Cada PR é gravado numa transação, sem reescrever arquivos.
 - **`csv`**: funciona em todas as etapas e é igual em resultado, mas cada gravação de PR reescreve os arquivos inteiros, então o custo total cresce com o quadrado do número de PRs (O(N²)) e não serve para a escala do censo. Fica para repositórios pequenos e testes.
 
-Verificado: o teste de ponta a ponta `tests/e2e/test_storage_adapters.py` roda as etapas 2 a 10 (releases até métricas, com a validação) com os dois adaptadores e compara os registros; o sorteio da etapa 1 grava pelas mesmas portas de armazenamento, mas com o SQLite só foi exercitado até a avaliação (o sorteio é substituído no teste). A análise (etapa 11) e a exportação também rodaram com `sqlite` num teste descartável feito para esta documentação, sem erro. Os CSVs que o grupo entrega saem de `revarq-export-csv`.
+Verificado: o teste de ponta a ponta `tests/e2e/test_storage_adapters.py` roda as etapas 2 a 10 (releases até métricas, com a validação) com os dois adaptadores e compara os registros; o sorteio da etapa 1 grava pelas mesmas portas de armazenamento, mas com o SQLite só foi exercitado até a avaliação (o sorteio é substituído no teste). A consolidação, as métricas, a análise (etapa 11) e a exportação rodam, em `csv` e `sqlite` e com `--jobs` 1 e 4, no teste de ponta a ponta `tests/e2e/test_analysis_stages.py` (veja "SAR por ranks e análise do protocolo (Plano 11)"). Os CSVs que o grupo entrega saem de `revarq-export-csv`.
 
 ## Rate limit e tokens
 
@@ -68,7 +68,7 @@ Outros pontos que dependem do grupo ou do código atual:
 
 - **Lista padrão de agentes de IA.** Os três logins acima são um ponto de partida curto e precisam ser **confirmados pelo grupo**; o que faltar entra em `bots.ai_agent_logins`. A comparação ignora maiúsculas e minúsculas.
 - **Divisão do sorteio.** Sem Java, as linguagens são TypeScript (P3 e P4) e Python (P5 e P6): **P1 e P2 não recebem repositórios**. A divisão entre os seis integrantes e a nova seleção de repositórios ficam para o Plano 12 (hoje são 20 titulares e 4 reservas por linguagem, 10 e 2 por integrante da dupla).
-- **`caminho_anterior` fica vazio** em `pr_arquivos`, porque o GraphQL não informa o caminho anterior de um arquivo renomeado.
+- **`caminho_anterior` fica vazio** em `pr_arquivos`, porque o GraphQL não informa o caminho anterior de um arquivo renomeado. As etapas `extract-pr-edges` e `validate-diff-local` obtêm o par de caminhos do git quando precisam (veja "Renomeações" em "Limites conhecidos"); a tabela não é regravada.
 - **`metodo_de_merge` nunca vale `rebase`**: `merge` (2 ou mais pais), `squash` (1 pai e `(#N)` do próprio PR no fim do assunto) ou `unknown`. Confirmar rebase exige comparar com a lista de arquivos do PR.
 - **`primeira_revisao_em`** conta só atividade de humanos que não são o autor (reviews e comentários inline); comentário de conversa não conta.
 - **`em_pilha` é sempre 0** no censo (só entram PRs com base no branch padrão). **`cria_ou_remove_modulo`** fica vazio até `revarq-extract-pr-edges` rodar (e continua vazio nos PRs cuja extração falhou). A coluna `janela_fixa` só é preenchida com `[study]` configurado; `janela` passa a poder ficar vazia, para o PR que só pertence à grade fixa.
@@ -78,7 +78,7 @@ Outros pontos que dependem do grupo ou do código atual:
 
 ## Medição nova (Plano 10)
 
-O Plano 10 acrescenta ao pipeline os dados de medição que o protocolo pede para RQ3 e RQ4: janelas fixas de 30 dias, módulo com dono único e layout congelado, arestas por snapshot com o módulo de cada ponta, os imports não resolvidos e as respostas de acoplamento em camadas por PR. A migração é aditiva: as etapas 1 a 11 do piloto (releases, ΔI, ASI) **não mudaram**, e a coluna `janela_fixa` de `pr_dados` fica ao lado de `janela`. A troca das métricas e da análise para as tabelas novas é o Plano 11. Os detalhes de cada etapa estão em [etapas](etapas.md); a resolução de imports, em [extratores](extratores.md).
+O Plano 10 acrescenta ao pipeline os dados de medição que o protocolo pede para RQ3 e RQ4: janelas fixas de 30 dias, módulo com dono único e layout congelado, arestas por snapshot com o módulo de cada ponta, os imports não resolvidos e as respostas de acoplamento em camadas por PR. A migração é aditiva: as etapas 1 a 11 do piloto (releases, ΔI, ASI) **não mudaram**, e a coluna `janela_fixa` de `pr_dados` fica ao lado de `janela`. A troca das métricas e da análise para as tabelas novas foi o Plano 11 (seção abaixo). Os detalhes de cada etapa estão em [etapas](etapas.md); a resolução de imports, em [extratores](extratores.md).
 
 ### Ordem de execução
 
@@ -133,7 +133,7 @@ Os três marcados **[calibrar]** são propostas do protocolo que viraram padrão
 ### Limites conhecidos
 
 - **Só arestas de saída dos arquivos alterados.** A extração local ao diff conta as arestas cuja origem é um arquivo de produção alterado pelo PR. Uma aresta que chega a esse arquivo vinda de um arquivo não alterado não entra, e um PR que remove ou renomeia um arquivo importado por outro não alterado deixa a aresta do outro fora da conta. O gate (`aresta_fora_do_diff`) mede isso.
-- **Renomeações.** Pelo desenho, uma renomeação conta como o caminho antigo removido mais o novo adicionado. Isso depende do caminho anterior, e **`caminho_anterior` fica vazio** com o GraphQL do GitHub (veja acima): nos dados reais o caminho antigo é desconhecido, o arquivo renomeado é lido só no commit de merge e as arestas dele contam como adicionadas, sem as removidas. Pelo mesmo motivo a lista de `git diff --name-only --no-renames` (que traz os dois caminhos) pode não coincidir com `pr_arquivos` em PRs com renomeação, o que afeta a conferência da lista no gate. Isto foi concluído lendo o código (a origem não preenche `previous_path`) e não foi observado com dados reais.
+- **Renomeações.** Uma renomeação conta como o caminho antigo removido mais o novo adicionado, e isso depende do caminho anterior, que o GraphQL do GitHub não informa (`caminho_anterior` continua vazio em `pr_arquivos`; esta mudança não regrava a tabela). **Resolvido:** a etapa `extract-pr-edges` pergunta ao git (`git diff -M --name-status -z pai merge`) o par de caminhos dos arquivos `renamed` sem caminho anterior, só nos PRs que têm algum, e usa o caminho antigo em memória para ler o arquivo no commit pai; o gate `validate-diff-local` usa os mesmos pares para comparar a lista de `git diff --name-only --no-renames` com a de `pr_arquivos` (caminho novo e antigo). Cópia (`copied`) não precisa do par: só o arquivo novo conta. **Resta:** a detecção do git usa o limiar padrão de 50% de semelhança, então uma renomeação que o GitHub reconheceu e o git não (ou o contrário) segue contada como arquivo adicionado, e a lista do gate pode não coincidir; quando o git não responde ou não detecta, a etapa grava uma nota no log (`renamed files without a previous path ...`) e mantém o comportamento anterior. Em clone parcial, a comparação de conteúdo de renomeações inexatas faz o git buscar os blobs que faltam (uma renomeação exata não precisa deles). Testado com repositórios git reais; não observado com dados reais do GitHub.
 - **A razão de não resolvidos exclui o `externo`.** O tipo `externo` (pacotes npm, relativos inexistentes) fica gravado e no relatório, mas não entra na razão; senão qualquer repositório TypeScript reprovaria.
 - **Razão agregada.** A razão é somada nos snapshots do repositório. Uma janela ruim pode ficar escondida pelas boas; `nao_resolvidos` guarda a contagem por snapshot, mas a regra confere só o total.
 - **Resolvedor do TypeScript.** Só o `tsconfig.json` mais próximo conta, sem seguir `references`; `extends` para pacote npm é ignorado; todo `package.json` com `name` fora da raiz e de `node_modules` vira pacote do workspace; blobs acima de 2 MiB viram erro do arquivo (a lista completa está em [extratores](extratores.md#extração-local-ao-diff)). O dependency-cruiser aceita um único `--ts-config` por execução, e o que ele deixa sem resolver é resolvido de novo pelo `TsImportResolver`.
@@ -141,7 +141,7 @@ Os três marcados **[calibrar]** são propostas do protocolo que viraram padrão
 - **Rebase-merge.** O pai de um PR é o primeiro pai do commit de merge. Em PR integrado por rebase, o diff do pai ao merge cobre só o último commit, e `metodo_de_merge` nunca vale `rebase`, então esses PRs não são identificados.
 - **O gate depende de `pr_arestas`.** O sorteio só considera PRs com linha `ok` em `pr_arestas`; mudar `pr_arestas` ou `pr_dados` muda a amostra (use `--force`). Os cortes de tamanho do estrato (50 e 500 linhas) são uma escolha desta implementação.
 - **Valores brutos em `modulo_janela`.** Sem winsorização e sem mínimo de PRs por unidade; ambos são da análise.
-- **ΔI e ASI do piloto continuam** no pipeline até o Plano 11 removê-los.
+- **ΔI e ASI do piloto continuam** no pipeline (as etapas 5 a 7 e a regra de validação delas); a remoção não foi feita e está em "O que ainda falta".
 
 ### O que a medição nova não verificou
 
@@ -154,7 +154,70 @@ Os testes usam fakes e repositórios git criados em pastas temporárias, sem red
 - os padrões **[calibrar]** (`unresolved_ratio_max`, `diff_local_gate_prs`, `diff_local_min_agreement`) em dados reais;
 - o `scripts/run_pipeline.fish`: o `fish` não estava instalado, então a edição das etapas novas nele espelha a do `.sh` (testado com executáveis falsos) mas não foi executada.
 
-### O que vem depois
+## SAR por ranks e análise do protocolo (Plano 11)
 
-- **Plano 11:** a troca das métricas e da análise para as tabelas novas. SAR por ranks percentis, SAR residual e SAR encolhido (hoje a etapa 10 ainda é o min-max do piloto, ajustado sobre todos os PRs com arquivo de produção, inclusive bots e PRs sem revisão); definição da população analítica e das sensibilidades; análise com erros padrão agrupados por repositório, modelos mistos, bootstrap de repositórios e cálculo de poder; remoção do ΔI e do ASI por release, que ficaram como legado. A análise da etapa 11 continua a do piloto.
-- **Plano 12:** a nova seleção de repositórios (50, disjunta dos 46 do piloto), a divisão entre os integrantes (hoje P1 e P2 ficam sem repositórios) e o classificador de qualidade da revisão com a rotulagem de comentários.
+O Plano 11 muda **como se mede e como se analisa**; a coleta e a medição do Plano 10 não mudam. Os detalhes de colunas e fórmulas estão em [etapas](etapas.md) (etapas 10 e 11) e a leitura dos números em [análise](analise.md).
+
+### O que muda
+
+| Assunto | Antes (piloto) | Agora (com `[study] window_end`) |
+|---|---|---|
+| SAR | Min-max sobre caudas pesadas, média de quatro componentes | **SAR principal = média dos ranks percentis** de `dr`, `ti`, `ar` e `nr`, sobre a população principal (todas as linguagens juntas); min-max e winsorizado (p1/p99) ficam como sensibilidades; os componentes e as contagens de revisão são guardados |
+| População | PRs elegíveis (amostra) | **Todos os PRs integrados do censo** dos titulares com `janela_fixa` e arquivo de produção, incluindo os sem revisão, os de bot e os de agente de IA (marcados). Sensibilidades nomeadas: só revisados, sem bots, sem agentes de IA, sem criação ou remoção de módulo, sem PRs grandes |
+| Explicativas | `sar` | RQ3: `sar_residual` (SAR menos o efeito de tamanho, módulos, tipo e repositório). RQ4: `sar_encolhido` (média por módulo × janela, encolhida por empirical Bayes) |
+| Tabelas | `metricas_pr`, `metricas_release` | Essas continuam; novas: `metricas_pr_sar` e `metricas_modulo_janela` (consolidadas, em `metricas/` ou nas tabelas do `revarq_consolidado.sqlite`) |
+| Análise | RQ1 a RQ4 do piloto (Spearman, OLS com erro padrão clássico, ΔI e ASI) | RQ1 a RQ4 do protocolo: descritivas e concentração, arestas por janela com modelo misto e Mann-Kendall, OLS com erro padrão agrupado por repositório, modelo misto por repositório e módulo, bootstrap de repositórios, poder e atenuação; toda tabela leva `classe` |
+| Arquivos do piloto | `analise/rq*.csv`, `graficos/rq*.png` | **Renomeados** `analise/piloto_*` e `graficos/piloto_*`, com a coluna `classe = exploratoria_piloto`. Os nomes `rq*` agora são das análises novas |
+
+Sem `[study] window_end` nada disso roda: a etapa 10 grava só `metricas_pr` e `metricas_release`, e a etapa 11 roda só as análises do piloto (e aborta, como antes, se os dados do piloto faltam). Com `window_end` mas sem dados do piloto (uma coleta nova sem `delta_pr`), a etapa 11 pula as análises do piloto com um aviso.
+
+### Ordem de execução
+
+Depois das etapas por integrante (as do piloto e as da medição nova, até `revarq-validate`), com os seis integrantes entregues:
+
+```bash
+uv run revarq-consolidate --config revarq.toml
+uv run revarq-compute-metrics --config revarq.toml
+uv run revarq-analyze --config revarq.toml
+uv run revarq-export-csv --config revarq.toml
+```
+
+`revarq-compute-metrics` precisa dos consolidados de `pr_dados` e `releases` (mesmo na parte nova) e, para as tabelas novas, de `repos`, `reviews`, `comentarios_inline`, `comentarios_conversa`, `pr_arestas` e `modulo_janela`. `revarq-analyze` precisa antes de `revarq-compute-metrics`. O `scripts/run_pipeline.sh` e `.fish` já encadeiam essas etapas.
+
+### Opções de `[analysis]`
+
+A seção é opcional (comentada no `revarq.example.toml`); ausente, valem os padrões. As análises do protocolo só rodam com `[study] window_end`. A semente do bootstrap e dos splits da confiabilidade é `run.seed`.
+
+| Chave | Padrão | Observação |
+|---|---|---|
+| `bootstrap_replicates` | 2000 | Reamostragens do bootstrap de repositórios inteiros (inteiro ≥ 1). Os testes usam 30 |
+| `reliability_min` | 0,5 | **[calibrar]** G8: corte do `split_half_r` do SAR em `confiabilidade_sar.csv` (em (0, 1]) |
+| `mde_target` | 0,15 | **[calibrar]** G10: corte do ρ mínimo detectável conservador em `poder.csv` (entre 0 e 1) |
+| `min_prs_per_unit` | 3 | **[calibrar]** RQ4: mínimo de PRs por unidade módulo × janela (inteiro ≥ 1) |
+| `growth_clip_percentiles` | `[1, 99]` | **[calibrar]** RQ4: percentis em que o crescimento relativo é limitado (dois números crescentes entre 0 e 100) |
+
+G8 e G10 só informam (`ok`, `abaixo do corte`, `acima do corte`, `indeterminado`): não interrompem a análise. Valores inválidos dão `ConfigurationError`.
+
+### O que foi verificado
+
+- Os cálculos têm testes unitários que comparam com cálculo à mão ou com chamadas diretas ao statsmodels e ao scipy (ranks, residual, encolhimento, OLS agrupado, modelo misto, bootstrap, poder).
+- `tests/e2e/test_analysis_stages.py` roda, sobre o mundo sintético do Plano 10 (git real, PRs falsos, extratores de referência), a medição inteira e depois `revarq-consolidate`, `revarq-compute-metrics` e `revarq-analyze` em `csv` e `sqlite`, com `--jobs` 1 e 4 (Python) e uma amostra das variantes em TypeScript; as tabelas de `analise/` e as de métricas exportadas são iguais byte a byte entre as variantes, e rodar de novo não muda nada. Esse mundo tem um repositório por linguagem, então os modelos principais voltam com `status` diferente de `ok` (`single_cluster`, `single_group`); o teste confere que o motivo vem explícito, que toda tabela tem a coluna `classe`, que as saídas `piloto_*` existem e que, sem `[study]`, as `piloto_*` saem iguais às de antes.
+- O mesmo arquivo monta, direto nos consolidados, repositórios, PRs e módulos × janelas suficientes para ajustar (16 repositórios, 400 PRs, 384 unidades), com um efeito conhecido injetado (+0,5 e −0,5), e confere que o RQ3 e o RQ4 recuperam o sinal e a ordem de grandeza nas linhas `principal`, com o bootstrap `ok`.
+- Tempo, medido uma vez nesse conjunto sintético, nesta máquina: a etapa `revarq-analyze` levou cerca de 1 s com 30 reamostragens e cerca de 4 s com 2.000. É uma medida de ordem de grandeza **do conjunto sintético**; o custo com dados reais não foi observado.
+
+### O que ainda não está bem definido ou não foi verificado
+
+- **Dados reais.** Nada disso rodou sobre uma coleta de verdade. Os cortes **[calibrar]** (G8, G10, mínimo de PRs por unidade, percentis do crescimento) são propostas do protocolo, e o piloto da medição deve confirmá-los ou ajustá-los antes da análise principal.
+- **"ρ" contra coeficiente padronizado.** O protocolo fala em ρ (|ρ| ≥ 0,30; ρ mínimo detectável). O código calcula o **coeficiente padronizado** do modelo ajustado (`coeficiente × dp(x) / dp(y)`), que não é o ρ de Spearman, e usa a fórmula de Fisher z para o poder como aproximação. As colunas ainda se chamam `rho_min_*` e `ic_exclui_030_*`. O texto final precisa dizer qual das duas coisas está sendo reportada (veja "A escala do efeito" em [análise](analise.md)).
+- **Janela de 60 dias.** É montada de duas janelas de 30 dias (`2k − 1` e `2k`), com o crescimento entre `b[2k]` e `b[2k−2]` e o SAR encolhido de 30 dias ponderado por `n_prs`; não há extração nem encolhimento de 60 dias. É uma aproximação da sensibilidade do protocolo.
+- **Custo do bootstrap.** Cada réplica refaz o OLS (RQ3 e RQ4) e, no RQ4, o corte dos percentis; o modelo misto não é refeito. O tempo medido é do conjunto sintético pequeno. Com dezenas de repositórios, dezenas de milhares de PRs e 2.000 réplicas ele pode ser bem maior, e isso não foi medido.
+- **População "humana".** O protocolo diz "PRs humanos integrados"; o código inclui bots e agentes de IA, marcados, na população principal e os tira só nas sensibilidades. Decidir antes da análise principal se isso é o desejado.
+- **Itens do protocolo (seção 9) sem implementação:** o pareamento entre as secundárias do RQ3, a secundária repositório × janela do RQ4, a robustez "sem repositórios no extremo de extratibilidade" e a replicação exploratória com os repositórios antigos (o formato novo não lê os dados do piloto). Também não há os gráficos de concentração e de efeito principal com IC: os gráficos são histogramas (RQ1), linhas (RQ2) e dispersões (RQ3 e RQ4).
+- **Independência.** Um PR que toca vários módulos entra em várias unidades módulo × janela; o encolhimento e o SAR por ranks não são refeitos dentro do bootstrap.
+
+## O que ainda falta
+
+- **Plano 12:** a nova seleção de repositórios (50, disjunta dos 46 do piloto), a divisão entre os integrantes (hoje P1 e P2 ficam sem repositórios) e o classificador de qualidade da revisão com a rotulagem de comentários. O SAR mede atividade de revisão; não há nada que meça a qualidade dela (protocolo 6.5).
+- **Remoção do legado.** O ΔI por PR, o ASI por release e as etapas e tabelas que os sustentam (`revarq-extract-edges`, `revarq-aggregate-coupling`, `revarq-compute-delta`, `arestas`, `acoplamento`, `delta_pr`, `metricas_pr`, `metricas_release`) continuam no pipeline, nas regras de validação e nas análises `piloto_*`. A remoção fica para um plano de limpeza, depois da validação com dados reais.
+- **Validação com dados reais** de toda a cadeia (GitHub, clones, extratores, análise), com a calibração dos cortes marcados **[calibrar]** (`[study]` e `[analysis]`).
+- **Decisões de texto e de escopo** listadas acima: ρ contra coeficiente padronizado, a população principal com bots, a aproximação de 60 dias e o custo do bootstrap em escala real.

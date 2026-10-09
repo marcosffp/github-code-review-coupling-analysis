@@ -10,6 +10,7 @@ from revarq.config.selection_config import SelectionConfig
 from revarq.config.study_config import StudyConfig
 from revarq.domain.criteria.acceptance_thresholds import AcceptanceThresholds
 from revarq.domain.errors import ConfigurationError, ContractViolation
+from revarq.domain.inference.analysis_settings import AnalysisSettings
 from revarq.domain.models.invariants import require_jobs
 from revarq.domain.models.member import Member
 from revarq.domain.rules.pull_request_type_table import PullRequestTypeTable
@@ -47,3 +48,4 @@ class AppConfig:
     bots: BotsConfig
     pr_type_table: PullRequestTypeTable
     study: StudyConfig = field(default_factory=StudyConfig)
+    analysis: AnalysisSettings = field(default_factory=AnalysisSettings)

@@ -5,6 +5,7 @@ from collections.abc import Callable, Mapping
 from revarq.adapters.extractors.git_commit_file_lister import GitCommitFileLister
 from revarq.adapters.extractors.git_diff_import_extractor import GitDiffImportExtractor
 from revarq.adapters.extractors.git_object_reader import GitObjectReader
+from revarq.adapters.extractors.git_rename_resolver import GitRenameResolver
 from revarq.adapters.extractors.ts_import_lister import ImportLister
 from revarq.adapters.progress.record_progress_store import RecordProgressStore
 from revarq.adapters.runner.subprocess_bytes_runner import SubprocessBytesRunner
@@ -20,6 +21,7 @@ from revarq.domain.models.pull_request_record import PullRequestRecord
 from revarq.domain.models.repo_id import RepoId
 from revarq.factories.frozen_layout_factory import FrozenLayoutFactory
 from revarq.ports.diff_import_extractor import DiffImportExtractor
+from revarq.ports.rename_resolver import RenameResolver
 from revarq.ports.snapshot_tree import SnapshotTree
 from tests.fakes.contract_builders import repository
 from tests.fakes.fake_clock import FakeClock
@@ -29,7 +31,7 @@ from tests.fakes.in_memory_records import InMemoryRecords
 from tests.fakes.pr_edge_world import PrEdgeWorld
 from tests.fakes.regex_import_lister import RegexImportLister
 
-__all__ = ["PrEdgeHarness", "real_extractor"]
+__all__ = ["PrEdgeHarness", "real_extractor", "real_rename_resolver"]
 
 _TIMEOUT = 60.0
 
@@ -39,6 +41,12 @@ def real_extractor(lister: ImportLister) -> tuple[GitDiffImportExtractor, GitCom
     return GitDiffImportExtractor(reader, lister), GitCommitFileLister(reader)
 
 
+def real_rename_resolver() -> GitRenameResolver:
+    runner = SubprocessRunner()
+    reader = GitObjectReader(runner, SubprocessBytesRunner(), "git", _TIMEOUT)
+    return GitRenameResolver(runner, reader, "git", _TIMEOUT)
+
+
 class PrEdgeHarness:
     def __init__(  # noqa: PLR0913 - opções de teste, todas nomeadas
         self,
@@ -46,6 +54,7 @@ class PrEdgeHarness:
         *,
         lister: ImportLister | None = None,
         extractor: DiffImportExtractor | None = None,
+        renames: RenameResolver | None = None,
         trees: Mapping[RepoId, SnapshotTree] | None = None,
         batch_size: int = 50,
         timer: Callable[[], float] | None = None,
@@ -70,6 +79,7 @@ class PrEdgeHarness:
             builder_for=FrozenLayoutFactory().for_language,
             extractor=extractor if extractor is not None else real,
             commit_files=files,
+            rename_resolver=renames if renames is not None else real_rename_resolver(),
             edges_writer=self.edges,
             pull_request_writer=self.pull_requests,
             progress=self.progress,

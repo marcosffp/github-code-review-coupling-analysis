@@ -71,3 +71,42 @@ def test_the_touched_modules_come_from_the_frozen_layout_including_the_old_path(
     )
 
     assert job.touched_modules(layout) == ("core", "pkg.api")
+
+
+def test_a_renamed_file_without_previous_path_is_unresolved() -> None:
+    job = _job(
+        ("new.py", FileStatus.RENAMED, None),
+        ("known.py", FileStatus.RENAMED, "was.py"),
+        ("m.py", FileStatus.MODIFIED, None),
+    )
+
+    assert job.unresolved_renames() == ("new.py",)
+
+
+def test_previous_paths_from_git_complete_only_the_renamed_files_that_lack_one() -> None:
+    job = _job(
+        ("new.py", FileStatus.RENAMED, None),
+        ("known.py", FileStatus.RENAMED, "was.py"),
+        ("m.py", FileStatus.MODIFIED, None),
+        ("c.py", FileStatus.COPIED, None),
+    )
+
+    resolved = job.with_previous_paths(
+        {"new.py": "old.py", "known.py": "other.py", "m.py": "x.py", "c.py": "orig.py"}
+    )
+
+    assert [(file.path, file.previous_path) for file in resolved.files] == [
+        ("new.py", "old.py"),
+        ("known.py", "was.py"),
+        ("m.py", None),
+        ("c.py", None),
+    ]
+    assert resolved.parent_paths() == ("m.py", "old.py", "was.py")
+    assert resolved.unresolved_renames() == ()
+    assert job.unresolved_renames() == ("new.py",)
+
+
+def test_a_rename_that_git_does_not_know_stays_unresolved() -> None:
+    job = _job(("new.py", FileStatus.RENAMED, None))
+
+    assert job.with_previous_paths({"elsewhere.py": "old.py"}).unresolved_renames() == ("new.py",)

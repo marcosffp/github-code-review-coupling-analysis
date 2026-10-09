@@ -1,14 +1,14 @@
 # revarq
 
-Pipeline de coleta e análise do estudo "atividade de revisão de código × acoplamento entre módulos". Ele sorteia repositórios do GitHub (TypeScript e Python), coleta releases e todos os pull requests integrados (com o texto dos comentários), extrai as dependências entre arquivos, calcula as métricas (SAR, instabilidade, ΔI) e produz tabelas e gráficos para as perguntas de pesquisa RQ1 a RQ4. Além das 11 etapas do piloto, há seis etapas da medição nova (Plano 10): janelas fixas de 30 dias, módulo congelado com dono único e respostas de acoplamento por PR.
+Pipeline de coleta e análise do estudo "atividade de revisão de código × acoplamento entre módulos". Ele sorteia repositórios do GitHub (TypeScript e Python), coleta releases e todos os pull requests integrados (com o texto dos comentários), extrai as dependências entre arquivos, calcula as métricas (SAR, instabilidade, ΔI) e produz tabelas e gráficos para as perguntas de pesquisa RQ1 a RQ4. Além das 11 etapas do piloto, há seis etapas da medição nova (Plano 10): janelas fixas de 30 dias, módulo congelado com dono único e respostas de acoplamento por PR. O Plano 11 troca a medição do SAR (ranks percentis, residual e encolhido) e a análise (RQ1 a RQ4 do protocolo, com erro padrão agrupado por repositório, modelo misto, bootstrap de repositórios, poder e atenuação); a análise do piloto continua, rotulada como exploratória.
 
 Cada etapa é um comando (`revarq-*`). As etapas só se comunicam por arquivos CSV, e rodar uma etapa de novo é seguro: ela retoma de onde parou e não duplica linhas.
 
-A definição do estudo do piloto (critérios C1 a C12, janelas, contrato de dados e decisões D1 a D8) está em [`../Artefatos/plano_piloto.md`](../Artefatos/plano_piloto.md). Estas páginas descrevem o que o código faz hoje, que já inclui as correções da coleta (Plano 9) e a medição nova (Plano 10). **Para quem vai coletar: comece por [`docs/mudancas_da_coleta.md`](docs/mudancas_da_coleta.md)**, que resume o que mudou em relação ao piloto, como começar uma pasta de dados nova e o que ainda não está pronto.
+A definição do estudo do piloto (critérios C1 a C12, janelas, contrato de dados e decisões D1 a D8) está em [`../Artefatos/plano_piloto.md`](../Artefatos/plano_piloto.md). Estas páginas descrevem o que o código faz hoje, que já inclui as correções da coleta (Plano 9), a medição nova (Plano 10) e o SAR e a análise do protocolo (Plano 11). **Para quem vai coletar: comece por [`docs/mudancas_da_coleta.md`](docs/mudancas_da_coleta.md)**, que resume o que mudou em relação ao piloto, como começar uma pasta de dados nova e o que ainda não está pronto.
 
 ## Estado do projeto
 
-> **O piloto (a primeira coleta, agora tratada como exploratória) foi executado sobre dados reais do GitHub com a versão antiga do pipeline.** Os dados dele, as métricas (`dados/metricas/`), as tabelas de análise (`dados/analise/`), os gráficos (`dados/graficos/`) e os logs de validação (`dados/logs/`) estão versionados no repositório. O piloto cobre 46 repositórios e 920 PRs (uma amostra de PRs elegíveis por repositório, com Java incluído); o formato novo **não lê** esses arquivos, e a coleta corrigida e a medição nova ainda não foram executadas contra o GitHub real nem sobre clones reais; as respostas a RQ1 a RQ4 estão em [`../Artefatos/respostas_rqs.md`](../Artefatos/respostas_rqs.md), e a forma de ler cada tabela está em [`docs/analise.md`](docs/analise.md). Os arquivos de arestas do piloto (ver "Dados do piloto") só servem para consulta. Ao rodar o pipeline com outros repositórios, use outra pasta de dados e leia os arquivos em `logs/`.
+> **O piloto (a primeira coleta, agora tratada como exploratória) foi executado sobre dados reais do GitHub com a versão antiga do pipeline.** Os dados dele, as métricas (`dados/metricas/`), as tabelas de análise (`dados/analise/`), os gráficos (`dados/graficos/`) e os logs de validação (`dados/logs/`) estão versionados no repositório. O piloto cobre 46 repositórios e 920 PRs (uma amostra de PRs elegíveis por repositório, com Java incluído); o formato novo **não lê** esses arquivos, e a coleta corrigida, a medição nova e a análise nova ainda não foram executadas contra o GitHub real nem sobre clones reais (a análise nova só foi exercitada com dados sintéticos); as respostas a RQ1 a RQ4 estão em [`../Artefatos/respostas_rqs.md`](../Artefatos/respostas_rqs.md), e a forma de ler cada tabela está em [`docs/analise.md`](docs/analise.md). Os arquivos versionados do piloto em `dados/analise/` e `dados/graficos/` têm os nomes antigos (`rq1_*.csv` a `rq4_*.csv`, sem o prefixo `piloto_` que o pipeline atual usa). Os arquivos de arestas do piloto (ver "Dados do piloto") só servem para consulta. Ao rodar o pipeline com outros repositórios, use outra pasta de dados e leia os arquivos em `logs/`.
 
 ## Requisitos
 
@@ -62,6 +62,7 @@ Seções de `revarq.example.toml`:
 | `[criteria]` | Limiares dos critérios C1 a C12. |
 | `[bots]` | Logins extras tratados como bot (`extra_logins`) e logins de agentes de IA, além da lista padrão (`ai_agent_logins`). |
 | `[study]` | Opcional (vem comentada no exemplo). Parâmetros da medição do protocolo v2: `window_end` (data ISO do último dia da grade de janelas fixas, obrigatória só para as etapas novas e sem padrão), `window_days` (30), `window_count` (24) e os cortes `unresolved_ratio_max` (0,3), `diff_local_gate_prs` (100), `diff_local_min_agreement` (0,95) e `large_pr_files` (100); os marcados `[calibrar]` no exemplo são propostas a confirmar pelo piloto. Sem a seção, o pipeline do piloto roda como antes. Com `window_end`, os scripts de orquestração passam a rodar também as etapas da medição nova. |
+| `[analysis]` | Opcional (vem comentada no exemplo). Cortes da análise estatística do protocolo: `bootstrap_replicates` (2000), `reliability_min` (0,5, gate G8), `mde_target` (0,15, gate G10), `min_prs_per_unit` (3) e `growth_clip_percentiles` (`[1, 99]`) do RQ4. As análises RQ1 a RQ4 do protocolo só rodam com `[study] window_end`; a semente do bootstrap é `run.seed`. |
 
 Se o arquivo não existe, tem chave faltando ou valor inválido, o comando termina com o código 2 e a mensagem aponta a chave.
 
@@ -84,8 +85,8 @@ As 11 etapas do piloto:
 | 7 | `revarq-compute-delta` | `repos_Pn.csv`, `pr_dados_Pn.csv`, `arestas_Pn.csv`, clones | `dados/delta_pr_Pn.csv` |
 | 8 | `revarq-validate` | os vinte `_Pn` do integrante (os seis do contrato, `snapshots`, as cinco tabelas de detalhe do PR, as duas do layout de módulos, as três do grafo por snapshot, `pr_arestas`, `modulo_janela` e `diff_local`), `logs/qc_coleta_Pn.csv` e `logs/justificativas_Pn.txt` | `logs/validacao_Pn.txt` (e `logs/extratibilidade_Pn.csv`) |
 | 9 | `revarq-consolidate` | os arquivos `_P1` a `_P6` | `*_consolidado` e `repos_final` (em `dados/*.csv` no CSV; nos bancos `revarq_consolidado.sqlite` e `revarq_final.sqlite` no SQLite) |
-| 10 | `revarq-compute-metrics` | `dados/*_consolidado.csv` | `metricas/metricas_pr_consolidado.csv` e `metricas/metricas_release_consolidado.csv` |
-| 11 | `revarq-analyze` | `metricas/*_consolidado.csv`, `dados/pr_dados_consolidado.csv`, `dados/repos_consolidado.csv` | `analise/rq*.csv` e `graficos/*.png` |
+| 10 | `revarq-compute-metrics` | `dados/*_consolidado.csv` (para as tabelas do protocolo, também `reviews`, `comentarios_inline`, `comentarios_conversa`, `pr_arestas` e `modulo_janela`) | `metricas/metricas_pr_consolidado.csv` e `metricas/metricas_release_consolidado.csv` (piloto) e, com `[study] window_end`, `metricas/metricas_pr_sar_consolidado.csv` e `metricas/metricas_modulo_janela_consolidado.csv` (SAR por ranks, residual e encolhido) |
+| 11 | `revarq-analyze` | `metricas/*_consolidado.csv`, `dados/pr_dados_consolidado.csv`, `dados/repos_consolidado.csv` e, com `[study] window_end`, `dados/pr_arestas_consolidado.csv` | `analise/rq1_*.csv` a `rq4_*.csv`, `analise/poder.csv`, `analise/confiabilidade_sar.csv` (protocolo, com `[study] window_end`), `analise/piloto_*.csv` (exploratórias do piloto, rotuladas na coluna `classe`) e `graficos/*.png` |
 
 A medição nova (Plano 10), em ordem de execução. Exige `[study] window_end` no `revarq.toml`, roda depois de `revarq-collect-prs` e **antes** de `revarq-validate`, e `revarq-export-csv` fecha a sequência:
 
@@ -299,9 +300,9 @@ Tudo fica abaixo de `run.data_dir`:
 | `validacao/` | `diff_local_resumo_Pn.csv` (e, com `csv`, `diff_local_Pn.csv`): o gate da extração local ao diff (`revarq-validate-diff-local`). |
 | `dados/` | Só com `storage.adapter = "csv"`: CSVs do contrato por integrante (`_Pn`), os consolidados (`_consolidado`) e `repos_final.csv`. Com `sqlite` os dados ficam em `revarq_P1.sqlite` a `revarq_P6.sqlite`, `revarq_consolidado.sqlite` e `revarq_final.sqlite`, direto em `data_dir`. |
 | `exportacao/` | CSVs gerados por `revarq-export-csv`, com os cabeçalhos do contrato, qualquer que seja o backend. |
-| `metricas/` | `metricas_pr_consolidado.csv` e `metricas_release_consolidado.csv`. |
-| `analise/` | Tabelas das análises (`rq1_*.csv` a `rq4_*.csv`). |
-| `graficos/` | Gráficos em PNG (`rq1_*.png` a `rq4_*.png`). |
+| `metricas/` | `metricas_pr_consolidado.csv` e `metricas_release_consolidado.csv` (piloto); com `[study] window_end`, também `metricas_pr_sar_consolidado.csv` e `metricas_modulo_janela_consolidado.csv`. |
+| `analise/` | Tabelas das análises do protocolo (`rq1_*.csv` a `rq4_*.csv`, `poder.csv`, `confiabilidade_sar.csv`) e as do piloto (`piloto_rq*.csv`). |
+| `graficos/` | Gráficos em PNG (`rq1_*.png` a `rq4_*.png` e os `piloto_rq*.png`). |
 | `logs/` | `execucao_Pn.log`, `progresso_Pn.csv` (só no `csv`; no `sqlite` o checkpoint fica no banco), `qc_coleta_Pn.csv`, `metadados_Pn.json`, `validacao_Pn.txt`, `extratibilidade_Pn.csv` (escrito pela validação quando há dados de snapshot) e `justificativas_Pn.txt` (este último você escreve). |
 | `work/` | Clones locais, um por repositório (`work/owner__name`). Não edite: o pipeline faz `checkout` forçado e `git clean` neles. |
 
@@ -344,11 +345,11 @@ Codigo/
 
 ## Documentação
 
-- [Mudanças da coleta](docs/mudancas_da_coleta.md): o que mudou em relação ao piloto, a medição nova (Plano 10), como começar uma coleta nova, rate limit, os limites conhecidos e o que falta.
+- [Mudanças da coleta](docs/mudancas_da_coleta.md): o que mudou em relação ao piloto, a medição nova (Plano 10), o SAR por ranks e a análise do protocolo (Plano 11), como começar uma coleta nova, rate limit, os limites conhecidos e o que falta.
 - [Arquitetura](docs/arquitetura.md): camadas, portas, factories, o adaptador SQLite e como criar um adapter novo.
 - [Etapas](docs/etapas.md): o que cada uma das 11 etapas e as seis da medição nova lê, escreve e decide, e a ordem de execução.
 - [Resiliência](docs/resiliencia.md): cadeia HTTP, checkpoint por unidade e por PR, controle de qualidade, `--force`, `--only` e o que fazer quando algo cai.
-- [Análise](docs/analise.md): como rodar e interpretar as tabelas e os gráficos (ainda a análise do piloto).
+- [Análise](docs/analise.md): como rodar e ler as tabelas e os gráficos das análises do protocolo (população, `classe`, `status`, poder, atenuação, bootstrap e a escala do efeito) e as do piloto, exploratórias.
 - [Extratores](docs/extratores.md): instalação e uso do dependency-cruiser e do grimp, a extração local ao diff e a resolução de imports do TypeScript.
 - [Docker](docs/docker.md): contêiner opcional com todas as ferramentas.
 

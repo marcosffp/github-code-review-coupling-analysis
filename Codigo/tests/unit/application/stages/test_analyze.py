@@ -11,7 +11,7 @@ from tests.fakes.fake_analysis import FakeAnalysisSink, FakeChartRenderer, FakeS
 from tests.fakes.fake_run_logger import FakeRunLogger
 
 _LANGUAGES = {repo("o/p"): Language.PYTHON}
-_RQ_PREFIXES = ("rq1_", "rq2_", "rq3_", "rq4_")
+_RQ_PREFIXES = ("piloto_rq1_", "piloto_rq2_", "piloto_rq3_", "piloto_rq4_")
 
 
 class _Source:
@@ -50,7 +50,12 @@ def test_the_four_analyses_write_their_tables() -> None:
 
     for prefix in _RQ_PREFIXES:
         assert any(name.startswith(prefix) for name in sink.tables), prefix
-    assert logger.infos == ["rq1 done", "rq2 done", "rq3 done", "rq4 done"]
+    assert logger.infos == [
+        "piloto_rq1 done",
+        "piloto_rq2 done",
+        "piloto_rq3 done",
+        "piloto_rq4 done",
+    ]
     assert logger.failures == []
 
 
@@ -60,13 +65,13 @@ def test_a_failing_analysis_does_not_stop_the_others() -> None:
 
     stage, sink, logger = _stage(_Source(_data()), FakeStatisticalTests(descriptives=broken))
 
-    with pytest.raises(PermanentError, match="analyses failed: rq1"):
+    with pytest.raises(PermanentError, match="analyses failed: piloto_rq1"):
         stage.run()
 
-    assert logger.failures == [("rq1", "boom")]
-    assert any(name.startswith("rq2_") for name in sink.tables)
-    assert any(name.startswith("rq4_") for name in sink.tables)
-    assert logger.infos == ["rq2 done", "rq3 done", "rq4 done"]
+    assert logger.failures == [("piloto_rq1", "boom")]
+    assert any(name.startswith("piloto_rq2_") for name in sink.tables)
+    assert any(name.startswith("piloto_rq4_") for name in sink.tables)
+    assert logger.infos == ["piloto_rq2 done", "piloto_rq3 done", "piloto_rq4 done"]
 
 
 def test_missing_data_aborts_before_any_analysis() -> None:

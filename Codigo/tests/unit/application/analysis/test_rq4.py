@@ -1,190 +1,264 @@
-from collections.abc import Sequence
+import math
 
+import numpy
 import pytest
+from statsmodels.regression.linear_model import OLS
 
 from revarq.adapters.analysis.analysis_statistics import AnalysisStatistics
+from revarq.adapters.analysis.statsmodels_mixed import StatsmodelsMixedModels
+from revarq.application.analysis.context import AnalysisContext
+from revarq.application.analysis.growth_units import eligible_units, lagged_units, sixty_day_units
+from revarq.application.analysis.power_report import RqReport
 from revarq.application.analysis.rq4 import analyze_rq4
-from revarq.domain.models.analysis_input import AnalysisInput
-from revarq.domain.models.language import Language
-from revarq.domain.models.release_metrics_record import ReleaseMetricsRecord
+from revarq.domain.errors import ContractViolation
+from revarq.domain.inference.analysis_settings import AnalysisSettings
+from revarq.domain.models.study_analysis_input import StudyAnalysisInput
+from revarq.ports.analysis_sink import Cell
 from revarq.ports.chart_renderer import ScatterSpec
-from revarq.ports.statistical_tests import Regression, RegressionTerm, UnestimableRegression
-from tests.fakes.analysis_builders import release_metrics_record
-from tests.fakes.contract_builders import repo
-from tests.fakes.fake_analysis import FakeAnalysisSink, FakeChartRenderer, FakeStatisticalTests
-from tests.fakes.fake_run_logger import FakeRunLogger
+from tests.fakes.fake_analysis import FakeAnalysisSink, FakeChartRenderer
+from tests.fakes.rq4_scenarios import Rq4Scenario, rq4_input
 
-_LANGUAGES = {
-    repo("o/j"): Language.PYTHON,
-    repo("o/p"): Language.TYPESCRIPT,
-}
+_Row = dict[str, Cell]
+_Run = tuple[RqReport, FakeAnalysisSink, FakeChartRenderer]
 
 
-def _repo_releases(
-    name: str, sars: Sequence[float], deltas: Sequence[float]
-) -> list[ReleaseMetricsRecord]:
-    """R0 sem ΔI nem SAR, como no pipeline, seguida de uma release por par."""
-    first = release_metrics_record(0, name, delta_i_release=None, mean_sar_period=None)
-    pairs = [
-        release_metrics_record(position, name, delta_i_release=delta, mean_sar_period=sar)
-        for position, (sar, delta) in enumerate(zip(sars, deltas, strict=True), start=1)
-    ]
-    return [first, *pairs]
+def _num(value: object) -> float:
+    assert isinstance(value, int | float)
+    return float(value)
 
 
-def _data(records: Sequence[ReleaseMetricsRecord]) -> AnalysisInput:
-    return AnalysisInput(_LANGUAGES, (), tuple(records), ())
+def _context(**settings: object) -> AnalysisContext:
+    values: dict[str, object] = {"bootstrap_replicates": 100, **settings}
+    return AnalysisContext(AnalysisStatistics(), AnalysisSettings(**values), 42)  # type: ignore[arg-type]
 
 
-def _run(
-    records: Sequence[ReleaseMetricsRecord],
-    stats: FakeStatisticalTests | AnalysisStatistics,
-    logger: FakeRunLogger | None = None,
-) -> tuple[FakeStatisticalTests | AnalysisStatistics, FakeChartRenderer, FakeAnalysisSink]:
+def _run(data: StudyAnalysisInput, context: AnalysisContext | None = None) -> _Run:
     charts, sink = FakeChartRenderer(), FakeAnalysisSink()
-    analyze_rq4(_data(records), stats, charts, sink, logger=logger or FakeRunLogger())
-    return stats, charts, sink
+    report = analyze_rq4(data, context or _context(), charts, sink)
+    return report, sink, charts
 
 
-_FIRST = _repo_releases("o/j", [0.1, 0.2, 0.3, 0.4], [0.5, 0.1, 0.3, 0.2])
-_SECOND = _repo_releases("o/p", [0.15, 0.45, 0.65], [0.15, 0.25, 0.35])
+def _rows(sink: FakeAnalysisSink, table: str) -> list[_Row]:
+    header, rows = sink.tables[table]
+    return [dict(zip(header, row, strict=True)) for row in rows]
 
 
-def test_correlation_by_scope_matches_hand_computed_rho() -> None:
-    # python (o/j): postos de sar 1..4, de delta 4,1,3,2 -> d = -3,1,0,2; soma d2 = 14;
-    #   rho = 1 - 6*14/(4*15) = -0,4.
-    # typescript (o/p): relação crescente perfeita -> rho = 1.
-    # geral (7 pares sem empates): postos de delta na ordem do sar = 7,2,1,5,3,4,6;
-    #   d = -6,0,2,-1,2,2,1; soma d2 = 50; rho = 1 - 6*50/(7*48) = 0,107143.
-    _, _, sink = _run(_FIRST + _SECOND, AnalysisStatistics())
-
-    header, rows = sink.tables["rq4_correlacao"]
-    assert header == ("escopo", "rho", "p", "n", "n_ignorados")
-    scopes = [row[0] for row in rows]
-    assert scopes == ["geral", "python", "typescript"]
-    assert rows[0][1] == pytest.approx(1 - 300 / 336, abs=1e-12)
-    assert rows[1][1] == pytest.approx(-0.4, abs=1e-12)
-    assert rows[2][1] == pytest.approx(1.0, abs=1e-12)
-    assert [row[3] for row in rows] == [7, 4, 3]
+def _exposure(sink: FakeAnalysisSink, table: str = "rq4_principal") -> _Row:
+    return next(r for r in _rows(sink, table) if r["termo"] == "sar_encolhido")
 
 
-def test_releases_without_both_values_are_counted_as_ignored() -> None:
-    only_sar = release_metrics_record(9, "o/j", delta_i_release=None, mean_sar_period=0.9)
-    only_delta = release_metrics_record(8, "o/j", delta_i_release=0.9, mean_sar_period=None)
-
-    _, _, sink = _run(_FIRST + _SECOND + [only_sar, only_delta], FakeStatisticalTests())
-
-    _, rows = sink.tables["rq4_correlacao"]
-    # python: R0 + 2 incompletas; typescript: R0; geral: soma.
-    assert [row[4] for row in rows] == [4, 3, 1]
+@pytest.fixture(scope="module")
+def effect_run() -> _Run:
+    return _run(rq4_input(Rq4Scenario(effect=0.5)))
 
 
-def test_only_complete_pairs_reach_the_statistics_in_release_order() -> None:
-    stats = FakeStatisticalTests()
+def test_a_known_effect_is_recovered_by_the_mixed_model(effect_run: _Run) -> None:
+    _, sink, _ = effect_run
 
-    _run(_FIRST, stats)
-
-    assert stats.spearman_calls[0] == ([0.1, 0.2, 0.3, 0.4], [0.5, 0.1, 0.3, 0.2])
-
-
-def test_scope_without_pairs_has_n_zero_and_no_rho() -> None:
-    _, _, sink = _run([], FakeStatisticalTests())
-
-    _, rows = sink.tables["rq4_correlacao"]
-    assert rows == [
-        ("geral", None, None, 0, 0),
-        ("python", None, None, 0, 0),
-        ("typescript", None, None, 0, 0),
-    ]
-    assert sink.tables["rq4_regressao"][1] == []
+    row = _exposure(sink)
+    assert row["status"] in {"ok", "singular"}
+    assert row["classe"] == "principal"
+    assert row["modelo"] == "principal"
+    assert _num(row["coeficiente"]) == pytest.approx(0.5, abs=0.1)
+    assert _num(row["p"]) < 0.001
+    assert row["n_repos"] == 24
+    assert row["n_modulos"] == 24 * 4
 
 
-def test_regression_recovers_an_exact_line() -> None:
-    # delta = 0,1 + 0,5 * sar sem erro -> intercepto 0,1; inclinação 0,5; R2 = 1.
-    sars = [0.1, 0.2, 0.3, 0.4, 0.5]
-    records = _repo_releases("o/j", sars, [0.1 + 0.5 * sar for sar in sars])
+def test_the_null_does_not_become_significant() -> None:
+    _, sink, _ = _run(rq4_input(Rq4Scenario(effect=0.0, seed=8)))
 
-    _, _, sink = _run(records, AnalysisStatistics())
-
-    header, rows = sink.tables["rq4_regressao"]
-    assert header == ("termo", "coeficiente", "erro_padrao", "p", "r2", "n")
-    assert [row[0] for row in rows] == ["intercept", "sar_medio_periodo"]
-    assert rows[0][1] == pytest.approx(0.1, abs=1e-9)
-    assert rows[1][1] == pytest.approx(0.5, abs=1e-9)
-    assert rows[0][4] == pytest.approx(1.0, abs=1e-9)
-    assert rows[0][5] == 5
+    row = _exposure(sink)
+    assert _num(row["p"]) > 0.05
+    assert _num(row["ic95_baixo"]) < 0.0 < _num(row["ic95_alto"])
+    assert _num(row["bootstrap_ic_baixo"]) < 0.0 < _num(row["bootstrap_ic_alto"])
 
 
-def test_regression_uses_the_documented_model_and_fills_one_row_per_term() -> None:
-    def ols(y: Sequence[float], predictors: object) -> Regression:
-        return Regression((RegressionTerm("intercept", 1.0, 0.1, 0.2),), 0.5, len(y), ())
+def test_units_below_the_minimum_of_prs_are_left_out() -> None:
+    data = rq4_input(Rq4Scenario(effect=0.5))
+    expected = len(eligible_units(data.module_windows, 3))
+    below = sum(1 for u in data.module_windows if u.prs_count < 3 and u.relative_growth is not None)
 
-    stats = FakeStatisticalTests(ols=ols)
+    _, sink, _ = _run(data)
 
-    _, _, sink = _run(_FIRST, stats)
-
-    assert stats.ols_calls == [([0.5, 0.1, 0.3, 0.2], {"sar_medio_periodo": [0.1, 0.2, 0.3, 0.4]})]
-    assert sink.tables["rq4_regressao"][1] == [("intercept", 1.0, 0.1, 0.2, 0.5, 4)]
-
-
-def test_release_whose_previous_release_is_missing_is_not_a_pair() -> None:
-    # R6 tem SAR e delta, mas não há R5 nos dados: o delta não seria ASI(R6) - ASI(R5).
-    orphan = release_metrics_record(6, "o/j", delta_i_release=0.9, mean_sar_period=0.9)
-    stats = FakeStatisticalTests()
-
-    _, _, sink = _run([*_FIRST, orphan], stats)
-
-    assert stats.spearman_calls[0] == ([0.1, 0.2, 0.3, 0.4], [0.5, 0.1, 0.3, 0.2])
-    _, rows = sink.tables["rq4_correlacao"]
-    assert rows[1][3:] == (4, 2)  # n = 4; ignoradas = R0 e R6
+    assert below > 0
+    assert _exposure(sink)["n"] == expected
+    assert expected < len(data.module_windows)
 
 
-def _unestimable(y: Sequence[float], predictors: object) -> Regression:
-    raise UnestimableRegression("scripted reason")
+def test_the_minimum_comes_from_the_settings() -> None:
+    data = rq4_input(Rq4Scenario(effect=0.5))
+
+    _, sink, _ = _run(data, _context(min_prs_per_unit=6))
+
+    assert _exposure(sink)["n"] == len(eligible_units(data.module_windows, 6))
 
 
-def test_unestimable_regression_is_logged_and_the_rest_is_still_written() -> None:
-    logger = FakeRunLogger()
+def test_growth_is_clipped_at_the_percentiles_before_the_fit() -> None:
+    data = rq4_input(Rq4Scenario(effect=0.5, outliers=6))
+    units = eligible_units(data.module_windows, 3)
+    growth = numpy.array([u.growth for u in units])
+    low, high = numpy.percentile(growth, [1, 99])
+    clipped = numpy.clip(growth, low, high)
+    direct = StatsmodelsMixedModels().fit_mixed(
+        list(clipped),
+        {"sar_encolhido": [u.sar for u in units]},
+        [u.repo_id for u in units],
+        [u.module for u in units],
+    )
 
-    _, charts, sink = _run(_FIRST, FakeStatisticalTests(ols=_unestimable), logger)
+    _, sink, _ = _run(data)
 
-    assert sink.tables["rq4_regressao"][1] == []
-    assert sink.tables["rq4_regressao"][0][0] == "termo"
-    assert sink.tables["rq4_correlacao"][1][0][3] == 4
-    assert len(charts.rendered) == 1
-    assert len(logger.infos) == 1
-    assert "scripted reason" in logger.infos[0]
-    assert "rq4" in logger.infos[0]
+    assert growth.max() > 100  # sem o corte, os valores absurdos dominariam
+    row = _exposure(sink)
+    expected = direct.term("sar_encolhido")
+    assert expected is not None
+    assert _num(row["coeficiente"]) == pytest.approx(expected.coefficient, abs=1e-6)
+    assert _num(row["erro_padrao"]) == pytest.approx(expected.std_error, abs=1e-6)
+    assert _num(row["coeficiente"]) == pytest.approx(0.5, abs=0.15)
 
 
-@pytest.mark.parametrize(
-    ("sars", "deltas", "reason"),
-    [
-        ([0.3, 0.3, 0.3, 0.3], [0.1, 0.2, 0.3, 0.4], "no variable predictors"),
-        ([0.1, 0.2, 0.3, 0.4], [0.2, 0.2, 0.2, 0.2], "constant"),
-        ([0.1, 0.2], [0.1, 0.4], "observations"),
-    ],
-    ids=["constant-sar", "constant-delta", "two-pairs"],
-)
-def test_degenerate_data_does_not_abort_with_real_statistics(
-    sars: list[float], deltas: list[float], reason: str
+def test_the_clip_percentiles_come_from_the_settings() -> None:
+    data = rq4_input(Rq4Scenario(effect=0.5, outliers=6))
+
+    _, tight, _ = _run(data, _context(growth_clip_percentiles=(10.0, 90.0)))
+    _, default, _ = _run(data)
+
+    assert _exposure(tight)["coeficiente"] != _exposure(default)["coeficiente"]
+
+
+def test_the_bootstrap_interval_covers_the_true_effect_and_is_reproducible(
+    effect_run: _Run,
 ) -> None:
-    logger = FakeRunLogger()
+    _, sink, _ = effect_run
+    _, again, _ = _run(rq4_input(Rq4Scenario(effect=0.5)))
 
-    _, charts, sink = _run(_repo_releases("o/j", sars, deltas), AnalysisStatistics(), logger)
+    row = _exposure(sink)
+    assert row["bootstrap_status"] == "ok"
+    assert row["bootstrap_validas"] == 100
+    assert _num(row["bootstrap_ic_baixo"]) < 0.5 < _num(row["bootstrap_ic_alto"])
+    assert sink.tables == again.tables
 
-    assert sink.tables["rq4_regressao"][1] == []
-    assert sink.tables["rq4_correlacao"][1][0][3] == len(sars)
-    assert len(charts.rendered) == 1
-    assert reason in logger.infos[0]
+
+def test_the_secondary_analyses_cover_the_declared_list(effect_run: _Run) -> None:
+    _, sink, _ = effect_run
+    data = rq4_input(Rq4Scenario(effect=0.5))
+
+    rows = _rows(sink, "rq4_secundarias")
+    assert [r["modelo"] for r in rows] == [
+        "janelas_60_dias",
+        "minimo_2_prs",
+        "minimo_5_prs",
+        "defasagem_1_janela",
+        "sem_tres_maiores_crescimentos",
+    ]
+    assert {r["classe"] for r in rows} == {"exploratoria"}
+    by_model = {r["modelo"]: r for r in rows}
+    assert by_model["minimo_2_prs"]["n"] == len(eligible_units(data.module_windows, 2))
+    assert by_model["minimo_5_prs"]["n"] == len(eligible_units(data.module_windows, 5))
+    assert by_model["defasagem_1_janela"]["n"] == len(lagged_units(data.module_windows, 3))
+    assert by_model["janelas_60_dias"]["n"] == len(sixty_day_units(data.module_windows, 3))
+    main_n = len(eligible_units(data.module_windows, 3))
+    assert by_model["sem_tres_maiores_crescimentos"]["n"] == main_n - 3
 
 
-def test_scatter_plots_the_pairs_with_a_fit_line() -> None:
-    _, charts, _ = _run(_FIRST, FakeStatisticalTests())
+def test_the_lag_model_recovers_an_effect_that_runs_through_the_previous_window() -> None:
+    data = rq4_input(Rq4Scenario(effect=0.5, lagged=True))
 
-    ((spec, target),) = charts.rendered
-    assert str(target) == "/fake/rq4_sar_delta_release.png"
-    assert isinstance(spec, ScatterSpec)
-    assert spec.x == (0.1, 0.2, 0.3, 0.4)
-    assert spec.y == (0.5, 0.1, 0.3, 0.2)
-    assert spec.fit_line
+    _, sink, _ = _run(data)
+
+    lag = next(r for r in _rows(sink, "rq4_secundarias") if r["modelo"] == "defasagem_1_janela")
+    assert lag["termo"] == "sar_encolhido"
+    assert _num(lag["coeficiente"]) == pytest.approx(0.5, abs=0.12)
+    # o SAR da própria janela não explica o crescimento
+    assert abs(_num(_exposure(sink)["coeficiente"])) < 0.15
+
+
+def test_robustness_puts_the_classic_error_beside_the_clustered_one(effect_run: _Run) -> None:
+    _, sink, _ = effect_run
+
+    rows = _rows(sink, "rq4_robustez")
+    assert [r["modelo"] for r in rows if r["termo"] == "sar_encolhido"] == [
+        "ols_agrupado_repositorio",
+        "sem_python",
+        "sem_typescript",
+    ]
+    ols = _exposure(sink, "rq4_robustez")
+    assert _num(ols["erro_padrao"]) > 0
+    assert _num(ols["erro_padrao_classico"]) > 0
+    assert {r["classe"] for r in rows} == {"exploratoria"}
+
+
+def test_robustness_ols_matches_a_direct_fit_with_clustered_errors() -> None:
+    data = rq4_input(Rq4Scenario(effect=0.5, repos=12))
+    units = eligible_units(data.module_windows, 3)
+    growth = numpy.array([u.growth for u in units])
+    clipped = numpy.clip(growth, *numpy.percentile(growth, [1, 99]))
+    codes = numpy.unique([u.repo_id for u in units], return_inverse=True)[1]
+    exog = numpy.column_stack([numpy.ones(len(units)), [u.sar for u in units]])
+    direct = OLS(clipped, exog).fit(cov_type="cluster", cov_kwds={"groups": codes})
+
+    _, sink, _ = _run(data)
+
+    row = _exposure(sink, "rq4_robustez")
+    assert _num(row["coeficiente"]) == pytest.approx(float(direct.params[1]), abs=1e-6)
+    assert _num(row["erro_padrao_classico"]) == pytest.approx(
+        float(OLS(clipped, exog).fit().bse[1]), abs=1e-6
+    )
+
+
+def test_power_uses_the_units_per_repository_and_the_reliability_of_the_pr_data() -> None:
+    data = rq4_input(Rq4Scenario(effect=0.5, with_prs=True))
+    units = eligible_units(data.module_windows, 3)
+
+    report, _, _ = _run(data)
+
+    (row,) = report.power_rows
+    assert row[:2] == ["rq4", "misto_crescimento_relativo~sar_encolhido"]
+    assert row[3] == len(units)
+    assert row[4] == 24
+    assert row[9] == pytest.approx(math.tanh((1.959964 + 0.841621) / math.sqrt(24 - 3)), abs=1e-4)
+    assert report.reliability_rows[0][0] == "geral"
+    assert row[-1] == "principal"
+
+
+def test_without_pr_data_the_power_is_still_reported_without_the_construct_scale() -> None:
+    report, _, _ = _run(rq4_input(Rq4Scenario(effect=0.5)))
+
+    (row,) = report.power_rows
+    assert row[16] is None
+    assert row[17:20] == [None, None, None]
+    assert report.reliability_rows[0][3] == "insufficient_units"
+
+
+def test_a_single_repository_is_reported_by_status_and_the_other_tables_are_written() -> None:
+    _, sink, charts = _run(rq4_input(Rq4Scenario(effect=0.5, repos=1)))
+
+    (row,) = _rows(sink, "rq4_principal")
+    assert row["status"] == "single_group"
+    assert row["coeficiente"] is None
+    assert {"rq4_secundarias", "rq4_robustez"} <= set(sink.tables)
+    assert isinstance(charts.rendered[0][0], ScatterSpec)
+
+
+def test_a_minimum_nobody_reaches_gives_a_status_row_not_an_exception() -> None:
+    _, sink, _ = _run(rq4_input(Rq4Scenario(effect=0.5)), _context(min_prs_per_unit=500))
+
+    (row,) = _rows(sink, "rq4_principal")
+    assert row["status"] == "insufficient_data"
+    assert row["n"] == 0
+
+
+def test_the_result_does_not_depend_on_the_input_order() -> None:
+    data = rq4_input(Rq4Scenario(effect=0.5, repos=12))
+    shuffled = StudyAnalysisInput((), (), tuple(reversed(data.module_windows)))
+
+    _, first, _ = _run(data)
+    _, second, _ = _run(shuffled)
+
+    assert first.tables == second.tables
+
+
+def test_without_module_windows_the_analysis_asks_for_compute_metrics() -> None:
+    with pytest.raises(ContractViolation, match="metricas_modulo_janela"):
+        _run(StudyAnalysisInput((), (), ()))

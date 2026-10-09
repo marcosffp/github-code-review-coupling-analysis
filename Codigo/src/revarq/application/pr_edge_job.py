@@ -1,7 +1,8 @@
 """Um PR a processar na etapa ``extract-pr-edges``: o registro e os seus arquivos de produção."""
 
-from collections.abc import Iterable
-from dataclasses import dataclass
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, replace
+from typing import Self
 
 from revarq.domain.models.file_status import FileStatus
 from revarq.domain.models.frozen_layout import FrozenLayout
@@ -51,6 +52,23 @@ class PullRequestEdgeJob:
     def merge_paths(self) -> tuple[str, ...]:
         return _sorted(_merge_path(file) for file in self.files)
 
+    def unresolved_renames(self) -> tuple[str, ...]:
+        """Caminhos novos dos arquivos renomeados cujo caminho anterior não se conhece."""
+        return tuple(
+            file.path
+            for file in self.files
+            if file.status is FileStatus.RENAMED and file.previous_path is None
+        )
+
+    def with_previous_paths(self, renames: Mapping[str, str]) -> Self:
+        """O mesmo PR com o caminho anterior (caminho novo -> antigo) dos renomeados sem ele.
+
+        Só em memória: ``pr_arquivos`` não é alterada. Quem já tem caminho anterior, e quem não
+        foi renomeado, fica como está.
+        """
+        files = tuple(_with_previous_path(file, renames) for file in self.files)
+        return replace(self, files=files)
+
     def touched_modules(self, layout: FrozenLayout) -> tuple[str, ...]:
         """Módulos congelados dos arquivos alterados (o caminho novo e, se renomeado, o antigo)."""
         paths = [file.path for file in self.files]
@@ -61,6 +79,15 @@ class PullRequestEdgeJob:
         ]
         modules = (layout.module_of(path) for path in paths)
         return tuple(sorted({module for module in modules if module is not None}))
+
+
+def _with_previous_path(
+    file: PullRequestFileRecord, renames: Mapping[str, str]
+) -> PullRequestFileRecord:
+    if file.status is not FileStatus.RENAMED or file.previous_path is not None:
+        return file
+    previous = renames.get(file.path)
+    return file if previous is None else replace(file, previous_path=previous)
 
 
 def _parent_path(file: PullRequestFileRecord) -> str | None:

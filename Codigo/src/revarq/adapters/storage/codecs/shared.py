@@ -21,6 +21,7 @@ __all__ = [
     "HOURS",
     "INTEGER",
     "JSON_TEXT_LIST",
+    "PRECISE_RATIO",
     "RATIO",
     "RELEASE_INDEX",
     "REPO_ID",
@@ -35,6 +36,7 @@ __all__ = [
 TEXT: Final = TextCodec()
 INTEGER: Final = IntegerCodec()
 RATIO: Final = DecimalCodec(places=4)
+PRECISE_RATIO: Final = DecimalCodec(places=6)
 HOURS: Final = DecimalCodec(places=2)
 UTC_DATETIME: Final = DateTimeCodec()
 FLAG: Final = FlagCodec()

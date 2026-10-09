@@ -32,6 +32,7 @@ def test_the_stage_is_built_with_the_real_extractor_sharing_the_checkout_network
     assert isinstance(stage, ExtractPrEdges)
     assert isinstance(extractor, GitDiffImportExtractor)
     assert isinstance(container._commit_files, GitCommitFileLister)
+    assert container._rename_resolver._reader is reader  # type: ignore[attr-defined]
     assert isinstance(network, NetworkGate)
     assert reader._network is network
 

@@ -57,6 +57,20 @@ def test_string_list_rejects_non_strings() -> None:
         section.string_list("extra_logins")
 
 
+def test_number_list_reads_integers_and_floats_as_floats() -> None:
+    section = TomlSection("analysis", {"clip": [1, 99.5]})
+
+    assert section.number_list("clip") == (1.0, 99.5)
+
+
+@pytest.mark.parametrize("value", [[1, "2"], [True, 2], "1,2", 5])
+def test_number_list_rejects_anything_but_a_list_of_numbers(value: object) -> None:
+    section = TomlSection("analysis", {"clip": value})
+
+    with pytest.raises(ConfigurationError, match=r"analysis\.clip must be a list of numbers"):
+        section.number_list("clip")
+
+
 def test_choice_lists_allowed_values() -> None:
     section = TomlSection("run", {"member": "P9"})
 
