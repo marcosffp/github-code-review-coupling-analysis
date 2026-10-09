@@ -20,16 +20,33 @@ __all__ = ["AppConfig", "RunConfig", "StorageConfig"]
 
 @dataclass(frozen=True, slots=True)
 class RunConfig:
+    """``members`` são os integrantes do grupo, na ordem em que recebem os repositórios; sem a
+    chave ``[run] members`` valem ``P1`` a ``P6``. ``member`` é quem roda este processo."""
+
     member: Member
     data_dir: Path
     seed: int
     jobs: int = 1
+    members: tuple[Member, ...] = tuple(Member)
 
     def __post_init__(self) -> None:
         try:
             require_jobs(self.jobs, "run.jobs")
         except ContractViolation as error:
             raise ConfigurationError(str(error)) from error
+        object.__setattr__(self, "members", tuple(self.members))
+        self._require_valid_members()
+
+    def _require_valid_members(self) -> None:
+        if not self.members:
+            raise ConfigurationError("run.members must not be empty")
+        if len(set(self.members)) != len(self.members):
+            raise ConfigurationError("run.members must not repeat names")
+        if self.member not in self.members:
+            listed = ", ".join(member.value for member in self.members)
+            raise ConfigurationError(
+                f"run.member {self.member.value!r} is not one of run.members: {listed}"
+            )
 
 
 @dataclass(frozen=True, slots=True)

@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Self
 
 from revarq.domain.errors import ConfigurationError
+from revarq.domain.models.member import Member
 
 __all__ = ["TomlSection"]
 
@@ -102,6 +103,24 @@ class TomlSection:
         except ValueError as error:
             allowed = ", ".join(member.value for member in enum_type)
             raise ConfigurationError(f"{self._qualified(key)} must be one of: {allowed}") from error
+
+    def member(self, key: str) -> Member:
+        """Um nome de integrante válido (veja ``Member``)."""
+        return self._member_named(key, self.string(key))
+
+    def members(self, key: str) -> tuple[Member, ...]:
+        """Lista de nomes de integrantes válidos, sem repetição e em ordem."""
+        names = self.string_list(key)
+        parsed = tuple(self._member_named(key, name) for name in names)
+        if len(set(parsed)) != len(parsed):
+            raise ConfigurationError(f"{self._qualified(key)} must not repeat names")
+        return parsed
+
+    def _member_named(self, key: str, name: str) -> Member:
+        try:
+            return Member(name)
+        except ValueError as error:
+            raise ConfigurationError(f"{self._qualified(key)}: {error}") from error
 
     def _require(self, key: str) -> object:
         if key not in self._values:

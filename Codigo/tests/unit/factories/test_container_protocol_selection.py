@@ -1,0 +1,171 @@
+import re
+from collections.abc import Collection
+from datetime import datetime
+from pathlib import Path
+
+import pytest
+
+from revarq.adapters.storage.schemas.repos import REPOS_SCHEMA
+from revarq.application.selection.shuffled_walk import ShuffledWalk
+from revarq.application.stage_options import StageOptions
+from revarq.application.stages.select_repositories import SelectRepositories
+from revarq.config.app_config import AppConfig
+from revarq.config.loader import load_config
+from revarq.domain.errors import ConfigurationError, ListExhausted
+from revarq.domain.models.candidate_list_entry import CandidateQuery
+from revarq.domain.models.commit_counts import CommitCounts
+from revarq.domain.models.language import Language
+from revarq.domain.models.member import Member
+from revarq.domain.models.pull_request import PullRequest
+from revarq.domain.models.repo_id import RepoId
+from revarq.domain.models.repository_metadata import RepositoryMetadata
+from revarq.factories.container import Container, ContainerOverrides
+from tests.fakes.app_config_builders import EXAMPLE_CONFIG
+from tests.fakes.fake_clock import FakeClock
+from tests.fakes.fake_funnel_evidence import passing_metadata
+from tests.fakes.scenario import Scenario
+
+_RELAXED = """
+min_window_prs = 0
+min_median_reviewed_per_window = 0
+max_low_window_fraction = 1.0
+min_human_review_ratio = 0.0
+min_inline_ratio = 0.0
+min_conforming_merge_ratio = 0.0
+"""
+
+
+def _config(tmp_path: Path, selection: str = "", run: str = "", study: bool = True) -> AppConfig:
+    text = EXAMPLE_CONFIG.read_text(encoding="utf-8")
+    text = re.sub(r'^data_dir = "[^"]*"', 'data_dir = "data"', text, flags=re.MULTILINE)
+    text = re.sub(r'^adapter = "[^"]*"', 'adapter = "csv"', text, flags=re.MULTILINE)
+    text = text.replace('member = "P1"', f'member = "P1"\n{run}', 1)
+    text = text.replace("delta_sample_size = 3", f"delta_sample_size = 3\n{selection}", 1)
+    if study:
+        text += '\n[study]\nwindow_end = "2024-12-31"\nwindow_count = 4\n'
+    path = tmp_path / "revarq.toml"
+    path.write_text(text, encoding="utf-8")
+    return load_config(path)
+
+
+class _Search:
+    def __init__(self, count: int) -> None:
+        self.queries = 0
+        self._count = count
+
+    def candidates(self, language: Language, query: CandidateQuery) -> tuple[RepoId, ...]:
+        self.queries += 1
+        return tuple(RepoId("acme", f"{language.value[:2]}-{n:02d}") for n in range(self._count))
+
+
+class _Info:
+    def metadata(self, repo: RepoId) -> RepositoryMetadata:
+        return passing_metadata(repo_id=repo)
+
+    def merged_pull_request_count(self, repo: RepoId, since: datetime) -> int:
+        return 0
+
+
+class _Counts:
+    def merged_count_between(self, repo: RepoId, start: datetime, end: datetime) -> int:
+        return 2000
+
+
+class _Commits:
+    def commit_counts(self, repo: RepoId, start: datetime, end: datetime) -> CommitCounts:
+        return CommitCounts(100, 10)
+
+
+class _PullRequests:
+    def merged_between(
+        self,
+        repo: RepoId,
+        base_branch: str,
+        start: datetime,
+        end: datetime,
+        *,
+        known: Collection[int] = (),
+    ) -> tuple[PullRequest, ...]:
+        return ()
+
+
+def _overrides(search: _Search) -> ContainerOverrides:
+    pilot = Scenario()
+    return ContainerOverrides(
+        clock=FakeClock(),
+        search=pilot.search,
+        releases=pilot.releases,
+        candidate_search=search,
+        merged_counts=_Counts(),
+        commit_activity=_Commits(),
+        info=_Info(),
+        pull_requests=_PullRequests(),
+    )
+
+
+def test_a_configured_study_selects_the_protocol_walk(tmp_path: Path) -> None:
+    with Container(_config(tmp_path), {}, _overrides(_Search(1))) as container:
+        assert isinstance(container.select_repositories(), ShuffledWalk)
+
+
+def test_without_a_study_the_pilot_draw_stays_the_default(tmp_path: Path) -> None:
+    with Container(_config(tmp_path, study=False), {}, _overrides(_Search(1))) as container:
+        assert isinstance(container.select_repositories(), SelectRepositories)
+
+
+def test_the_pilot_mode_can_be_pinned_even_with_a_study(tmp_path: Path) -> None:
+    config = _config(tmp_path, selection='mode = "pilot"')
+    with Container(config, {}, _overrides(_Search(1))) as container:
+        assert isinstance(container.select_repositories(), SelectRepositories)
+
+
+def test_the_protocol_mode_needs_the_study_window_end(tmp_path: Path) -> None:
+    config = _config(tmp_path, selection='mode = "protocol"', study=False)
+    with (
+        Container(config, {}, _overrides(_Search(1))) as container,
+        pytest.raises(ConfigurationError, match=r"study\.window_end is required"),
+    ):
+        container.select_repositories()
+
+
+def test_the_walk_selects_a_roster_for_the_configured_members(tmp_path: Path) -> None:
+    selection = f"target_per_language = 2\n{_RELAXED}"
+    config = _config(tmp_path, selection, run='members = ["P1", "ana", "bia"]')
+    search = _Search(6)
+
+    with Container(config, {}, _overrides(search)) as container:
+        summary = container.select_repositories().run(StageOptions())
+        stored = {
+            member: container.storage.reader(REPOS_SCHEMA, member.value).read_all()
+            for member in config.run.members
+        }
+
+    assert not summary.has_failures
+    assert config.run.members == (Member.P1, Member("ana"), Member("bia"))
+    assert sorted(len(records) for records in stored.values()) == [0, 2, 2]
+    assert [len(stored[Member.P1]), len(stored[Member("ana")])] == [2, 2]
+    assert search.queries == 2  # uma consulta por linguagem
+
+
+def test_the_walk_reports_a_list_that_ends_early(tmp_path: Path) -> None:
+    config = _config(tmp_path, f"target_per_language = 5\n{_RELAXED}")
+
+    with (
+        Container(config, {}, _overrides(_Search(3))) as container,
+        pytest.raises(ListExhausted, match="list_dates"),
+    ):
+        container.select_repositories().run(StageOptions())
+
+
+def test_the_used_repositories_are_dropped_from_the_list(tmp_path: Path) -> None:
+    used = tmp_path / "old.csv"
+    used.write_text("repo_id\nacme__py-00\nacme__ty-00\n", encoding="utf-8")
+    selection = f'target_per_language = 3\nexcluded_repos_file = "old.csv"\n{_RELAXED}'
+    config = _config(tmp_path, selection)
+    assert config.selection.excluded_repos_file == used.resolve()
+
+    with (
+        Container(config, {}, _overrides(_Search(3))) as container,
+        pytest.raises(ListExhausted, match="2 accepted of 3"),  # restam 2 por linguagem
+    ):
+        container.select_repositories().run(StageOptions())

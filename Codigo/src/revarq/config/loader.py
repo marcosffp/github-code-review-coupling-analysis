@@ -58,7 +58,8 @@ def _parse_root(root: TomlSection, path: Path) -> AppConfig:
 
 def _parse_run(section: TomlSection, base_dir: Path) -> RunConfig:
     return RunConfig(
-        member=section.choice("member", Member),
+        member=section.member("member"),
+        members=section.members("members") if section.has("members") else tuple(Member),
         data_dir=(base_dir / section.string("data_dir")).resolve(),
         seed=section.integer("seed"),
         jobs=section.integer("jobs") if section.has("jobs") else 1,

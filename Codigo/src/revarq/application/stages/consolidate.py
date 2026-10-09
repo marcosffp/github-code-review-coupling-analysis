@@ -34,6 +34,7 @@ class Consolidate:
         files: Sequence[ConsolidationFile[Any]],
         repositories: ConsolidationFile[RepositoryRecord],
         final_repositories: RecordWriter[RepositoryRecord],
+        members: Sequence[Member] = tuple(Member),
     ) -> None:
         if any(file.name == repositories.name for file in files):
             raise ContractViolation(
@@ -42,23 +43,26 @@ class Consolidate:
         self._files = tuple(files)
         self._repositories = repositories
         self._final_repositories = final_repositories
+        self._members = tuple(members)
 
     def run(self) -> None:
         """Junta todos os schemas; só grava se nenhum deles tiver chave repetida."""
-        repository_records = _merge(self._repositories)
+        repository_records = _merge(self._repositories, self._members)
         starters = _starters(repository_records)
         final_set = {record.repo_id for record in starters}
-        merged = [(file, _only(file, _merge(file), final_set)) for file in self._files]
+        merged = [
+            (file, _only(file, _merge(file, self._members), final_set)) for file in self._files
+        ]
         self._repositories.target.overwrite(repository_records)
         for file, records in merged:
             file.target.overwrite(records)
         self._final_repositories.overwrite(starters)
 
 
-def _merge[R](file: ConsolidationFile[R]) -> list[R]:
+def _merge[R](file: ConsolidationFile[R], members: Sequence[Member]) -> list[R]:
     records: list[R] = []
     owners: defaultdict[tuple[str, ...], list[Member]] = defaultdict(list)
-    for member in Member:
+    for member in members:
         for record in file.read_member(member).read_all():
             owners[file.key_of(record)].append(member)
             records.append(record)

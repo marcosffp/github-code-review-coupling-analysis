@@ -35,9 +35,13 @@ from revarq.adapters.storage.analysis_loader import AnalysisLoader
 from revarq.adapters.storage.backend import StorageBackend
 from revarq.adapters.storage.consolidation_files import consolidation_file
 from revarq.adapters.storage.contract_loader import CsvContractLoader
+from revarq.adapters.storage.excluded_repos_loader import load_excluded_repos
 from revarq.adapters.storage.pull_request_store import StoragePullRequestStore
 from revarq.adapters.storage.schema import Schema
 from revarq.adapters.storage.schemas.candidates import CANDIDATES_SCHEMA
+from revarq.adapters.storage.schemas.candidates_funnel import CANDIDATE_FUNNEL_SCHEMA
+from revarq.adapters.storage.schemas.candidates_list import CANDIDATE_LIST_SCHEMA
+from revarq.adapters.storage.schemas.candidates_rejected import CANDIDATE_REJECTIONS_SCHEMA
 from revarq.adapters.storage.schemas.coupling import COUPLING_SCHEMA
 from revarq.adapters.storage.schemas.deltas import DELTAS_SCHEMA
 from revarq.adapters.storage.schemas.diff_local import DIFF_LOCAL_SCHEMA
@@ -84,9 +88,19 @@ from revarq.application.eligibility_chain import eligibility_chain
 from revarq.application.release_lookup import ReleaseLookup
 from revarq.application.roster import RepositoryRoster
 from revarq.application.run_metadata_recorder import RunMetadataRecorder
+from revarq.application.selection.candidate_list import CandidateListBuilder, candidate_query
 from revarq.application.selection.draw import DrawRepositories
+from revarq.application.selection.funnel_criteria import funnel_criteria
+from revarq.application.selection.funnel_evaluation import FunnelEvaluation, evaluate_funnel
+from revarq.application.selection.funnel_github_evidence import GitHubFunnelEvidence
 from revarq.application.selection.github_evidence import GitHubEvidence
 from revarq.application.selection.selection_criteria import selection_criteria
+from revarq.application.selection.shuffled_walk import (
+    CandidateLists,
+    Evaluate,
+    ShuffledWalk,
+    WalkStores,
+)
 from revarq.application.snapshot_source import SnapshotSource
 from revarq.application.stages.aggregate_coupling import AggregateCoupling, CouplingInputs
 from revarq.application.stages.aggregate_module_windows import (
@@ -119,6 +133,7 @@ from revarq.application.stages.validate_diff_local import ValidateDiffLocal
 from revarq.application.unit_of_work import RunSummary
 from revarq.config.app_config import AppConfig
 from revarq.config.data_paths import DataPaths
+from revarq.config.selection_config import SelectionMode
 from revarq.domain.criteria.criterion import RepositoryCriterion
 from revarq.domain.criteria.repository_evidence import RepositoryEvidence
 from revarq.domain.models.language import Language
@@ -128,6 +143,7 @@ from revarq.domain.models.repo_id import RepoId
 from revarq.domain.models.run_metadata import HttpActivity
 from revarq.domain.rules.ai_agent_detector import AiAgentDetector
 from revarq.domain.rules.bot_detector import BotDetector
+from revarq.domain.rules.fixed_window_grid import FixedWindowGrid
 from revarq.domain.rules.production_files import production_files_for
 from revarq.domain.rules.pull_request_type_classifier import PullRequestTypeClassifier
 from revarq.domain.rules.release_selector import ReleaseSelector
@@ -144,8 +160,10 @@ from revarq.factories.module_layout_factory import ModuleLayoutFactory
 from revarq.factories.roster_layout_detector import RosterLayoutDetector
 from revarq.factories.storage_factory import StorageFactory
 from revarq.factories.validation_files import justifications_reader, report_writer, text_writer
+from revarq.ports.candidate_search import CandidateSearch
 from revarq.ports.clock import Clock, Sleeper
 from revarq.ports.collection_qc_store import CollectionQcStore
+from revarq.ports.commit_activity import CommitActivitySource
 from revarq.ports.commit_diff_lister import CommitDiffLister
 from revarq.ports.commit_file_lister import CommitFileLister
 from revarq.ports.consolidation_file import ConsolidationFile
@@ -153,6 +171,7 @@ from revarq.ports.contract_source import ContractSource
 from revarq.ports.dependency_extractor import DependencyExtractor
 from revarq.ports.diff_import_extractor import DiffImportExtractor
 from revarq.ports.last_snapshot_index import LastSnapshotIndex
+from revarq.ports.merged_count import MergedCountSource
 from revarq.ports.module_layout_detector import ModuleLayoutDetector
 from revarq.ports.progress_store import ProgressStore
 from revarq.ports.pull_request_source import PullRequestSource
@@ -215,6 +234,9 @@ class ContainerOverrides:
     releases: ReleaseSource | None = None
     pull_requests: PullRequestSource | None = None
     window_commits: WindowCommitSource | None = None
+    candidate_search: CandidateSearch | None = None
+    merged_counts: MergedCountSource | None = None
+    commit_activity: CommitActivitySource | None = None
     checkout: RepositoryCheckout | None = None
     diff_extractor: DiffImportExtractor | None = None
     commit_files: CommitFileLister | None = None
@@ -398,10 +420,88 @@ class Container:
             if record.stage == stage and record.status is ProgressStatus.FAILURE
         }
 
-    def select_repositories(self) -> SelectRepositories:
+    def select_repositories(self) -> SelectRepositories | ShuffledWalk:
+        """O percurso do protocolo (modo ``protocol``) ou o sorteio do piloto (modo ``pilot``)."""
+        if self._selection_mode() is SelectionMode.PROTOCOL:
+            return self._shuffled_walk()
         return SelectRepositories(
             self._evaluate_candidates(), self.draw_repositories(), self.progress, self.logger
         )
+
+    def _selection_mode(self) -> SelectionMode:
+        study_configured = self._config.study.window_end is not None
+        return self._config.selection.resolved_mode(study_configured)
+
+    def _shuffled_walk(self) -> ShuffledWalk:
+        config = self._config
+        grid = config.study.grid()  # a configuração é conferida antes dos tokens
+        stores = WalkStores(
+            candidates=self._writer(CANDIDATES_SCHEMA),
+            candidate_reader=self._reader(CANDIDATES_SCHEMA),
+            funnel=self._writer(CANDIDATE_FUNNEL_SCHEMA),
+            rejections=self._writer(CANDIDATE_REJECTIONS_SCHEMA),
+            repositories={
+                member: _synchronized_writer(self.storage.writer(REPOS_SCHEMA, member.value))
+                for member in config.run.members
+            },
+        )
+        return ShuffledWalk(
+            self._candidate_lists(),
+            self._funnel_evaluator(grid),
+            stores,
+            SeededSampler(config.run.seed),
+            self.progress,
+            self.logger,
+            target=config.selection.target_per_language,
+            members=config.run.members,
+        )
+
+    def _candidate_lists(self) -> CandidateLists:
+        selection = self._config.selection
+        builder = CandidateListBuilder(
+            self._candidate_search,
+            load_excluded_repos(selection.excluded_repos_file),
+            self.logger,
+        )
+
+        def lists() -> list[Mapping[Language, tuple[RepoId, ...]]]:
+            now = self.clock.now()
+            query = candidate_query(now, selection.list_min_stars, selection.thresholds)
+            versions: list[Mapping[Language, tuple[RepoId, ...]]] = []
+            for day in selection.list_dates or (now.date(),):
+                suffix = day.isoformat()
+                reader = self.storage.reader(CANDIDATE_LIST_SCHEMA, suffix)
+                writer = self.storage.writer(CANDIDATE_LIST_SCHEMA, suffix)
+                versions.append(builder.build(query, reader, writer))
+            return versions
+
+        return lists
+
+    def _funnel_evaluator(self, grid: FixedWindowGrid) -> Evaluate:
+        """Avalia um candidato pelo funil; as fontes são resolvidas aqui, antes das threads."""
+        selection = self._config.selection
+        info, counts = self._info_source, self._merged_counts
+        pull_requests, commits = self._pull_request_source, self._commit_activity
+        excluded = load_excluded_repos(selection.excluded_repos_file)
+        criteria = funnel_criteria(selection.thresholds)
+
+        def evaluate(repo: RepoId, language: Language) -> FunnelEvaluation:
+            evidence = GitHubFunnelEvidence(
+                repo,
+                info,
+                counts,
+                pull_requests,
+                commits,
+                self.clock,
+                grid=grid,
+                bots=self._bots,
+                ai_agents=self._ai_agents,
+                excluded=excluded,
+                low_window_prs=selection.thresholds.low_window_prs,
+            )
+            return evaluate_funnel(repo, language, evidence, criteria)
+
+        return evaluate
 
     def collect_releases(self) -> CollectReleases:
         count = self._config.selection.releases_per_repo
@@ -605,6 +705,7 @@ class Container:
             [self._consolidation(schema) for schema in _CONSOLIDATED_SCHEMAS],
             self._consolidation(REPOS_SCHEMA),
             self.storage.writer(REPOS_SCHEMA, FINAL_SUFFIX),
+            self._config.run.members,
         )
 
     def compute_metrics(self) -> ComputeMetrics:
@@ -667,6 +768,7 @@ class Container:
             self._config.run.member,
             consolidated=CONSOLIDATED_SUFFIX,
             final=FINAL_SUFFIX,
+            members=self._config.run.members,
         )
         already_csv = self._config.storage.adapter == "csv"
         notice = _ALREADY_CSV_NOTICE.format(data=self.paths.data) if already_csv else None
@@ -824,6 +926,21 @@ class Container:
     @cached_property
     def _ai_agents(self) -> AiAgentDetector:
         return AiAgentDetector(self._config.bots.ai_agent_logins)
+
+    @cached_property
+    def _candidate_search(self) -> CandidateSearch:
+        override = self._overrides.candidate_search
+        return override if override is not None else self.github.candidate_search()
+
+    @cached_property
+    def _merged_counts(self) -> MergedCountSource:
+        override = self._overrides.merged_counts
+        return override if override is not None else self.github.merged_counts()
+
+    @cached_property
+    def _commit_activity(self) -> CommitActivitySource:
+        override = self._overrides.commit_activity
+        return override if override is not None else self.github.commit_activity()
 
     @cached_property
     def _search_source(self) -> RepositorySearch:
