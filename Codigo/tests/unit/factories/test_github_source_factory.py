@@ -4,12 +4,14 @@ from datetime import UTC, datetime
 
 import pytest
 
+from revarq.adapters.github.graphql.commit_activity_source import GraphQLCommitActivitySource
 from revarq.adapters.github.graphql.in_memory_search_tally import InMemorySearchTally
 from revarq.adapters.github.graphql.pull_request_source import GraphQLPullRequestSource
 from revarq.adapters.github.graphql.release_source import GraphQLReleaseSource
 from revarq.adapters.github.graphql.repository_info import GraphQLRepositoryInfoSource
 from revarq.adapters.github.graphql.window_commit_source import GraphQLWindowCommitSource
 from revarq.adapters.github.http.http_types import HttpRequest, HttpResponse
+from revarq.adapters.github.rest.rest_candidate_search import RestCandidateSearch
 from revarq.adapters.github.rest.rest_repository_search import RestRepositorySearch
 from revarq.config.github_config import GitHubStrategy
 from revarq.domain.errors import ConfigurationError
@@ -123,3 +125,11 @@ def test_all_sources_send_through_the_same_http_client() -> None:
 
 def test_the_window_commit_source_is_graphql_and_has_no_strategy_key() -> None:
     assert isinstance(_factory().window_commits(), GraphQLWindowCommitSource)
+
+
+def test_the_protocol_selection_sources_have_no_strategy_key() -> None:
+    factory = _factory()
+
+    assert isinstance(factory.candidate_search(), RestCandidateSearch)
+    assert isinstance(factory.merged_counts(), GraphQLRepositoryInfoSource)
+    assert isinstance(factory.commit_activity(), GraphQLCommitActivitySource)

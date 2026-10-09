@@ -28,6 +28,14 @@ _FIXED_FIELDS: Final = (
     "defaultBranchRef { name target { ... on Commit { committedDate } } }",
     "pullRequests(states: MERGED) { totalCount }",
     "repositoryTopics(first: 20) { nodes { topic { name } } }",
+    "createdAt",
+    "licenseInfo { spdxId }",
+    "languages(first: 20, orderBy: {field: SIZE, direction: DESC}) "
+    "{ totalSize edges { size node { name } } }",
+    'gitmodules: object(expression: "HEAD:.gitmodules") { __typename }',
+    'rootTree: object(expression: "HEAD:") { ... on Tree { entries { name } } }',
+    'vendorTree: object(expression: "HEAD:vendor") { ... on Tree { entries { name } } }',
+    'thirdPartyTree: object(expression: "HEAD:third_party") { ... on Tree { entries { name } } }',
 )
 
 
@@ -38,6 +46,10 @@ _MERGED_COUNT_QUERY: Final = (
 
 def _merged_search(repo: RepoId, since: datetime) -> str:
     return f"repo:{repo.full_name} is:pr is:merged merged:>={to_utc_iso(since)}"
+
+
+def _merged_between_search(repo: RepoId, start: datetime, end: datetime) -> str:
+    return f"repo:{repo.full_name} is:pr is:merged merged:{to_utc_iso(start)}..{to_utc_iso(end)}"
 
 
 def _manifest_alias(index: int) -> str:
@@ -82,5 +94,13 @@ class GraphQLRepositoryInfoSource:
     def merged_pull_request_count(self, repo: RepoId, since: datetime) -> int:
         require_aware(since, "since")
         variables = {"query": _merged_search(repo, since)}
+        data = self._client.execute(_MERGED_COUNT_QUERY, variables, repo.value)
+        return JsonReader(data).child("search").integer("issueCount")
+
+    def merged_count_between(self, repo: RepoId, start: datetime, end: datetime) -> int:
+        """PRs integrados em ``[start, end]`` (o qualificador ``merged:`` é inclusivo)."""
+        require_aware(start, "start")
+        require_aware(end, "end")
+        variables = {"query": _merged_between_search(repo, start, end)}
         data = self._client.execute(_MERGED_COUNT_QUERY, variables, repo.value)
         return JsonReader(data).child("search").integer("issueCount")

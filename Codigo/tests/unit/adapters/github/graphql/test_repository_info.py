@@ -95,7 +95,7 @@ def test_manifest_name_with_a_quote_travels_as_a_variable() -> None:
         "manifest_0": 'HEAD:we"ird.xml',
     }
     assert quoted_query == plain_query
-    assert "ird" not in str(quoted_query)
+    assert "ird.xml" not in str(quoted_query)
 
 
 def test_metadata_is_mapped_from_the_fixture() -> None:
