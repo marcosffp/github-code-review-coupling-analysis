@@ -10,7 +10,7 @@ import numpy
 import pandas
 from numpy.typing import NDArray
 from scipy import stats
-from statsmodels.regression.mixed_linear_model import MixedLM, VCSpec
+from statsmodels.regression.mixed_linear_model import MixedLM, MixedLMParams, VCSpec
 
 from revarq.adapters.analysis.design_matrix import (
     INTERCEPT,
@@ -165,16 +165,41 @@ def _codes(labels: Sequence[object]) -> _Ints:
 
 
 def _fit(problem: _Problem) -> MixedFit:
+    """Ajusta o modelo; sem componente aninhado tenta duas partidas e fica com a melhor.
+
+    A verossimilhança de um modelo misto pode ter ótimos locais, e qual deles o otimizador
+    alcança a partir da partida padrão varia com a plataforma (BLAS e versões). Com duas
+    partidas (a padrão e uma com a variância do intercepto aleatório igual à residual), o
+    resultado deixa de depender disso.
+    """
     model = _model(problem)
+    best: tuple[float, Any, str] | None = None
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        try:
-            result = model.fit(reml=problem.method == "reml", maxiter=_MAX_ITERATIONS)
-        except (numpy.linalg.LinAlgError, ValueError, ArithmeticError) as error:
-            return _unconverged(problem, f"estimation failed: {error}")
-    if not bool(result.converged):
+        for start in _starts(problem):
+            try:
+                result = model.fit(
+                    start_params=start, reml=problem.method == "reml", maxiter=_MAX_ITERATIONS
+                )
+            except (numpy.linalg.LinAlgError, ValueError, ArithmeticError) as error:
+                if start is None:
+                    return _unconverged(problem, f"estimation failed: {error}")
+                continue
+            if bool(result.converged) and (best is None or result.llf > best[0]):
+                best = (float(result.llf), result, " ".join(str(item.message) for item in caught))
+    if best is None:
         return _unconverged(problem, "optimizer did not converge")
-    return _result(problem, result, " ".join(str(item.message) for item in caught))
+    return _result(problem, best[1], best[2])
+
+
+def _starts(problem: _Problem) -> tuple[MixedLMParams | None, ...]:
+    if problem.nested_codes is not None:
+        return (None,)
+    n_fixed = problem.design.shape[1]
+    alternative = MixedLMParams.from_components(
+        fe_params=numpy.zeros(n_fixed), cov_re=numpy.ones((1, 1))
+    )
+    return (None, alternative)
 
 
 def _unconverged(problem: _Problem, message: str) -> MixedFit:
