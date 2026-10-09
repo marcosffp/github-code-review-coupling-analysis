@@ -1,6 +1,6 @@
 # Etapas
 
-Esta página descreve cada uma das 11 etapas do piloto, as seis etapas da medição nova (Plano 10) e o comando de exportação: o que faz, o comando, o que lê e escreve e as decisões do plano piloto que aplica. Tudo aqui foi conferido no código. Voltar para o [README](../README.md). O que a coleta corrigida muda em relação ao piloto, como começar um `data_dir` novo e o que ainda está em aberto estão resumidos em [mudanças da coleta](mudancas_da_coleta.md).
+Esta página descreve cada uma das 11 etapas do piloto, as seis etapas da medição nova (Plano 10) e o comando de exportação: o que faz, o comando, o que lê e escreve e as decisões do plano piloto que aplica. As etapas 10 (métricas) e 11 (análise) também têm a parte do protocolo (Plano 11: SAR por ranks, tabelas `metricas_pr_sar` e `metricas_modulo_janela` e as análises RQ1 a RQ4 novas), descrita nas seções delas. Tudo aqui foi conferido no código. Voltar para o [README](../README.md). O que a coleta corrigida muda em relação ao piloto, como começar um `data_dir` novo e o que ainda está em aberto estão resumidos em [mudanças da coleta](mudancas_da_coleta.md).
 
 ## Opções e comportamento comum
 
@@ -241,7 +241,7 @@ O `corpo` é gravado sem truncar e sem alterar (vírgulas, aspas, quebras de lin
 
 **Coleta.** Busca (GraphQL) os PRs integrados na branch padrão com `merged_at` em `(R0, R5]`. A busca é dividida em intervalos de tempo para ficar abaixo do teto de 1.000 resultados por consulta. Todos os PRs do intervalo vêm completos (reviews, comentários, commits e arquivos) e todos são gravados. Ficam de fora só os que não pertencem ao censo: não integrados, de outra base, sem o commit de merge ou o pai (não dá para extrair o código deles) e fora das janelas.
 
-**Elegibilidade (só para a amostra de ΔI e para o C9).** A coleta não usa mais estas regras. Elas continuam definindo de quais PRs sai a amostra de ΔI (para o cálculo do piloto seguir funcionando até o Plano 11 removê-lo) e o critério C9 da seleção. Valem nesta ordem, e a primeira que reprova tira o PR:
+**Elegibilidade (só para a amostra de ΔI e para o C9).** A coleta não usa mais estas regras. Elas continuam definindo de quais PRs sai a amostra de ΔI (para o cálculo do piloto seguir funcionando; a remoção do ΔI e do ASI do piloto ainda não foi feita e fica para um plano de limpeza posterior) e o critério C9 da seleção. Valem nesta ordem, e a primeira que reprova tira o PR:
 
 1. Integrado na branch padrão, com o commit de merge e o commit pai conhecidos.
 2. O autor não é bot.
@@ -520,12 +520,13 @@ As colunas são as dos arquivos `_Pn`.
 uv run revarq-compute-metrics --config revarq.toml
 ```
 
-**Lê.** `dados/pr_dados_consolidado.csv`, `delta_pr_consolidado.csv`, `acoplamento_consolidado.csv` e `releases_consolidado.csv`. Com os consolidados de PRs ou de releases vazios ou ausentes, a etapa aborta com `run revarq-consolidate first; run revarq-validate` e código 1. Ignora `--only` e `--force`.
+**Lê.** Para as métricas do piloto: `dados/pr_dados_consolidado.csv`, `delta_pr_consolidado.csv`, `acoplamento_consolidado.csv` e `releases_consolidado.csv`. Para as tabelas do protocolo (só com `[study].window_end`): também `repos_consolidado.csv` (a linguagem dos titulares), `reviews_consolidado.csv`, `comentarios_inline_consolidado.csv`, `comentarios_conversa_consolidado.csv`, `pr_arestas_consolidado.csv` e `modulo_janela_consolidado.csv`. Com os consolidados de PRs ou de releases vazios ou ausentes, a etapa aborta com `run revarq-consolidate first; run revarq-validate` e código 1 (a exigência de releases vale mesmo para a parte nova). Ignora `--only` e `--force`; aceita `--jobs` e o ignora.
 
 **Escreve** (por inteiro a cada execução):
 
 - `metricas/metricas_pr_consolidado.csv`. Colunas: `repo_id`, `pr_id`, `dr`, `ti`, `ar`, `sar`, `delta_i`, `delta_relativo`, `linhas_alteradas`, `modulos_prop`, `tipo_pr`.
 - `metricas/metricas_release_consolidado.csv`. Colunas: `repo_id`, `release_idx`, `asi`, `delta_i_release`, `sar_medio_periodo`.
+- Com `[study].window_end`: `metricas/metricas_pr_sar_consolidado.csv` e `metricas/metricas_modulo_janela_consolidado.csv` (as tabelas do protocolo, descritas abaixo). Com `sqlite`, as quatro são tabelas de `revarq_consolidado.sqlite`.
 
 **Fórmulas por PR.**
 
@@ -541,7 +542,7 @@ uv run revarq-compute-metrics --config revarq.toml
 
 `norm` é a normalização min-max `(x − mínimo) / (máximo − mínimo)`, ajustada sobre **todos** os PRs consolidados com `n_arquivos_producao` maior ou igual a 1 (um PR só de testes ou documentação não tem DR nem AR e fica sem linha em `metricas_pr`). Uma coluna constante contribui 0 ao SAR.
 
-**População das métricas.** O cálculo não filtra nada além de `n_arquivos_producao ≥ 1`: PRs de bot, de agente de IA e sem revisão entram nas métricas e no ajuste do min-max (para PRs sem revisão humana, `dr`, `ar` e `n_revisores` valem 0). A definição da população analítica (humanos, com e sem revisão, e as sensibilidades) e o SAR por ranks, residual e encolhido do protocolo ainda não existem; ficam para o Plano 11. As fórmulas acima são as do piloto, só que com o DR sem o autor.
+**População das métricas do piloto.** O cálculo de `metricas_pr` não filtra nada além de `n_arquivos_producao ≥ 1`: PRs de bot, de agente de IA e sem revisão entram nas métricas e no ajuste do min-max (para PRs sem revisão humana, `dr`, `ar` e `n_revisores` valem 0). As fórmulas acima são as do piloto (min-max), só que com o DR sem o autor. O SAR por ranks, o residual e o encolhido do protocolo estão nas tabelas novas, abaixo, e usam a população principal.
 
 **Fórmulas por release.**
 
@@ -555,17 +556,20 @@ Um delta repetido, um delta de PR desconhecido, um acoplamento de release descon
 
 **Tabelas novas do protocolo v2 (Plano 11).** As saídas acima são o piloto, mantido como análise exploratória e inalterado. Com `[study].window_end` configurado, a etapa grava também:
 
-- `metricas/metricas_pr_sar_consolidado.csv`, uma linha por PR da população principal (repositórios titulares, `janela_fixa` definida e `n_arquivos_producao ≥ 1`; PRs sem revisão, de bot e de agente de IA ficam, marcados). O nome tem o sufixo `_sar` porque `metricas_pr` é o arquivo legado. Colunas: `repo_id`, `pr_id`, `linguagem`, `janela_fixa`, os componentes `dr`, `ti`, `ar`, `nr`, `n_aprovacoes`, `n_changes_requested`, `horas_ate_primeira_revisao`, `n_comentarios_conversa`, `fracao_comentarios_autor`, os índices `sar`, `sar_minmax`, `sar_winsor`, `sar_residual`, os controles `linhas_alteradas`, `arquivos_alterados`, `n_modulos_tocados`, `tipo_pr`, e as marcas `e_bot`, `e_agente_ia`, `teve_revisao_humana`, `cria_ou_remove_modulo`, `pr_grande`.
-- `metricas/metricas_modulo_janela_consolidado.csv`, uma linha por linha de `modulo_janela`: `repo_id`, `modulo`, `janela`, `linguagem`, `n_prs`, `sar_medio`, `sar_encolhido`, `b`, `b_anterior`, `crescimento_relativo`, `crescimento_absoluto`, `crescimento_por_30_dias`.
+- `metricas/metricas_pr_sar_consolidado.csv`, uma linha por PR da **população principal**: PRs integrados do censo dos repositórios titulares, com `janela_fixa` definida e `n_arquivos_producao ≥ 1`. PRs sem revisão, de bot e de agente de IA **ficam**, marcados (saem só nas sensibilidades da etapa 11). O nome tem o sufixo `_sar` porque `metricas_pr` é o arquivo legado. Colunas: `repo_id`, `pr_id`, `linguagem`, `janela_fixa`, os componentes `dr`, `ti`, `ar`, `nr` (número de revisores, inclui 0), `n_aprovacoes`, `n_changes_requested` (reviews de humanos que não são o autor), `horas_ate_primeira_revisao` (da data de "pronto para revisão", ou da criação, até a primeira revisão humana; vazio sem revisão), `n_comentarios_conversa` (de humanos que não são o autor), `fracao_comentarios_autor` (fração dos comentários inline e de conversa de contas não-bot e não-ghost que é do autor; vazio sem comentários), os índices `sar`, `sar_minmax`, `sar_winsor`, `sar_residual`, os controles `linhas_alteradas`, `arquivos_alterados`, `n_modulos_tocados`, `tipo_pr`, e as marcas `e_bot`, `e_agente_ia`, `teve_revisao_humana`, `cria_ou_remove_modulo` (vazia enquanto `extract-pr-edges` não a preencheu) e `pr_grande`.
+- `metricas/metricas_modulo_janela_consolidado.csv`, uma linha por linha de `modulo_janela` dos titulares: `repo_id`, `modulo`, `janela`, `linguagem`, `n_prs`, `sar_medio`, `sar_encolhido`, `b`, `b_anterior`, `crescimento_relativo`, `crescimento_absoluto`, `crescimento_por_30_dias` (os cinco últimos vêm de `modulo_janela`, sem alteração). Não há mínimo de PRs por unidade: a tabela guarda `n_prs`, e o corte é da etapa 11.
 
 | Índice | Definição |
 |---|---|
-| `sar` (principal) | Média dos ranks percentis de `dr`, `ti`, `ar` e `nr` na população principal, todas as linguagens juntas. Rank percentil `(r − 1) / (n − 1)`, com a média dos ranks nos empates |
-| `sar_minmax`, `sar_winsor` | Sensibilidades: o min-max do piloto e o min-max depois de cortar cada componente em p1 e p99 |
-| `sar_residual` | Resíduo do `sar` num OLS sobre `log1p(linhas)`, `log1p(arquivos)`, `n_modulos_tocados`, tipo do PR e repositório (dummies). Vazio no repositório com um só PR da população |
-| `sar_encolhido` | Média do `sar` dos PRs que tocaram o módulo na janela (`pr_arestas` `ok`), encolhida para a média global por `n / (n + k)`, com `k = σ²dentro / τ²entre` estimado pelo método dos momentos. Vazio sem PR ou quando a variância dentro não é estimável |
+| `sar` (principal) | Média simples dos ranks percentis de `dr`, `ti`, `ar` e `nr`, ajustados na população principal inteira, todas as linguagens juntas (um único conjunto). Rank percentil `(r − 1) / (n − 1)`, com a média dos ranks nos empates; coluna constante dá 0,5. O PR sem nenhuma revisão ocupa os menores ranks de `nr` e `ar` |
+| `sar_minmax` | Sensibilidade: média dos quatro componentes com min-max, ajustado na mesma população principal (o `sar` do piloto, em `metricas_pr`, é ajustado sobre todos os PRs com arquivo de produção) |
+| `sar_winsor` | Sensibilidade: como o min-max, depois de cortar cada componente em p1 e p99 (interpolação linear) |
+| `sar_residual` | Resíduo do `sar` num OLS sobre `log1p(linhas_alteradas)`, `log1p(arquivos_alterados)`, `n_modulos_tocados`, o tipo do PR e o repositório (dummies de efeito fixo). Vazio nos PRs de um repositório que tem um só PR na população (ele não tem variação interna) |
+| `sar_encolhido` | Para cada módulo × janela, a média do `sar` dos PRs da população principal com `pr_arestas` `ok` que tocaram o módulo na janela fixa do PR, encolhida em direção à média global (de todas as observações PR × módulo, cada uma com peso 1) por `n / (n + k)`, com `k = σ²dentro / τ²entre` estimado pelo método dos momentos (ANOVA de efeitos aleatórios, sem iteração). Um PR que toca dois módulos entra nas duas unidades |
 
-Sem `[study].window_end`, ou sem PRs com janela fixa, a parte nova é pulada com um aviso (`modulo_janela` ou `pr_arestas` vazios pulam só a segunda tabela). O corte de mínimo de PRs por unidade é da análise: a tabela guarda `n_prs`.
+Casos de borda do `sar_encolhido`: unidade sem PR fica vazia; unidade com 1 PR é encolhida como qualquer outra; se `τ²entre` estimado é 0 (nenhuma variação além do ruído), toda unidade recebe a média global; se `σ²dentro` é 0 com `τ²entre` positivo, ninguém é encolhido; se só uma unidade tem PR, ela fica com a própria média; se nenhuma unidade tem 2 ou mais PRs, `σ²dentro` não é estimável e nenhuma recebe estimativa (tudo vazio). `sar_medio` é a média simples, sem encolhimento. Os valores são limitados a [0, 1] para tirar erro de ponto flutuante.
+
+Sem `[study].window_end`, ou sem PRs com janela fixa, a parte nova é pulada com um aviso (`modulo_janela` ou `pr_arestas` vazios pulam só a segunda tabela).
 
 ## Etapa 11: analisar (RQ1 a RQ4)
 
@@ -579,7 +583,7 @@ uv run revarq-analyze --config revarq.toml
 
 **Escreve.** Em `analise/`, as análises do protocolo: `rq1_descritivas.csv`, `rq1_concentracao.csv`, `rq2_arestas_por_janela.csv`, `rq2_modelos.csv`, `rq2_comparacao.csv`, `rq2_tendencia_por_repo.csv`, `rq2_resumo_linguagem.csv`, `rq3_principal.csv`, `rq3_secundarias.csv`, `rq3_robustez.csv`, `rq4_principal.csv`, `rq4_secundarias.csv`, `rq4_robustez.csv`, `poder.csv` e `confiabilidade_sar.csv`; e as do piloto, exploratórias e com o mesmo cálculo de antes: `piloto_rq1_descritivas.csv`, `piloto_rq1_concentracao.csv`, `piloto_rq2_asi_por_release.csv`, `piloto_rq2_tendencia_por_repo.csv`, `piloto_rq2_resumo_linguagem.csv`, `piloto_rq3_correlacao.csv`, `piloto_rq3_regressao.csv`, `piloto_rq4_correlacao.csv` e `piloto_rq4_regressao.csv`. Em `graficos/`: `rq1_hist_*.png`, `rq2_arestas_linhas.png`, `rq3_sar_residual_churn.png`, `rq4_sar_encolhido_crescimento.png` e os `piloto_rq*` equivalentes aos de antes.
 
-As análises rodam de forma independente: se uma falha, as outras ainda rodam e, no fim, a etapa termina com código 1 e `analyses failed: rq3` (por exemplo, ou `piloto_rq3` para o piloto). Um modelo que não pode ser estimado (poucos dados, colinearidade, cluster único) grava uma linha com o `status`, sem derrubar a análise. Os parâmetros ficam em `[analysis]` do `revarq.toml` (`bootstrap_replicates`, `reliability_min`, `mde_target`, `min_prs_per_unit`, `growth_clip_percentiles`); a semente do bootstrap é `run.seed`. O significado de cada coluna e como interpretar os números estão na página de [análise](analise.md).
+As análises rodam de forma independente: se uma falha, as outras ainda rodam e, no fim, a etapa termina com código 1 e `analyses failed: rq3` (por exemplo, ou `piloto_rq3` para o piloto). Um modelo que não pode ser estimado (poucos dados, colinearidade, cluster único) grava uma linha com o `status` (e a `mensagem`), sem derrubar a análise e com código de saída 0. Todas as tabelas do protocolo e do piloto têm a coluna `classe` (`principal`, `exploratoria` ou `exploratoria_piloto`); só RQ3 e RQ4 têm linhas `principal`. Com os mesmos consolidados e a mesma semente, duas execuções (inclusive em `csv` e `sqlite`) gravam os mesmos bytes em `analise/`. `poder.csv` e `confiabilidade_sar.csv` só são gravados se ao menos uma análise principal rodou. Os parâmetros ficam em `[analysis]` do `revarq.toml` (`bootstrap_replicates`, `reliability_min`, `mde_target`, `min_prs_per_unit`, `growth_clip_percentiles`); a semente do bootstrap é `run.seed`. O significado de cada coluna e como interpretar os números estão na página de [análise](analise.md).
 
 ## Exportar os dados como CSV
 
@@ -590,7 +594,7 @@ uv run revarq-export-csv --config revarq.toml
 uv run revarq-export-csv --config revarq.toml --only reviews --only comentarios_conversa
 ```
 
-**Lê.** Pelo armazenamento configurado, todos os esquemas coletados: `selecao_candidatos`, `repos`, `releases`, `snapshots`, `pr_dados`, `pr_arquivos`, `reviews`, `comentarios_inline`, `comentarios_conversa`, `commits_pr`, `arestas`, `acoplamento`, `delta_pr`, `modulos`, `modulos_resumo`, `arestas_snapshot`, `nao_resolvidos`, `snapshot_modulos`, `pr_arestas`, `modulo_janela` e `diff_local` de cada integrante (`_P1` a `_P6`), os mesmos consolidados (`_consolidado`), `metricas_pr_consolidado`, `metricas_release_consolidado` e `repos_final`. O checkpoint (`progresso`) não é dado coletado e não entra.
+**Lê.** Pelo armazenamento configurado, todos os esquemas coletados: `selecao_candidatos`, `repos`, `releases`, `snapshots`, `pr_dados`, `pr_arquivos`, `reviews`, `comentarios_inline`, `comentarios_conversa`, `commits_pr`, `arestas`, `acoplamento`, `delta_pr`, `modulos`, `modulos_resumo`, `arestas_snapshot`, `nao_resolvidos`, `snapshot_modulos`, `pr_arestas`, `modulo_janela` e `diff_local` de cada integrante (`_P1` a `_P6`), os mesmos consolidados (`_consolidado`), `metricas_pr_consolidado`, `metricas_release_consolidado`, `metricas_pr_sar_consolidado`, `metricas_modulo_janela_consolidado` e `repos_final`. O checkpoint (`progresso`) não é dado coletado e não entra.
 
 **Escreve.** `exportacao/<esquema>_<sufixo>.csv`, com os mesmos cabeçalhos em português do contrato. Os arquivos do integrante configurado (`[run] member`) saem sempre, só com o cabeçalho se a tabela estiver vazia. Os dos outros integrantes, os consolidados e `repos_final` só saem quando têm linhas.
 
@@ -734,7 +738,7 @@ uv run revarq-aggregate-module-windows --config revarq.toml --only apache__kafka
 - **`crescimento_absoluto`** = `b - b_anterior`. **`crescimento_relativo`** = `(b - b_anterior) / b_anterior`, vazio se `b_anterior = 0`. Com uma lacuna de janelas sem snapshot, os dois cobrem o intervalo inteiro entre as duas janelas com snapshot.
 - **`crescimento_por_30_dias`** = `crescimento_absoluto` dividido pelos dias entre os fins das duas janelas (`data_fim` de `snapshots`) vezes 30; com a grade de 30 dias é `crescimento_absoluto / (janela - janela_anterior)`, então a lacuna é normalizada. Os valores reais saem com 4 casas.
 - **`n_prs_que_tocaram`** = PRs de `pr_dados` com `janela_fixa` igual à janela, com `status` `ok` em `pr_arestas`, cujos `modulos_tocados` incluem o módulo. `n_prs_total_da_janela` = todos os PRs de `pr_dados` com aquela `janela_fixa`, de qualquer `status` ou sem linha em `pr_arestas`; `n_prs_ok_da_janela` = os que têm `status` `ok`.
-- **Valores brutos.** Nenhuma winsorização em [p1, p99] e nenhum mínimo de PRs por unidade: ambos são da análise (Plano 11).
+- **Valores brutos.** Nenhuma winsorização em [p1, p99] e nenhum mínimo de PRs por unidade: ambos são da análise: o corte em [p1, p99] (`growth_clip_percentiles`) e o mínimo de PRs por unidade (`min_prs_per_unit`) são aplicados pela etapa 11 (`rq4_*`), e `metricas_modulo_janela` guarda `n_prs`.
 
 **Escreve.** `dados/modulo_janela_Pn` (colunas: `repo_id`, `modulo`, `janela`, `n_arquivos`, `janela_anterior`, `b`, `b_anterior`, `crescimento_relativo`, `crescimento_absoluto`, `crescimento_por_30_dias`, `n_prs_que_tocaram`, `n_prs_total_da_janela`, `n_prs_ok_da_janela`; chave `repo_id`, `modulo`, `janela`), com uma linha por módulo do layout e por janela com snapshot.
 

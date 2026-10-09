@@ -86,6 +86,9 @@ O teste `tests/unit/test_architecture.py` lê os `import` de cada arquivo e falh
 | `AnalysisSink` (`analysis_sink.py`) | Grava tabelas e dá o caminho dos gráficos | `CsvAnalysisSink` |
 | `ChartRenderer` (`chart_renderer.py`) | Desenha gráficos descritos por dados | `MatplotlibChartRenderer` |
 | `StatisticalTests` (`statistical_tests.py`) | Descritivas, Spearman, tendência, OLS | `AnalysisStatistics` (scipy e statsmodels) |
+| `StudyAnalysisSource` (`study_analysis_source.py`) | Carrega `metricas_pr_sar`, `pr_arestas` e `metricas_modulo_janela` para as análises do protocolo | `StudyAnalysisLoader` |
+| `StudyStatistics` (`study_statistics.py`) | Soma `StatisticalTests` às portas `ClusteredRegression`, `MixedModels`, `ClusterBootstrap` e `StatisticalPower`: regressão com erro padrão agrupado por repositório, modelos mistos, bootstrap de repositórios, poder e atenuação | `AnalysisStatistics` (scipy, statsmodels e numpy) |
+| `RegressionResiduals` (`regression_residuals.py`) | Resíduo de um OLS com efeitos fixos categóricos (o SAR residual calculado em `compute-metrics`) | `StatsmodelsResiduals` |
 
 Os adapters HTTP do GitHub são decorators empilhados sobre a mesma interface; veja a página de [resiliência](resiliencia.md). As etapas estão descritas na página de [etapas](etapas.md).
 
