@@ -29,7 +29,7 @@ _QUERY: Final = (
     "{ defaultBranchRef { name target { __typename "
     f"... on Commit {{ history(first: {_PAGE}, until: $until) "
     "{ nodes { oid committedDate } } } "
-    "} } } } }"
+    "} } } }"
 )
 _COMMIT: Final = "Commit"
 _SLACK: Final = timedelta(seconds=1)
