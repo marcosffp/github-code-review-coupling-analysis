@@ -6,6 +6,7 @@ import pytest
 from revarq.config.loader import load_config
 from revarq.config.selection_config import SelectionConfig, SelectionMode
 from revarq.domain.criteria.funnel_thresholds import FunnelThresholds
+from revarq.domain.criteria.structure_thresholds import StructureThresholds
 from revarq.domain.errors import ConfigurationError
 from tests.fakes.app_config_builders import EXAMPLE_CONFIG
 
@@ -30,6 +31,8 @@ def test_selection_defaults_follow_the_protocol(tmp_path: Path) -> None:
     assert selection.list_dates == ()
     assert selection.excluded_repos_file is None
     assert selection.thresholds == FunnelThresholds()
+    assert selection.structure == StructureThresholds()
+    assert selection.pilot_prs == 20
 
 
 def test_selection_protocol_keys_are_loaded(tmp_path: Path) -> None:
@@ -75,3 +78,32 @@ def test_resolved_mode_depends_on_the_study_section() -> None:
     assert selection.resolved_mode(study_configured=False) is SelectionMode.PILOT
     pinned = SelectionConfig(mode=SelectionMode.PILOT)
     assert pinned.resolved_mode(study_configured=True) is SelectionMode.PILOT
+
+
+def test_structure_thresholds_and_pilot_size_are_loaded(tmp_path: Path) -> None:
+    extra = (
+        "min_modules = 5\nmax_modules = 40\nmax_module_share = 0.5\n"
+        "max_extraction_seconds = 90\npilot_prs = 10"
+    )
+
+    selection = load_config(_write(tmp_path, extra)).selection
+
+    assert selection.structure.min_modules == 5
+    assert selection.structure.max_modules == 40
+    assert selection.structure.max_module_share == 0.5
+    assert selection.structure.max_extraction_seconds == 90.0
+    assert selection.structure.min_retained_share == StructureThresholds().min_retained_share
+    assert selection.pilot_prs == 10
+
+
+@pytest.mark.parametrize(
+    ("line", "message"),
+    [
+        ("max_module_share = 1.5", r"selection: max_module_share"),
+        ("min_modules = 70", r"selection: min_modules"),
+        ("pilot_prs = 0", r"selection\.pilot_prs"),
+    ],
+)
+def test_invalid_structure_keys_name_the_key(tmp_path: Path, line: str, message: str) -> None:
+    with pytest.raises(ConfigurationError, match=message):
+        load_config(_write(tmp_path, line))

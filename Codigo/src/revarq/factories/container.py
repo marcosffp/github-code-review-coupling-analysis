@@ -38,6 +38,7 @@ from revarq.adapters.storage.contract_loader import CsvContractLoader
 from revarq.adapters.storage.excluded_repos_loader import load_excluded_repos
 from revarq.adapters.storage.pull_request_store import StoragePullRequestStore
 from revarq.adapters.storage.schema import Schema
+from revarq.adapters.storage.schemas.candidate_structure import CANDIDATE_STRUCTURE_SCHEMA
 from revarq.adapters.storage.schemas.candidates import CANDIDATES_SCHEMA
 from revarq.adapters.storage.schemas.candidates_funnel import CANDIDATE_FUNNEL_SCHEMA
 from revarq.adapters.storage.schemas.candidates_list import CANDIDATE_LIST_SCHEMA
@@ -89,6 +90,7 @@ from revarq.application.release_lookup import ReleaseLookup
 from revarq.application.roster import RepositoryRoster
 from revarq.application.run_metadata_recorder import RunMetadataRecorder
 from revarq.application.selection.candidate_list import CandidateListBuilder, candidate_query
+from revarq.application.selection.candidate_structure import CandidateStructureAssessor
 from revarq.application.selection.draw import DrawRepositories
 from revarq.application.selection.funnel_criteria import funnel_criteria
 from revarq.application.selection.funnel_evaluation import FunnelEvaluation, evaluate_funnel
@@ -101,6 +103,7 @@ from revarq.application.selection.shuffled_walk import (
     ShuffledWalk,
     WalkStores,
 )
+from revarq.application.selection.structure_measurer import StructureMeasurer
 from revarq.application.snapshot_source import SnapshotSource
 from revarq.application.stages.aggregate_coupling import AggregateCoupling, CouplingInputs
 from revarq.application.stages.aggregate_module_windows import (
@@ -108,6 +111,7 @@ from revarq.application.stages.aggregate_module_windows import (
     ModuleWindowInputs,
 )
 from revarq.application.stages.analyze import Analyze, StudySetup
+from revarq.application.stages.check_candidate_structure import StructureAssessor
 from revarq.application.stages.check_repository import CheckRepository
 from revarq.application.stages.collect_pull_requests import CollectPullRequests
 from revarq.application.stages.collect_releases import CollectReleases
@@ -248,6 +252,7 @@ class ContainerOverrides:
     search_tally: SearchTally | None = None
     snapshot_index: LastSnapshotIndex | None = None
     environment: RunEnvironmentProbe | None = None
+    structure_assessor: StructureAssessor | None = None
 
 
 def _synchronized_reader[R](reader: RecordReader[R]) -> RecordReader[R]:
@@ -439,6 +444,7 @@ class Container:
             candidates=self._writer(CANDIDATES_SCHEMA),
             candidate_reader=self._reader(CANDIDATES_SCHEMA),
             funnel=self._writer(CANDIDATE_FUNNEL_SCHEMA),
+            structure=self._writer(CANDIDATE_STRUCTURE_SCHEMA),
             rejections=self._writer(CANDIDATE_REJECTIONS_SCHEMA),
             repositories={
                 member: _synchronized_writer(self.storage.writer(REPOS_SCHEMA, member.value))
@@ -483,7 +489,9 @@ class Container:
         info, counts = self._info_source, self._merged_counts
         pull_requests, commits = self._pull_request_source, self._commit_activity
         excluded = load_excluded_repos(selection.excluded_repos_file)
-        criteria = funnel_criteria(selection.thresholds)
+        criteria = funnel_criteria(selection.thresholds, selection.structure)
+        assessor = self._structure_assessor
+        window_commits = self._window_commit_source
 
         def evaluate(repo: RepoId, language: Language) -> FunnelEvaluation:
             evidence = GitHubFunnelEvidence(
@@ -498,10 +506,26 @@ class Container:
                 ai_agents=self._ai_agents,
                 excluded=excluded,
                 low_window_prs=selection.thresholds.low_window_prs,
+                structure=StructureMeasurer(
+                    repo, language, grid, window_commits, assessor.assess, selection.pilot_prs
+                ),
             )
             return evaluate_funnel(repo, language, evidence, criteria)
 
         return evaluate
+
+    @property
+    def _structure_assessor(self) -> StructureAssessor:
+        return _chosen(
+            self._overrides.structure_assessor,
+            lambda: CandidateStructureAssessor(
+                checkout=self.checkout,
+                layouts=FrozenLayoutFactory().for_language,
+                extractors=self.snapshot_extractors,
+                diff_lister=self._commit_diff_lister,
+                clock=self.clock,
+            ),
+        )
 
     def collect_releases(self) -> CollectReleases:
         count = self._config.selection.releases_per_repo

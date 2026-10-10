@@ -5,6 +5,7 @@ from typing import Protocol
 
 from revarq.domain.criteria.funnel_measures import FunnelMeasures
 from revarq.domain.models.repository_metadata import RepositoryMetadata
+from revarq.domain.models.structure_measures import StructureAssessment
 
 __all__ = ["FunnelEvidence"]
 
@@ -26,4 +27,8 @@ class FunnelEvidence(Protocol):
 
     def measures(self) -> FunnelMeasures:
         """As contagens do funil, a partir dos PRs e commits da janela (custo alto)."""
+        ...
+
+    def structure(self) -> StructureAssessment:
+        """Estrutura de módulos e extratibilidade (5.5 e 5.6): clona e extrai, o custo mais alto."""
         ...

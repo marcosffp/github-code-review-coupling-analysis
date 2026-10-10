@@ -225,9 +225,9 @@ O Plano 12 refaz a etapa 1 (`revarq-select-repos`) e a checagem por candidato (`
 |---|---|---|
 | Como escolhe | Mais estrelados por linguagem, sorteio de 24 (20 titulares e 4 reservas) | Lista de candidatos pela API (universo e atividade), salva com data em `candidatos_lista_<data>.csv`, **embaralhada com a semente 42** e percorrida em ordem até **25 TypeScript e 25 Python** |
 | Linguagens | TypeScript, Python e Java | TypeScript e Python (sem Java) |
-| Rejeições | Só `criterio_reprovado` em `selecao_candidatos_Pn.csv` | `candidatos_rejeitados.csv` com o critério, o valor, o limiar e a posição no percurso; todas as contagens do funil em `candidatos_funil` |
+| Rejeições | Só `criterio_reprovado` em `selecao_candidatos_Pn.csv` | `candidatos_rejeitados_<Pn>.csv` com o critério, o valor, o limiar e a posição no percurso; todas as contagens do funil em `candidatos_funil_<Pn>.csv` |
 | Os 46 do piloto | Não se aplica | Excluídos pela lista em `[selection] excluded_repos_file` (`Artefatos/repos_antigos.csv`) |
-| Estrutura e extratibilidade | C11 e C12 em `check-repo`, com promoção de reserva | Por candidato, no percurso (módulos, arestas, tempo e `git diff` em 20 PRs); quem reprova vai para as rejeições e o percurso segue |
+| Estrutura e extratibilidade | C11 e C12 em `check-repo`, com promoção de reserva | Por candidato, no percurso, como último critério (`estrutura`: módulos, arestas, tempo e `git diff` em até `pilot_prs` = 20 PRs, limiares em `[selection]`); as medidas ficam em `candidatos_estrutura_<Pn>.csv`, quem reprova vai para as rejeições e o percurso segue |
 | Lista que acaba | Aborta com a contagem | `exit 1` com orientação: ampliar a consulta (nova versão, com data) e continuar em ordem, **sem substituir à mão** e sem reembaralhar o que já foi avaliado |
 
 ### Divisão entre os integrantes

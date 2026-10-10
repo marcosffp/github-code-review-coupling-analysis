@@ -3,11 +3,13 @@ from revarq.application.selection.funnel_evaluation import evaluate_funnel
 from revarq.domain.criteria.funnel_thresholds import FunnelThresholds
 from revarq.domain.models.language import Language
 from revarq.domain.models.repo_id import RepoId
+from revarq.domain.models.structure_measures import StructureAssessment
 from tests.fakes.fake_funnel_evidence import (
     FakeFunnelEvidence,
     passing_measures,
     passing_metadata,
 )
+from tests.fakes.structure_builders import structure_measures
 
 _REPO = RepoId("psf", "requests")
 _CRITERIA = funnel_criteria(FunnelThresholds())
@@ -67,10 +69,57 @@ def test_the_first_failing_rule_in_order_wins() -> None:
     assert _evaluate(evidence).candidate.failed_criterion == "U5"
 
 
-def test_the_order_runs_metadata_rules_before_counts_and_counts_before_measures() -> None:
+def test_the_order_runs_metadata_then_counts_then_measures_and_the_structure_last() -> None:
     codes = [criterion.code for criterion in _CRITERIA]
 
     assert codes == [
         "U5", "U2", "U1", "U3", "U4", "U6", "A1", "A2", "A3",
-        "A4", "R1", "R2", "R3", "R4", "M1",
+        "A4", "R1", "R2", "R3", "R4", "M1", "estrutura",
     ]  # fmt: skip
+
+
+def test_an_accepted_candidate_records_its_structure_measures() -> None:
+    evidence = FakeFunnelEvidence()
+
+    result = _evaluate(evidence)
+
+    assert result.failure is None
+    assert result.structure is not None
+    assert (result.structure.passed, result.structure.module_count) == (True, 10)
+
+
+def test_a_candidate_that_fails_only_the_structure_is_rejected_with_value_and_threshold() -> None:
+    measures = structure_measures(module_count=3, retained_modules=3)
+    evidence = FakeFunnelEvidence(assessment=StructureAssessment(measures))
+
+    result = _evaluate(evidence)
+
+    assert result.candidate.failed_criterion == "estrutura"
+    assert result.failure is not None
+    assert (result.failure.value, result.failure.threshold) == ("3", ">= 8")
+    assert result.structure is not None
+    assert (result.structure.passed, result.structure.module_count) == (False, 3)
+    assert result.funnel.merged_prs == 2000  # as contagens do funil continuam gravadas
+
+
+def test_a_candidate_that_could_not_be_measured_is_rejected_with_the_failure() -> None:
+    evidence = FakeFunnelEvidence(assessment=StructureAssessment(None, "clone failed"))
+
+    result = _evaluate(evidence)
+
+    assert result.candidate.failed_criterion == "estrutura"
+    assert result.structure is not None
+    assert (result.structure.passed, result.structure.detail) == (
+        False,
+        "extraction failed: clone failed",
+    )
+
+
+def test_a_candidate_rejected_before_the_structure_never_clones_or_records_it() -> None:
+    evidence = FakeFunnelEvidence(funnel=passing_measures(bot_prs=900))
+
+    result = _evaluate(evidence)
+
+    assert result.candidate.failed_criterion == "R2"
+    assert "structure" not in evidence.calls
+    assert result.structure is None

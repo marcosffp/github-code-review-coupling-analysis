@@ -7,6 +7,8 @@ from typing import Any
 from revarq.domain.criteria.funnel_measures import FunnelMeasures
 from revarq.domain.models.repo_id import RepoId
 from revarq.domain.models.repository_metadata import RepositoryMetadata
+from revarq.domain.models.structure_measures import StructureAssessment
+from tests.fakes.structure_builders import structure_measures
 
 __all__ = ["NOW", "FakeFunnelEvidence", "passing_measures", "passing_metadata"]
 
@@ -56,6 +58,9 @@ class FakeFunnelEvidence:
     excluded: bool = False
     window_prs: int = 2000
     funnel: FunnelMeasures = field(default_factory=passing_measures)
+    assessment: StructureAssessment = field(
+        default_factory=lambda: StructureAssessment(structure_measures())
+    )
     calls: list[str] = field(default_factory=list)
 
     def metadata(self) -> RepositoryMetadata:
@@ -81,3 +86,10 @@ class FakeFunnelEvidence:
 
     def computed_measures(self) -> FunnelMeasures | None:
         return self.funnel if "measures" in self.calls else None
+
+    def structure(self) -> StructureAssessment:
+        self.calls.append("structure")
+        return self.assessment
+
+    def computed_structure(self) -> StructureAssessment | None:
+        return self.assessment if "structure" in self.calls else None

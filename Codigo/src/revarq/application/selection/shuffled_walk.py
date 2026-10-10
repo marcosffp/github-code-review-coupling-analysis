@@ -9,6 +9,7 @@ from revarq.application.stage_options import StageOptions
 from revarq.application.unit_of_work import RunSummary, UnitOfWorkRunner
 from revarq.domain.errors import ContractViolation, ListExhausted, RepositoryUnavailable
 from revarq.domain.models.candidate_record import DATA_ERROR, UNAVAILABLE, CandidateRecord
+from revarq.domain.models.candidate_structure_record import CandidateStructureRecord
 from revarq.domain.models.funnel_record import FunnelRecord
 from revarq.domain.models.language import Language
 from revarq.domain.models.member import Member
@@ -37,11 +38,12 @@ _ORIENTATION: Final = (
 
 @dataclass(frozen=True, slots=True)
 class WalkStores:
-    """Onde o percurso grava: veredito, funil, rejeições e os ``repos_<integrante>``."""
+    """Onde o percurso grava: veredito, funil, estrutura, rejeições e os ``repos_<integrante>``."""
 
     candidates: RecordWriter[CandidateRecord]
     candidate_reader: RecordReader[CandidateRecord]
     funnel: RecordWriter[FunnelRecord]
+    structure: RecordWriter[CandidateStructureRecord]
     rejections: RecordWriter[RejectionRecord]
     repositories: Mapping[Member, RecordWriter[RepositoryRecord]]
 
@@ -201,7 +203,7 @@ class ShuffledWalk:
                 )
             ]
         )
-        self._write(repo, evaluation.candidate, evaluation.funnel, rejection)
+        self._write(repo, evaluation.candidate, evaluation.funnel, rejection, evaluation.structure)
 
     def _save_terminal(self, repo: RepoId, language: Language, code: str, position: int) -> None:
         candidate = CandidateRecord(repo, language, False, code, None, None, None, None)
@@ -214,9 +216,13 @@ class ShuffledWalk:
         candidate: CandidateRecord,
         funnel: FunnelRecord,
         rejection: list[RejectionRecord],
+        structure: CandidateStructureRecord | None = None,
     ) -> None:
         stores = self._stores
         stores.funnel.replace_matching(lambda item: item.repo_id == repo, [funnel])
+        stores.structure.replace_matching(
+            lambda item: item.repo_id == repo, [] if structure is None else [structure]
+        )
         stores.rejections.replace_matching(lambda item: item.repo_id == repo, rejection)
         # o veredito vai por último: é ele que o percurso relê ao retomar
         stores.candidates.replace_matching(lambda item: item.repo_id == repo, [candidate])

@@ -5,25 +5,34 @@ from pathlib import Path
 
 import pytest
 
+from revarq.adapters.storage.schemas.candidate_structure import CANDIDATE_STRUCTURE_SCHEMA
+from revarq.adapters.storage.schemas.candidates_rejected import CANDIDATE_REJECTIONS_SCHEMA
 from revarq.adapters.storage.schemas.repos import REPOS_SCHEMA
 from revarq.application.selection.shuffled_walk import ShuffledWalk
+from revarq.application.selection.structure_probe import StructureProbe
 from revarq.application.stage_options import StageOptions
 from revarq.application.stages.select_repositories import SelectRepositories
 from revarq.config.app_config import AppConfig
 from revarq.config.loader import load_config
 from revarq.domain.errors import ConfigurationError, ListExhausted
 from revarq.domain.models.candidate_list_entry import CandidateQuery
+from revarq.domain.models.changed_file import ChangedFile
 from revarq.domain.models.commit_counts import CommitCounts
+from revarq.domain.models.commit_point import CommitPoint
 from revarq.domain.models.language import Language
 from revarq.domain.models.member import Member
 from revarq.domain.models.pull_request import PullRequest
 from revarq.domain.models.repo_id import RepoId
 from revarq.domain.models.repository_metadata import RepositoryMetadata
+from revarq.domain.models.sha import Sha
+from revarq.domain.models.structure_measures import StructureAssessment
 from revarq.factories.container import Container, ContainerOverrides
 from tests.fakes.app_config_builders import EXAMPLE_CONFIG
+from tests.fakes.builders import pull_request
 from tests.fakes.fake_clock import FakeClock
 from tests.fakes.fake_funnel_evidence import passing_metadata
 from tests.fakes.scenario import Scenario
+from tests.fakes.structure_builders import structure_measures
 
 _RELAXED = """
 min_window_prs = 0
@@ -86,10 +95,27 @@ class _PullRequests:
         *,
         known: Collection[int] = (),
     ) -> tuple[PullRequest, ...]:
-        return ()
+        return (pull_request(files=(ChangedFile("pkg/a.py", 1, 0),)),)
 
 
-def _overrides(search: _Search) -> ContainerOverrides:
+class _WindowCommits:
+    def last_commit_until(self, repo: RepoId, moment: datetime) -> CommitPoint:
+        return CommitPoint(Sha("a" * 40), moment)
+
+
+class _Assessor:
+    """Aprova a estrutura, salvo os repositórios de ``weak``."""
+
+    def __init__(self, weak: frozenset[RepoId] = frozenset()) -> None:
+        self.weak = weak
+
+    def assess(self, probe: StructureProbe) -> StructureAssessment:
+        if probe.repo in self.weak:
+            return StructureAssessment(None, "clone failed")
+        return StructureAssessment(structure_measures(probe.language))
+
+
+def _overrides(search: _Search, assessor: _Assessor | None = None) -> ContainerOverrides:
     pilot = Scenario()
     return ContainerOverrides(
         clock=FakeClock(),
@@ -100,6 +126,8 @@ def _overrides(search: _Search) -> ContainerOverrides:
         commit_activity=_Commits(),
         info=_Info(),
         pull_requests=_PullRequests(),
+        window_commits=_WindowCommits(),
+        structure_assessor=assessor or _Assessor(),
     )
 
 
@@ -169,3 +197,19 @@ def test_the_used_repositories_are_dropped_from_the_list(tmp_path: Path) -> None
         pytest.raises(ListExhausted, match="2 accepted of 3"),  # restam 2 por linguagem
     ):
         container.select_repositories().run(StageOptions())
+
+
+def test_the_structure_gate_is_the_last_criterion_of_the_walk(tmp_path: Path) -> None:
+    config = _config(tmp_path, f"target_per_language = 2\n{_RELAXED}")
+    names = [f"{prefix}-{number:02d}" for prefix in ("py", "ty") for number in range(6)]
+    assessor = _Assessor(frozenset(RepoId("acme", name) for name in names))
+
+    with Container(config, {}, _overrides(_Search(6), assessor)) as container:
+        with pytest.raises(ListExhausted, match="0 accepted of 2"):
+            container.select_repositories().run(StageOptions())
+        rejected = container.storage.reader(CANDIDATE_REJECTIONS_SCHEMA, "P1").read_all()
+        measured = container.storage.reader(CANDIDATE_STRUCTURE_SCHEMA, "P1").read_all()
+
+    assert {r.criterion for r in rejected} == {"estrutura"}
+    assert len(rejected) == len(measured) == 12
+    assert {row.passed for row in measured} == {False}

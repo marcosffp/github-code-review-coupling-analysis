@@ -10,10 +10,10 @@ from dataclasses import dataclass
 from typing import Final, Protocol
 
 from revarq.application.selection.structure_probe import StructureProbe
+from revarq.application.selection.structure_record import structure_record
 from revarq.domain.criteria.criterion import CriterionResult
 from revarq.domain.criteria.structure_criterion import StructureCriterion
 from revarq.domain.models.candidate_structure_record import CandidateStructureRecord
-from revarq.domain.models.language import Language
 from revarq.domain.models.structure_measures import StructureAssessment
 from revarq.ports.run_logger import RunLogger
 from revarq.ports.storage import RecordWriter
@@ -81,34 +81,9 @@ class CheckCandidateStructure:
     def check(self, probe: StructureProbe) -> CandidateStructureVerdict:
         evidence = ProbeEvidence(self._assessor, probe)
         result = self._criterion.evaluate(evidence)
-        record = _record(probe, evidence.structure(), result)
+        record = structure_record(probe.repo, probe.language, evidence.structure(), result)
         repo = probe.repo
         self._writer.replace_matching(lambda row: row.repo_id == repo, [record])
         if not result.passed:
             self._logger.failure(repo.value, f"{result.code}: {result.detail}")
         return CandidateStructureVerdict(record, result)
-
-
-def _record(
-    probe: StructureProbe, assessment: StructureAssessment, result: CriterionResult
-) -> CandidateStructureRecord:
-    measures = assessment.measures
-    if measures is None:
-        return CandidateStructureRecord(
-            probe.repo, probe.language, False, result.detail, *(None,) * 8
-        )
-    is_python = measures.language is Language.PYTHON
-    return CandidateStructureRecord(
-        probe.repo,
-        probe.language,
-        result.passed,
-        result.detail,
-        measures.module_count,
-        measures.largest_module_share,
-        measures.cross_edge_share,
-        measures.retained_share,
-        measures.edge_coverage if is_python else None,
-        None if is_python else measures.unresolved_ratio,
-        measures.extraction_seconds,
-        measures.diff_agreement,
-    )

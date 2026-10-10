@@ -14,6 +14,7 @@ from revarq.domain.errors import (
     TransientError,
 )
 from revarq.domain.models.candidate_record import CandidateRecord
+from revarq.domain.models.candidate_structure_record import CandidateStructureRecord
 from revarq.domain.models.funnel_record import FunnelRecord
 from revarq.domain.models.language import Language
 from revarq.domain.models.member import Member
@@ -56,6 +57,7 @@ class _Harness:
         self.ports = SharedPorts()
         self.candidates: InMemoryRecords[CandidateRecord] = InMemoryRecords()
         self.funnel: InMemoryRecords[FunnelRecord] = InMemoryRecords()
+        self.structure: InMemoryRecords[CandidateStructureRecord] = InMemoryRecords()
         self.rejections: InMemoryRecords[RejectionRecord] = InMemoryRecords()
         self.rosters = {
             member: InMemoryRecords[RepositoryRecord]() for member in (*Member, *self.members)
@@ -67,6 +69,7 @@ class _Harness:
             candidates=synchronized_writer(self.candidates),
             candidate_reader=synchronized_reader(self.candidates),
             funnel=synchronized_writer(self.funnel),
+            structure=synchronized_writer(self.structure),
             rejections=synchronized_writer(self.rejections),
             repositories={m: synchronized_writer(self.rosters[m]) for m in self.members},
         )

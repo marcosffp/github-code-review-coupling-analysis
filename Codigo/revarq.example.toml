@@ -76,7 +76,7 @@ stop_when_ready = false      # para quando já houver titulares e reservas por l
 
 ## Seleção do protocolo (Plano 12). As chaves abaixo são opcionais e estão comentadas: sem elas valem os padrões mostrados.
 ## mode = "protocol" segue a seção 5 do protocolo (lista de candidatos datada, embaralhada com run.seed e percorrida em ordem
-## até target_per_language aceitos por linguagem, com candidatos_rejeitados.csv); "pilot" mantém a seleção do piloto
+## até target_per_language aceitos por linguagem, com dados/candidatos_rejeitados_<integrante>.csv); "pilot" mantém a seleção do piloto
 ## (C1 a C12, sorteio de titulares e reservas, divisão por paridade). Sem mode, vale "protocol" quando [study] está configurado.
 ## Em "protocol", a divisão dos aceitos usa [run] members (padrão ["P1", "P2", "P3", "P4", "P5", "P6"]) e split = "round_robin":
 ## os aceitos, na ordem do percurso, vão um a um para cada integrante, separadamente por linguagem. Não há titular nem reserva.
@@ -86,32 +86,19 @@ stop_when_ready = false      # para quando já houver titulares e reservas por l
 # target_per_language = 25                    # aceitos por linguagem (meta 50 no total; o mínimo aceitável é 40)
 # excluded_repos_file = "../Artefatos/repos_antigos.csv"  # relativo a este arquivo; repo_id dos 46 repositórios do piloto, que ficam fora
 # split = "round_robin"                       # divisão dos aceitos entre os integrantes de [run] members
-## 5.2 atividade (universo da consulta)
-# min_history_months = 36                     # histórico mínimo
-# recent_commit_months = 6                    # commit nos últimos N meses
-# min_merged_prs_window = 1000                # PRs integrados na janela de estudo ([study]): mínimo
-# max_merged_prs_window = 8000                # e máximo
-# min_median_reviewed_per_window = 20         # [calibrar] mediana de PRs revisados por janela de 30 dias
-# low_window_reviewed_prs = 8                 # [calibrar] janela com menos PRs revisados que isto é "baixa"
-# max_low_window_ratio = 0.10                 # [calibrar] fração máxima de janelas baixas
-## 5.3 cultura de revisão
-# min_human_review_ratio = 0.60               # PRs de autor humano com review ou comentário de outro humano
-# max_bot_or_ai_ratio = 0.20                  # bots e agentes de IA (estrito)
-# max_commits_without_pr_ratio = 0.30         # [calibrar] commits sem PR
-# min_inline_comment_ratio = 0.20             # [calibrar] entre os PRs revisados, com >= 1 comentário inline: mínimo
-# max_inline_comment_ratio = 0.80             # [calibrar] e máximo
-## 5.4 método de merge
-# min_merge_or_squash_ratio = 0.80            # PRs por merge commit ou squash (unknown conta como não conforme só acima de 20%)
-## 5.5 e 5.6 estrutura e extratibilidade (por candidato, piloto de 1 snapshot e 20 PRs)
+## Os cortes de 5.1 a 5.4 (funil) são os do bloco anterior, com os mesmos nomes (min_window_prs, max_bot_ratio, ...).
+## 5.5 e 5.6 estrutura e extratibilidade: último critério do percurso, só roda para o candidato que passou em todo o funil.
+## Piloto por candidato: o primeiro e o último snapshot da grade de [study] e até pilot_prs PRs (com pai, merge e lista de arquivos).
+## O resultado de cada candidato medido fica em dados/candidatos_estrutura_<integrante>.csv; o que reprova vai para dados/candidatos_rejeitados_<integrante>.csv.
 # min_modules = 8                             # módulos no último snapshot: mínimo
 # max_modules = 60                            # e máximo
-# max_module_file_share = 0.40                # nenhum módulo com mais desta fração dos arquivos de produção
-# min_cross_module_edge_ratio = 0.20          # [calibrar] arestas que cruzam fronteira de módulo
-# min_module_overlap_ratio = 0.80             # módulos do último snapshot que já têm arquivos no primeiro
-# min_python_edge_file_ratio = 0.90           # Python: arquivos com import interno que têm >= 1 aresta de saída
-# max_unresolved_ratio = 0.3                  # TypeScript: razão de não resolvidos / medidos
-# max_extraction_seconds_per_commit = 60      # tempo de extração por commit
-# min_diff_agreement_ratio = 0.90             # git diff --name-only pai merge igual à lista de arquivos do PR
+# max_module_share = 0.40                     # nenhum módulo com mais desta fração dos arquivos de produção
+# min_cross_edge_share = 0.20                 # [calibrar] arestas que cruzam fronteira de módulo
+# min_retained_share = 0.80                   # módulos do último snapshot que já têm arquivos no primeiro
+# min_edge_coverage = 0.90                    # Python: arquivos com import interno que têm >= 1 aresta de saída
+# max_unresolved_ratio = 0.30                 # TypeScript: razão de não resolvidos / arestas medidas
+# max_extraction_seconds = 60                 # tempo de extração por commit (o maior dos dois snapshots)
+# min_diff_agreement = 0.90                   # git diff --name-only pai merge igual à lista de arquivos do PR
 # pilot_prs = 20                              # PRs do piloto por candidato
 
 [criteria]                   # limiares de C1 a C12 (padrões do plano piloto)

@@ -6,6 +6,7 @@ from enum import StrEnum
 from pathlib import Path
 
 from revarq.domain.criteria.funnel_thresholds import FunnelThresholds
+from revarq.domain.criteria.structure_thresholds import StructureThresholds
 from revarq.domain.errors import ConfigurationError
 
 __all__ = ["SelectionConfig", "SelectionMode"]
@@ -24,7 +25,9 @@ class SelectionMode(StrEnum):
 @dataclass(frozen=True, slots=True)
 class SelectionConfig:
     """``mode`` vazio vale ``protocol`` quando ``[study]`` está configurado e ``pilot`` senão
-    (veja ``resolved_mode``). Os limiares do funil (``thresholds``) vêm do protocolo."""
+    (veja ``resolved_mode``). Os limiares do funil
+    (``thresholds``) e os da estrutura (``structure``) vêm do protocolo; ``pilot_prs`` é o número
+    de PRs do piloto estrutural por candidato."""
 
     search_limit: int = 1000
     starters_per_language: int = 20
@@ -39,6 +42,8 @@ class SelectionConfig:
     list_dates: tuple[date, ...] = ()
     excluded_repos_file: Path | None = None
     thresholds: FunnelThresholds = field(default_factory=FunnelThresholds)
+    structure: StructureThresholds = field(default_factory=StructureThresholds)
+    pilot_prs: int = 20
 
     def __post_init__(self) -> None:
         for name in (
@@ -48,6 +53,7 @@ class SelectionConfig:
             "releases_per_repo",
             "delta_sample_size",
             "target_per_language",
+            "pilot_prs",
         ):
             _require_minimum(f"selection.{name}", getattr(self, name), 1)
         _require_minimum("selection.list_min_stars", self.list_min_stars, 0)

@@ -24,15 +24,20 @@ from revarq.domain.criteria.funnel_universe import (
     PrimaryLanguageShareCriterion,
     SelfContainedCriterion,
 )
+from revarq.domain.criteria.structure_criterion import StructureCriterion
+from revarq.domain.criteria.structure_thresholds import StructureThresholds
 
 __all__ = ["funnel_criteria"]
 
 
-def funnel_criteria(thresholds: FunnelThresholds) -> tuple[Criterion[FunnelEvidence], ...]:
+def funnel_criteria(
+    thresholds: FunnelThresholds, structure: StructureThresholds | None = None
+) -> tuple[Criterion[FunnelEvidence], ...]:
     """U5, U2, U1, U3, U4, U6 (metadados), A1, A2, A3 (uma contagem), depois A4, R1 a R4 e M1.
 
-    Os últimos sete usam as contagens do funil, que baixam os PRs da janela e são o custo
-    alto: só chegam até lá os candidatos que passaram em todos os anteriores.
+    Os sete seguintes usam as contagens do funil, que baixam os PRs da janela e são o custo
+    alto: só chegam até lá os candidatos que passaram em todos os anteriores. O último é a
+    estrutura (5.5 e 5.6), que clona e extrai: só roda para quem passou em todo o resto.
     """
     return (
         DisjointFromUsedCriterion(),
@@ -50,4 +55,5 @@ def funnel_criteria(thresholds: FunnelThresholds) -> tuple[Criterion[FunnelEvide
         CommitsWithoutPullRequestCriterion(thresholds),
         InlineCommentShareCriterion(thresholds),
         MergeMethodCriterion(thresholds),
+        StructureCriterion(structure),
     )

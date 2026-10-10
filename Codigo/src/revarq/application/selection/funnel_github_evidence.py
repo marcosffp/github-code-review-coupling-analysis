@@ -5,10 +5,12 @@ from datetime import datetime
 from functools import cached_property
 
 from revarq.application.selection.funnel_measurement import measure_funnel
+from revarq.application.selection.structure_measurer import StructureMeasurer
 from revarq.domain.criteria.funnel_measures import FunnelMeasures
 from revarq.domain.models.pull_request import PullRequest
 from revarq.domain.models.repo_id import RepoId
 from revarq.domain.models.repository_metadata import RepositoryMetadata
+from revarq.domain.models.structure_measures import StructureAssessment
 from revarq.domain.rules.ai_agent_detector import AiAgentDetector
 from revarq.domain.rules.bot_detector import BotDetector
 from revarq.domain.rules.fixed_window_grid import FixedWindowGrid
@@ -40,6 +42,7 @@ class GitHubFunnelEvidence:
         ai_agents: AiAgentDetector,
         excluded: Collection[RepoId],
         low_window_prs: int,
+        structure: StructureMeasurer,
     ) -> None:
         self._repo = repo
         self._info = info
@@ -52,6 +55,7 @@ class GitHubFunnelEvidence:
         self._ai_agents = ai_agents
         self._excluded = frozenset(excluded)
         self._low_window_prs = low_window_prs
+        self._structure = structure
 
     def metadata(self) -> RepositoryMetadata:
         return self._metadata
@@ -68,6 +72,9 @@ class GitHubFunnelEvidence:
     def measures(self) -> FunnelMeasures:
         return self._measures
 
+    def structure(self) -> StructureAssessment:
+        return self._structure_assessment
+
     def computed_window_pr_count(self) -> int | None:
         """A contagem barata, se algum critério já a pediu; nunca faz chamadas."""
         return self.__dict__.get("_window_pr_count")
@@ -75,6 +82,10 @@ class GitHubFunnelEvidence:
     def computed_measures(self) -> FunnelMeasures | None:
         """As contagens, se algum critério já as pediu; nunca faz chamadas."""
         return self.__dict__.get("_measures")
+
+    def computed_structure(self) -> StructureAssessment | None:
+        """A avaliação estrutural, se algum critério já a pediu; nunca clona."""
+        return self.__dict__.get("_structure_assessment")
 
     @cached_property
     def _metadata(self) -> RepositoryMetadata:
@@ -106,3 +117,7 @@ class GitHubFunnelEvidence:
             self._commits.commit_counts(self._repo, start, end),
             self._low_window_prs,
         )
+
+    @cached_property
+    def _structure_assessment(self) -> StructureAssessment:
+        return self._structure.measure(self._prs)

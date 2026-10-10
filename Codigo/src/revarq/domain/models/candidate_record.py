@@ -21,6 +21,7 @@ _PROTOCOL_CODES = frozenset(
     | {f"A{n}" for n in range(1, 5)}
     | {f"R{n}" for n in range(1, 5)}
     | {"M1"}
+    | {"estrutura"}  # StructureCriterion.code (5.5 e 5.6)
 )
 _CRITERION_CODES = _PILOT_CODES | _PROTOCOL_CODES
 # Resultados terminais que não são critérios de aceitação: o repositório sumiu do GitHub

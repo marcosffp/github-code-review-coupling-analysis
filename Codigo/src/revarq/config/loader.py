@@ -19,6 +19,7 @@ from revarq.config.study_config import StudyConfig
 from revarq.config.toml_section import TomlSection
 from revarq.domain.criteria.acceptance_thresholds import AcceptanceThresholds
 from revarq.domain.criteria.funnel_thresholds import FunnelThresholds
+from revarq.domain.criteria.structure_thresholds import StructureThresholds
 from revarq.domain.errors import ConfigurationError, ContractViolation
 from revarq.domain.inference.analysis_settings import AnalysisSettings
 from revarq.domain.models.language import Language
@@ -143,6 +144,8 @@ def _parse_selection(section: TomlSection, base_dir: Path) -> SelectionConfig:
         list_dates=_list_dates(section),
         excluded_repos_file=_excluded_file(section, base_dir),
         thresholds=_parse_funnel_thresholds(section),
+        structure=_parse_structure_thresholds(section),
+        pilot_prs=_optional_integer(section, "pilot_prs", defaults.pilot_prs),
     )
 
 
@@ -178,6 +181,22 @@ def _parse_funnel_thresholds(section: TomlSection) -> FunnelThresholds:
             values[field.name] = section.number(field.name)
     try:
         return FunnelThresholds(**values)
+    except ContractViolation as error:
+        raise ConfigurationError(f"selection: {error}") from error
+
+
+def _parse_structure_thresholds(section: TomlSection) -> StructureThresholds:
+    defaults = StructureThresholds()
+    values: dict[str, Any] = {}
+    for field in fields(StructureThresholds):
+        if not section.has(field.name):
+            continue
+        if isinstance(getattr(defaults, field.name), int):
+            values[field.name] = section.integer(field.name)
+        else:
+            values[field.name] = section.number(field.name)
+    try:
+        return StructureThresholds(**values)
     except ContractViolation as error:
         raise ConfigurationError(f"selection: {error}") from error
 
