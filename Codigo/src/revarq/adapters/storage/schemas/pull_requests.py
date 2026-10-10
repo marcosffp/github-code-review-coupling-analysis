@@ -3,6 +3,7 @@
 from typing import Final
 
 from revarq.adapters.storage.codecs.enum_codec import EnumCodec
+from revarq.adapters.storage.codecs.member_codec import MemberCodec
 from revarq.adapters.storage.codecs.shared import (
     FLAG,
     HOURS,
@@ -18,7 +19,6 @@ from revarq.adapters.storage.codecs.shared import (
 )
 from revarq.adapters.storage.column import Column
 from revarq.adapters.storage.schema import Schema
-from revarq.domain.models.member import Member
 from revarq.domain.models.pull_request_record import PullRequestRecord
 from revarq.domain.models.pull_request_type import PullRequestType
 from revarq.domain.rules.merge_method import MergeMethod
@@ -32,7 +32,7 @@ PULL_REQUESTS_SCHEMA: Final = Schema(
     columns=(
         Column("repo_id", "repo_id", REPO_ID),
         Column("pr_id", "pr_id", INTEGER),
-        Column("integrante", "member", EnumCodec(Member)),
+        Column("integrante", "member", MemberCodec()),
         Column("janela", "window", WINDOW_INDEX, optional=True),
         Column("created_at", "created_at", UTC_DATETIME),
         Column("merged_at", "merged_at", UTC_DATETIME),

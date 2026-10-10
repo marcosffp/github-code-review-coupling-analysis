@@ -5,6 +5,7 @@ from pathlib import Path
 import revarq.adapters.storage.schemas as schemas_package
 from revarq.adapters.storage.csv.csv_storage_backend import CsvStorageBackend
 from revarq.adapters.storage.schema import Schema
+from revarq.adapters.storage.schemas.candidates_list import CANDIDATE_LIST_SCHEMA
 from revarq.adapters.storage.schemas.progress import PROGRESS_SCHEMA
 from revarq.adapters.storage.schemas.releases import RELEASES_SCHEMA
 from revarq.adapters.storage.schemas.repos import REPOS_SCHEMA
@@ -32,7 +33,7 @@ def _files(backend: CsvStorageBackend, tmp_path: Path, member: Member) -> dict[s
 def test_every_declared_schema_but_the_checkpoint_is_exported() -> None:
     exported = {schema.name for schema in EXPORTED_SCHEMAS}
 
-    assert exported == _declared_schemas() - {PROGRESS_SCHEMA.name}
+    assert exported == _declared_schemas() - {PROGRESS_SCHEMA.name, CANDIDATE_LIST_SCHEMA.name}
 
 
 def test_there_is_a_file_per_member_plus_the_consolidated_and_the_final(tmp_path: Path) -> None:

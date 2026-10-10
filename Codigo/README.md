@@ -4,7 +4,7 @@ Pipeline de coleta e análise do estudo "atividade de revisão de código × aco
 
 Cada etapa é um comando (`revarq-*`). As etapas só se comunicam por arquivos CSV, e rodar uma etapa de novo é seguro: ela retoma de onde parou e não duplica linhas.
 
-A definição do estudo do piloto (critérios C1 a C12, janelas, contrato de dados e decisões D1 a D8) está em [`../Artefatos/plano_piloto.md`](../Artefatos/plano_piloto.md). Estas páginas descrevem o que o código faz hoje, que já inclui as correções da coleta (Plano 9), a medição nova (Plano 10) e o SAR e a análise do protocolo (Plano 11). **Para quem vai coletar: comece por [`docs/mudancas_da_coleta.md`](docs/mudancas_da_coleta.md)**, que resume o que mudou em relação ao piloto, como começar uma pasta de dados nova e o que ainda não está pronto.
+A definição do estudo do piloto (critérios C1 a C12, janelas, contrato de dados e decisões D1 a D8) está em [`../Artefatos/plano_piloto.md`](../Artefatos/plano_piloto.md). Estas páginas descrevem o que o código faz hoje, que já inclui as correções da coleta (Plano 9), a medição nova (Plano 10), o SAR e a análise do protocolo (Plano 11) e a seleção do protocolo (Plano 12). **Para quem vai coletar: comece por [`docs/mudancas_da_coleta.md`](docs/mudancas_da_coleta.md)**, que resume o que mudou em relação ao piloto, como começar uma pasta de dados nova e o que ainda não está pronto.
 
 ## Estado do projeto
 
@@ -54,11 +54,11 @@ Seções de `revarq.example.toml`:
 
 | Seção | O que configura |
 |---|---|
-| `[run]` | Integrante (`member`), pasta de dados (`data_dir`), semente dos sorteios (`seed`, padrão 42), threads por etapa (`jobs`, de 1 a 32, padrão 1) e, opcionalmente, o arquivo da tabela de `tipo_pr` (`pr_type_table`, ver `tipo_pr.example.toml`). |
+| `[run]` | Integrante (`member`), integrantes entre os quais a seleção do protocolo divide os repositórios (`members`, padrão `P1` a `P6`), pasta de dados (`data_dir`), semente dos sorteios (`seed`, padrão 42), threads por etapa (`jobs`, de 1 a 32, padrão 1) e, opcionalmente, o arquivo da tabela de `tipo_pr` (`pr_type_table`, ver `tipo_pr.example.toml`). |
 | `[storage]` | Backend de armazenamento (`adapter`). `sqlite` (padrão do exemplo: um arquivo `revarq_<sufixo>.sqlite` por integrante dentro de `data_dir`, indicado para o censo; veja a [arquitetura](docs/arquitetura.md)) ou `csv` (um arquivo por schema e por integrante; cada PR gravado reescreve arquivos inteiros, então não escala para o censo). `revarq-export-csv` gera os CSVs a partir de qualquer um dos dois. |
 | `[github]` | Variável dos tokens, URLs da API, piso de rate limit, tentativas, tempo limite, tamanho da página de PRs. Subseções `[github.strategies]` (qual API cada consulta usa) e `[github.manifest_files]` (arquivos de build do critério C2). |
 | `[extractors]` | Versões do dependency-cruiser e do TypeScript, executáveis e tempos limite. |
-| `[selection]` | Quantos repositórios buscar, titulares, reservas, releases e PRs da amostra de ΔI (`delta_sample_size`). A coleta traz todos os PRs integrados, então não há mais `prs_per_repo` (a chave é recusada). |
+| `[selection]` | Quantos repositórios buscar, titulares, reservas, releases e PRs da amostra de ΔI (`delta_sample_size`). Plano 12: `mode` (`protocol` ou `pilot`), `target_per_language` (25), `excluded_repos_file` (a lista dos 46 do piloto, `../Artefatos/repos_antigos.csv`), `split` (`round_robin`) e os limiares da seção 5 do protocolo (funil: `min_window_prs`, `max_bot_ratio` etc.; estrutura, o último critério: `min_modules`, `max_modules`, `max_module_share`, `min_cross_edge_share`, `min_retained_share`, `min_edge_coverage`, `max_unresolved_ratio`, `max_extraction_seconds`, `min_diff_agreement`, e `pilot_prs` para o tamanho do piloto); no modo `protocol` a etapa 1 embaralha a lista de candidatos com a semente 42, percorre até 25 por linguagem e grava `dados/candidatos_rejeitados_Pn.csv`, `candidatos_funil_Pn.csv` e `candidatos_estrutura_Pn.csv` (veja [etapas](docs/etapas.md) e [mudanças da coleta](docs/mudancas_da_coleta.md#seleção-do-protocolo-plano-12)). A coleta traz todos os PRs integrados, então não há mais `prs_per_repo` (a chave é recusada). |
 | `[criteria]` | Limiares dos critérios C1 a C12. |
 | `[bots]` | Logins extras tratados como bot (`extra_logins`) e logins de agentes de IA, além da lista padrão (`ai_agent_logins`). |
 | `[study]` | Opcional (vem comentada no exemplo). Parâmetros da medição do protocolo v2: `window_end` (data ISO do último dia da grade de janelas fixas, obrigatória só para as etapas novas e sem padrão), `window_days` (30), `window_count` (24) e os cortes `unresolved_ratio_max` (0,3), `diff_local_gate_prs` (100), `diff_local_min_agreement` (0,95) e `large_pr_files` (100); os marcados `[calibrar]` no exemplo são propostas a confirmar pelo piloto. Sem a seção, o pipeline do piloto roda como antes. Com `window_end`, os scripts de orquestração passam a rodar também as etapas da medição nova. |
@@ -345,7 +345,7 @@ Codigo/
 
 ## Documentação
 
-- [Mudanças da coleta](docs/mudancas_da_coleta.md): o que mudou em relação ao piloto, a medição nova (Plano 10), o SAR por ranks e a análise do protocolo (Plano 11), como começar uma coleta nova, rate limit, os limites conhecidos e o que falta.
+- [Mudanças da coleta](docs/mudancas_da_coleta.md): o que mudou em relação ao piloto, a medição nova (Plano 10), o SAR por ranks e a análise do protocolo (Plano 11), a seleção do protocolo (Plano 12), como começar uma coleta nova, rate limit, os limites conhecidos e o que falta.
 - [Arquitetura](docs/arquitetura.md): camadas, portas, factories, o adaptador SQLite e como criar um adapter novo.
 - [Etapas](docs/etapas.md): o que cada uma das 11 etapas e as seis da medição nova lê, escreve e decide, e a ordem de execução.
 - [Resiliência](docs/resiliencia.md): cadeia HTTP, checkpoint por unidade e por PR, controle de qualidade, `--force`, `--only` e o que fazer quando algo cai.

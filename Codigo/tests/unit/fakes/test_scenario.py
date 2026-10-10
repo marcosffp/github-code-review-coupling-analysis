@@ -165,7 +165,7 @@ def _criteria() -> list[RepositoryCriterion]:
     ]
 
 
-def _evaluator() -> CriteriaEvaluator:
+def _evaluator() -> CriteriaEvaluator[RepositoryEvidence]:
     return CriteriaEvaluator(_criteria())
 
 

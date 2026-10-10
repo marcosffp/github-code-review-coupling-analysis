@@ -1,9 +1,11 @@
 # Copie para revarq.toml (ignorado pelo git) e ajuste "member".
 
 [run]
-member = "P1"            # P1 a P6
+member = "P1"            # P1 a P6 (ou um nome de members)
+# members = ["P1", "P2", "P3", "P4", "P5", "P6"]  # Plano 12: integrantes entre os quais os aceitos são divididos (padrão: P1 a P6)
 data_dir = "../dados_coleta"  # relativo a este arquivo; a coleta nova usa uma pasta nova (../dados é do piloto)
 seed = 42                # semente de todos os sorteios
+# members = ["P1", "P2", "P3", "P4", "P5", "P6"]  # integrantes do grupo, na ordem do rodízio da seleção; "member" deve estar na lista
 jobs = 1                 # threads por etapa (1 a 32); --jobs N na linha de comando sobrepõe
 # pr_type_table = "tipo_pr.toml"  # opcional: tabela de tipos de PR (ver tipo_pr.example.toml)
 
@@ -47,6 +49,57 @@ reserves_per_language = 4   # reservas por linguagem
 releases_per_repo = 6       # releases estáveis sorteadas por repositório (define as janelas)
 delta_sample_size = 3       # PRs da amostra de ΔI por repositório (escolhidos entre os elegíveis; a coleta traz todos os PRs)
 stop_when_ready = false      # para quando já houver titulares e reservas por linguagem
+## Seleção do protocolo (seção 5): vale com [study] configurado, ou com mode = "protocol". Os cortes
+## abaixo são as propostas do protocolo (os marcados [calibrar] são a confirmar pelo piloto).
+# mode = "protocol"          # "protocol" (padrão com [study]) ou "pilot" (sorteio do piloto, C1 a C12)
+# target_per_language = 25   # aceitos por linguagem; o percurso da lista embaralhada para neste número
+# split = "round_robin"      # divisão dos aceitos entre os integrantes de [run] members
+# list_min_stars = 100       # pré-filtro da consulta que gera a lista (reduz o universo pesquisado)
+# list_dates = ["2026-10-08"] # versões datadas da lista, em ordem; ampliar = acrescentar uma data nova
+# excluded_repos_file = "../Artefatos/repos_antigos.csv"  # repositórios já usados (disjunção, U5)
+# min_primary_language_share = 0.70   # U1: parcela da linguagem principal, em bytes
+# max_vendored_ratio = 0.30           # U6: com .gitmodules, parcela de vendor/ e third_party/
+# excluded_words = ["awesome", "list", "docs"]  # U3: palavras no nome, tópicos e descrição
+# min_history_months = 36             # A1
+# max_inactive_months = 6             # A2
+# min_window_prs = 1000               # A3
+# max_window_prs = 8000               # A3
+# min_median_reviewed_per_window = 20 # A4 [calibrar]
+# low_window_prs = 8                  # A4 [calibrar]: janela com menos PRs revisados do que isto é fraca
+# max_low_window_fraction = 0.10      # A4 [calibrar]
+# min_human_review_ratio = 0.60       # R1
+# max_bot_ratio = 0.20                # R2: estritamente abaixo
+# max_commits_without_pr_ratio = 0.30 # R3 [calibrar]: estritamente abaixo
+# min_inline_ratio = 0.20             # R4 [calibrar]
+# max_inline_ratio = 0.80             # R4 [calibrar]
+# min_conforming_merge_ratio = 0.80   # M1: merge commit ou squash inferidos
+
+## Seleção do protocolo (Plano 12). As chaves abaixo são opcionais e estão comentadas: sem elas valem os padrões mostrados.
+## mode = "protocol" segue a seção 5 do protocolo (lista de candidatos datada, embaralhada com run.seed e percorrida em ordem
+## até target_per_language aceitos por linguagem, com dados/candidatos_rejeitados_<integrante>.csv); "pilot" mantém a seleção do piloto
+## (C1 a C12, sorteio de titulares e reservas, divisão por paridade). Sem mode, vale "protocol" quando [study] está configurado.
+## Em "protocol", a divisão dos aceitos usa [run] members (padrão ["P1", "P2", "P3", "P4", "P5", "P6"]) e split = "round_robin":
+## os aceitos, na ordem do percurso, vão um a um para cada integrante, separadamente por linguagem. Não há titular nem reserva.
+## Os cortes marcados [calibrar] são propostas do protocolo que viraram padrão, a confirmar com dados reais.
+# [selection]
+# mode = "protocol"                           # "protocol" ou "pilot"
+# target_per_language = 25                    # aceitos por linguagem (meta 50 no total; o mínimo aceitável é 40)
+# excluded_repos_file = "../Artefatos/repos_antigos.csv"  # relativo a este arquivo; repo_id dos 46 repositórios do piloto, que ficam fora
+# split = "round_robin"                       # divisão dos aceitos entre os integrantes de [run] members
+## Os cortes de 5.1 a 5.4 (funil) são os do bloco anterior, com os mesmos nomes (min_window_prs, max_bot_ratio, ...).
+## 5.5 e 5.6 estrutura e extratibilidade: último critério do percurso, só roda para o candidato que passou em todo o funil.
+## Piloto por candidato: o primeiro e o último snapshot da grade de [study] e até pilot_prs PRs (com pai, merge e lista de arquivos).
+## O resultado de cada candidato medido fica em dados/candidatos_estrutura_<integrante>.csv; o que reprova vai para dados/candidatos_rejeitados_<integrante>.csv.
+# min_modules = 8                             # módulos no último snapshot: mínimo
+# max_modules = 60                            # e máximo
+# max_module_share = 0.40                     # nenhum módulo com mais desta fração dos arquivos de produção
+# min_cross_edge_share = 0.20                 # [calibrar] arestas que cruzam fronteira de módulo
+# min_retained_share = 0.80                   # módulos do último snapshot que já têm arquivos no primeiro
+# min_edge_coverage = 0.90                    # Python: arquivos com import interno que têm >= 1 aresta de saída
+# max_unresolved_ratio = 0.30                 # TypeScript: razão de não resolvidos / arestas medidas
+# max_extraction_seconds = 60                 # tempo de extração por commit (o maior dos dois snapshots)
+# min_diff_agreement = 0.90                   # git diff --name-only pai merge igual à lista de arquivos do PR
+# pilot_prs = 20                              # PRs do piloto por candidato
 
 [criteria]                   # limiares de C1 a C12 (padrões do plano piloto)
 min_stars = 1000             # C3

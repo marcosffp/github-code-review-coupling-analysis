@@ -1,6 +1,7 @@
 """Carrega ``revarq.toml`` para ``AppConfig``."""
 
 from dataclasses import Field, fields
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -13,10 +14,12 @@ from revarq.config.extractors_config import (
 )
 from revarq.config.github_config import GitHubConfig, GitHubStrategies, GitHubStrategy
 from revarq.config.pr_type_table_loader import load_pr_type_table
-from revarq.config.selection_config import SelectionConfig
+from revarq.config.selection_config import SelectionConfig, SelectionMode
 from revarq.config.study_config import StudyConfig
 from revarq.config.toml_section import TomlSection
 from revarq.domain.criteria.acceptance_thresholds import AcceptanceThresholds
+from revarq.domain.criteria.funnel_thresholds import FunnelThresholds
+from revarq.domain.criteria.structure_thresholds import StructureThresholds
 from revarq.domain.errors import ConfigurationError, ContractViolation
 from revarq.domain.inference.analysis_settings import AnalysisSettings
 from revarq.domain.models.language import Language
@@ -45,7 +48,7 @@ def _parse_root(root: TomlSection, path: Path) -> AppConfig:
         storage=_parse_storage(root.section("storage")),
         github=_parse_github(root.section("github")),
         extractors=_parse_extractors(root.section("extractors")),
-        selection=_parse_selection(root.section("selection")),
+        selection=_parse_selection(root.section("selection"), path.parent),
         criteria=_parse_criteria(root.section("criteria")),
         bots=_parse_bots(root.section("bots")),
         pr_type_table=_parse_pr_type_table(root.section("run"), path.parent),
@@ -56,7 +59,8 @@ def _parse_root(root: TomlSection, path: Path) -> AppConfig:
 
 def _parse_run(section: TomlSection, base_dir: Path) -> RunConfig:
     return RunConfig(
-        member=section.choice("member", Member),
+        member=section.member("member"),
+        members=section.members("members") if section.has("members") else tuple(Member),
         data_dir=(base_dir / section.string("data_dir")).resolve(),
         seed=section.integer("seed"),
         jobs=section.integer("jobs") if section.has("jobs") else 1,
@@ -114,13 +118,14 @@ def _optional_integer(section: TomlSection, key: str, default: int) -> int:
     return section.integer(key) if section.has(key) else default
 
 
-def _parse_selection(section: TomlSection) -> SelectionConfig:
+def _parse_selection(section: TomlSection, base_dir: Path) -> SelectionConfig:
     if section.has("prs_per_repo"):
         raise ConfigurationError(
             "selection.prs_per_repo was removed: the collection is now a census of every merged "
             "pull request, with no per-repository sample (protocol L1/L6/D2); "
             "delete the key from revarq.toml"
         )
+    defaults = SelectionConfig()
     return SelectionConfig(
         search_limit=section.integer("search_limit"),
         starters_per_language=section.integer("starters_per_language"),
@@ -130,7 +135,70 @@ def _parse_selection(section: TomlSection) -> SelectionConfig:
         stop_when_ready=(
             section.boolean("stop_when_ready") if section.has("stop_when_ready") else False
         ),
+        mode=section.choice("mode", SelectionMode) if section.has("mode") else None,
+        target_per_language=_optional_integer(
+            section, "target_per_language", defaults.target_per_language
+        ),
+        split=section.string("split") if section.has("split") else defaults.split,
+        list_min_stars=_optional_integer(section, "list_min_stars", defaults.list_min_stars),
+        list_dates=_list_dates(section),
+        excluded_repos_file=_excluded_file(section, base_dir),
+        thresholds=_parse_funnel_thresholds(section),
+        structure=_parse_structure_thresholds(section),
+        pilot_prs=_optional_integer(section, "pilot_prs", defaults.pilot_prs),
     )
+
+
+def _list_dates(section: TomlSection) -> tuple[date, ...]:
+    if not section.has("list_dates"):
+        return ()
+    try:
+        return tuple(date.fromisoformat(item) for item in section.string_list("list_dates"))
+    except ValueError as error:
+        raise ConfigurationError("selection.list_dates must be ISO dates") from error
+
+
+def _excluded_file(section: TomlSection, base_dir: Path) -> Path | None:
+    if not section.has("excluded_repos_file"):
+        return None
+    raw = section.string("excluded_repos_file")
+    if not raw.strip():
+        raise ConfigurationError("selection.excluded_repos_file must not be blank")
+    return (base_dir / raw).resolve()
+
+
+def _parse_funnel_thresholds(section: TomlSection) -> FunnelThresholds:
+    defaults = FunnelThresholds()
+    values: dict[str, Any] = {}
+    for field in fields(FunnelThresholds):
+        if not section.has(field.name):
+            continue
+        if field.name == "excluded_words":
+            values[field.name] = section.string_list(field.name)
+        elif isinstance(getattr(defaults, field.name), int):
+            values[field.name] = section.integer(field.name)
+        else:
+            values[field.name] = section.number(field.name)
+    try:
+        return FunnelThresholds(**values)
+    except ContractViolation as error:
+        raise ConfigurationError(f"selection: {error}") from error
+
+
+def _parse_structure_thresholds(section: TomlSection) -> StructureThresholds:
+    defaults = StructureThresholds()
+    values: dict[str, Any] = {}
+    for field in fields(StructureThresholds):
+        if not section.has(field.name):
+            continue
+        if isinstance(getattr(defaults, field.name), int):
+            values[field.name] = section.integer(field.name)
+        else:
+            values[field.name] = section.number(field.name)
+    try:
+        return StructureThresholds(**values)
+    except ContractViolation as error:
+        raise ConfigurationError(f"selection: {error}") from error
 
 
 def _parse_criteria(section: TomlSection) -> AcceptanceThresholds:

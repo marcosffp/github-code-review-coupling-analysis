@@ -1,5 +1,6 @@
 """Os arquivos da exportação: um por esquema coletado e por sufixo (integrante, etc.)."""
 
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, Final
 
@@ -7,7 +8,10 @@ from revarq.adapters.storage.backend import StorageBackend
 from revarq.adapters.storage.csv.atomic_file_writer import AtomicFileWriter
 from revarq.adapters.storage.csv.csv_table_exporter import CsvTableExporter
 from revarq.adapters.storage.schema import Schema
+from revarq.adapters.storage.schemas.candidate_structure import CANDIDATE_STRUCTURE_SCHEMA
 from revarq.adapters.storage.schemas.candidates import CANDIDATES_SCHEMA
+from revarq.adapters.storage.schemas.candidates_funnel import CANDIDATE_FUNNEL_SCHEMA
+from revarq.adapters.storage.schemas.candidates_rejected import CANDIDATE_REJECTIONS_SCHEMA
 from revarq.adapters.storage.schemas.coupling import COUPLING_SCHEMA
 from revarq.adapters.storage.schemas.deltas import DELTAS_SCHEMA
 from revarq.adapters.storage.schemas.diff_local import DIFF_LOCAL_SCHEMA
@@ -42,6 +46,9 @@ __all__ = ["EXPORTED_SCHEMAS", "export_files"]
 
 _MEMBER_SCHEMAS: Final[tuple[Schema[Any], ...]] = (
     CANDIDATES_SCHEMA,
+    CANDIDATE_FUNNEL_SCHEMA,
+    CANDIDATE_STRUCTURE_SCHEMA,
+    CANDIDATE_REJECTIONS_SCHEMA,
     REPOS_SCHEMA,
     RELEASES_SCHEMA,
     SNAPSHOTS_SCHEMA,
@@ -64,7 +71,7 @@ _MEMBER_SCHEMAS: Final[tuple[Schema[Any], ...]] = (
     DIFF_LOCAL_SCHEMA,
 )
 _CONSOLIDATED_SCHEMAS: Final[tuple[Schema[Any], ...]] = (
-    *_MEMBER_SCHEMAS[1:],
+    *_MEMBER_SCHEMAS[4:],
     PULL_REQUEST_METRICS_SCHEMA,
     RELEASE_METRICS_SCHEMA,
     PULL_REQUEST_SAR_SCHEMA,
@@ -81,15 +88,17 @@ EXPORTED_SCHEMAS: Final[tuple[Schema[Any], ...]] = (
 )
 
 
-def export_files(
+def export_files(  # noqa: PLR0913 - o integrante e o grupo são parâmetros distintos
     backend: StorageBackend,
     target_dir: Path,
     member: Member,
     *,
     consolidated: str,
     final: str,
+    members: Sequence[Member] = tuple(Member),
 ) -> list[ExportFile]:
-    """Os arquivos a exportar, em ordem estável: ``P1`` a ``P6``, consolidado e final.
+    """Os arquivos a exportar, em ordem estável: um por integrante de ``members``,
+    consolidado e final.
 
     Os arquivos do ``member`` configurado saem sempre (só o cabeçalho, se a tabela estiver vazia).
     Os dos outros integrantes e os consolidados só saem quando têm linhas. O checkpoint
@@ -97,7 +106,7 @@ def export_files(
     """
     builder = _FileBuilder(backend, target_dir)
     files: list[ExportFile] = []
-    for other in Member:
+    for other in members:
         files += builder.files(_MEMBER_SCHEMAS, other.value, required=other is member)
     files += builder.files(_CONSOLIDATED_SCHEMAS, consolidated, required=False)
     files += builder.files(_FINAL_SCHEMAS, final, required=False)

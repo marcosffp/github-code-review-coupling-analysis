@@ -5,16 +5,21 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Final
 
+from revarq.adapters.github.graphql.commit_activity_source import GraphQLCommitActivitySource
 from revarq.adapters.github.graphql.graphql_client import GraphQLClient
 from revarq.adapters.github.graphql.pull_request_source import GraphQLPullRequestSource
 from revarq.adapters.github.graphql.release_source import GraphQLReleaseSource
 from revarq.adapters.github.graphql.repository_info import GraphQLRepositoryInfoSource
 from revarq.adapters.github.graphql.window_commit_source import GraphQLWindowCommitSource
 from revarq.adapters.github.http.http_client import HttpClient
+from revarq.adapters.github.rest.rest_candidate_search import RestCandidateSearch
 from revarq.adapters.github.rest.rest_client import RestClient
 from revarq.adapters.github.rest.rest_repository_search import RestRepositorySearch
 from revarq.config.github_config import GitHubConfig, GitHubStrategy
 from revarq.domain.errors import ConfigurationError
+from revarq.ports.candidate_search import CandidateSearch
+from revarq.ports.commit_activity import CommitActivitySource
+from revarq.ports.merged_count import MergedCountSource
 from revarq.ports.pull_request_source import PullRequestSource
 from revarq.ports.release_source import ReleaseSource
 from revarq.ports.repository_info import RepositoryInfoSource
@@ -118,3 +123,17 @@ class GitHubSourceFactory:
     def window_commits(self) -> WindowCommitSource:
         """O commit do branch padrão numa data; só existe a estratégia GraphQL (sem chave)."""
         return GraphQLWindowCommitSource(self._context.graphql())
+
+    def candidate_search(self) -> CandidateSearch:
+        """A lista de candidatos do protocolo; só existe a estratégia REST (sem chave)."""
+        return RestCandidateSearch(self._context.rest(), self._context.logger)
+
+    def merged_counts(self) -> MergedCountSource:
+        """Contagem barata de PRs integrados; só existe a estratégia GraphQL (sem chave)."""
+        return GraphQLRepositoryInfoSource(
+            self._context.graphql(), self._context.config.manifest_files
+        )
+
+    def commit_activity(self) -> CommitActivitySource:
+        """Commits com e sem PR; só existe a estratégia GraphQL (sem chave)."""
+        return GraphQLCommitActivitySource(self._context.graphql())

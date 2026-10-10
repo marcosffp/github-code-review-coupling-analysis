@@ -1,6 +1,7 @@
 """Mapeamento da resposta GraphQL de um repositório para ``RepositoryMetadata``."""
 
 from collections.abc import Mapping
+from datetime import datetime
 
 from revarq.adapters.github.mapping.json_reader import JsonReader
 from revarq.domain.errors import PermanentError
@@ -43,6 +44,11 @@ def repository_metadata_from_json(
         has_build_manifest=_has_build_manifest(node, primary_language, manifest_files),
         description=node.optional_string("description") or "",
         topics=_topics(node),
+        created_at=_optional_datetime(node, "createdAt"),
+        license_spdx=_license(node),
+        primary_language_share=_language_share(node, primary_language),
+        has_gitmodules=_present(node, "gitmodules"),
+        vendored_ratio=_vendored_ratio(node),
     )
 
 
@@ -79,3 +85,46 @@ def _known_language(name: str | None) -> Language | None:
     if name is None:
         return None
     return next((language for language in Language if language.value == name.lower()), None)
+
+
+def _present(node: JsonReader, key: str) -> bool:
+    return node.has(key) and node.optional_child(key) is not None
+
+
+def _optional_datetime(node: JsonReader, key: str) -> datetime | None:
+    return node.optional_datetime(key) if node.has(key) else None
+
+
+def _license(node: JsonReader) -> str | None:
+    info = node.optional_child("licenseInfo") if node.has("licenseInfo") else None
+    return None if info is None else info.optional_string("spdxId")
+
+
+def _language_share(node: JsonReader, primary: str | None) -> float | None:
+    """Fração, em bytes, da linguagem principal; ``None`` se a resposta não traz os tamanhos."""
+    languages = node.optional_child("languages") if node.has("languages") else None
+    if languages is None or primary is None:
+        return None
+    total = languages.integer("totalSize")
+    sizes = {
+        edge.child("node").string("name"): edge.integer("size")
+        for edge in languages.children("edges")
+    }
+    return sizes.get(primary, 0) / total if total else None
+
+
+def _vendored_ratio(node: JsonReader) -> float:
+    """Aproximação: entradas de ``vendor/`` e ``third_party/`` sobre as da raiz e dessas pastas.
+
+    A API não lista a árvore inteira, então só a raiz e o primeiro nível das duas pastas contam.
+    """
+    vendored = _entries(node, "vendorTree") + _entries(node, "thirdPartyTree")
+    total = _entries(node, "rootTree") + vendored
+    return vendored / total if total else 0.0
+
+
+def _entries(node: JsonReader, key: str) -> int:
+    tree = node.optional_child(key) if node.has(key) else None
+    if tree is None or not tree.has("entries"):
+        return 0
+    return len(tree.children("entries"))

@@ -60,6 +60,8 @@ Unidades de um mesmo repositório nunca rodam ao mesmo tempo, porque o clone em 
 
 ## Etapa 1: selecionar e sortear os repositórios
 
+> Esta seção descreve o modo `pilot` (seleção do piloto). A seleção do protocolo (Plano 12: lista de candidatos datada, embaralhada com semente 42 e percorrida até 25 por linguagem) está em "Modo `protocol`", logo depois do sorteio.
+
 **O que faz.** Para cada linguagem (TypeScript e Python), busca os repositórios mais estrelados, avalia os critérios C1 a C10 em cada candidato e sorteia 24 entre os aprovados: 20 titulares e 4 reservas. Depois divide os sorteados entre os dois integrantes da linguagem.
 
 ```bash
@@ -111,7 +113,7 @@ Falhas temporárias (rede, rate limit esgotado) e outros erros permanentes fazem
 1. Os aprovados de cada linguagem são ordenados por `repo_id`.
 2. O sorteador é derivado da semente (`run.seed`, padrão 42) com o rótulo `repos:<linguagem>` e sorteia 24 aprovados sem reposição. O resultado só depende da semente e do conjunto de aprovados, não da ordem em que os candidatos foram avaliados.
 3. A posição no sorteio (1 a 24) vai para `posicao_sorteio`. As primeiras 20 posições (`selection.starters_per_language`) são titulares e as 4 últimas (`selection.reserves_per_language`) são reservas.
-4. A divisão entre os integrantes segue a posição: ímpares para o primeiro da dupla e pares para o segundo (TypeScript: P3 e P4; Python: P5 e P6; P1 e P2 ficam sem repositórios até o Plano 12 redistribuir os integrantes). Cada integrante fica com 10 titulares e 2 reservas.
+4. A divisão entre os integrantes segue a posição: ímpares para o primeiro da dupla e pares para o segundo (TypeScript: P3 e P4; Python: P5 e P6; no modo `pilot`, P1 e P2 ficam sem repositórios; o modo `protocol` do Plano 12 divide por integrante, veja abaixo). Cada integrante fica com 10 titulares e 2 reservas.
 
 O sorteio é uma unidade de checkpoint própria (`draw-repositories`, unidade `sorteio`). Ele só roda quando **todos** os candidatos da busca atual, de todas as linguagens, estão `ok`. Se algum falhou, o log registra `draw postponed: N candidates failed` e o sorteio fica para a próxima execução. Com `--only` o sorteio nunca roda (`draw skipped (--only)`), porque sortear sem parte dos candidatos mudaria o resultado. Se uma linguagem tiver menos de 24 aprovados, a etapa aborta com a contagem (`<linguagem>: N approved candidates, 24 needed for the draw`) e código 1.
 
@@ -132,6 +134,33 @@ uv run revarq-select-repos --config revarq.toml --force
 ```
 
 > **Consumo:** até 3.000 candidatos (1.000 por linguagem). Quem passa por C1 a C5 ainda exige as tags e todos os PRs integrados nas janelas, com reviews, comentários, commits e arquivos, em várias páginas. É a etapa mais cara em rate limit. Veja a [resiliência](resiliencia.md).
+
+### Modo `protocol` (Plano 12): a seleção do protocolo
+
+`[selection] mode` escolhe o procedimento: `"protocol"` (a seção 5 do protocolo; padrão quando `[study]` está configurado) ou `"pilot"` (tudo o que está descrito acima, que continua valendo sem mudança). Todo o resto desta seção é o modo `protocol`; as opções e os limiares estão no `revarq.example.toml` e a lista dos que continuam **[calibrar]** está em [mudanças da coleta](mudancas_da_coleta.md#seleção-do-protocolo-plano-12).
+
+```bash
+uv run revarq-select-repos --config revarq.toml
+```
+
+Procedimento (protocolo 5.7), sempre nesta ordem:
+
+1. **Lista de candidatos.** Consulta à API com o universo (5.1) e a atividade (5.2). A lista sai **com data** em `candidatos_lista_<data>.csv` e não muda depois. Universo: linguagem principal TypeScript ou Python com pelo menos 70% do código de produção; não fork, espelho ou arquivado; não é lista, documentação, dados, tutorial, template nem `awesome` (palavras no nome, nos tópicos e na descrição); licença aberta (`licenseInfo.spdxId` não vazio e diferente de `NOASSERTION` e `OTHER`); sem submódulo git essencial nem código vendorizado dominante (aproximação: `.gitmodules` presente e `vendor/` ou `third_party/` com mais de 30% dos arquivos); e **fora dos 46 repositórios do piloto**, lidos de `[selection] excluded_repos_file` (`../Artefatos/repos_antigos.csv` no exemplo). Atividade: histórico de pelo menos 36 meses, commit nos últimos 6 meses, de 1.000 a 8.000 PRs integrados na janela de estudo (`[study]`) e, **[calibrar]**, mediana de pelo menos 20 PRs revisados por janela de 30 dias com no máximo 10% das janelas abaixo de 8.
+2. **Embaralhar com a semente 42** (`run.seed`; um sorteador por linguagem, rótulo `candidates:<linguagem>`). O resultado depende só da semente e da lista.
+3. **Percorrer em ordem**, aplicando os critérios de 5.3 a 5.6 de forma preguiçosa (para no primeiro que reprova), até `target_per_language` aceitos por linguagem (padrão **25 TypeScript e 25 Python**, meta de 50; o mínimo aceitável é 40). Os critérios, na ordem:
+    - **Cultura de revisão (5.3):** pelo menos 60% dos PRs integrados de autor humano têm review ou comentário de um humano que não é o autor; bots e agentes de IA abaixo de 20%; commits sem PR abaixo de 30% **[calibrar]**; entre os PRs revisados, de 20% a 80% têm pelo menos um comentário inline **[calibrar]**.
+    - **Método de merge (5.4):** pelo menos 80% dos PRs por squash ou merge commit. O método `rebase` não é inferível dos dados baratos, então a regra soma `merge` e `squash` inferidos e trata `unknown` como não conforme só quando passa de 20%. A conferência `git diff` × lista de arquivos fica na checagem estrutural.
+    - **Estrutura e extratibilidade (5.5 e 5.6):** último critério da cadeia (código `estrutura`), aplicado no próprio percurso só ao candidato que passou em todos os anteriores, porque clona e extrai. Os limiares ficam em `[selection]` (veja abaixo).
+4. **Rejeições.** Cada rejeitado vai para `dados/candidatos_rejeitados_<Pn>.csv` (repositório, linguagem, critério, valor, limiar, posição no percurso). Todas as contagens do funil são gravadas em `dados/candidatos_funil_<Pn>.csv` para aceitos e rejeitados, e as medidas de estrutura de quem chegou ao último critério em `dados/candidatos_estrutura_<Pn>.csv`.
+5. **Sem substituição à mão.** Se a lista acabar antes da meta, a etapa termina com código 1 e orienta ampliar a consulta (nova versão, com nova data) e continuar em ordem, sem reiniciar o embaralhamento do que já foi avaliado. A reexecução retoma pelo checkpoint por candidato, sem reembaralhar nem reavaliar.
+
+**Divisão por integrante.** `[run] members` (padrão `["P1", "P2", "P3", "P4", "P5", "P6"]`) e `[selection] split = "round_robin"`: os aceitos, na ordem do percurso, são distribuídos um a um entre os integrantes, separadamente por linguagem, e cada `repos_<Pn>.csv` recebe os seus. Não existe mais titular nem reserva, e a paridade da posição deixou de decidir a divisão. O restante do pipeline lê o roster de cada integrante como antes.
+
+**Disjunção dos 46 antigos.** `Artefatos/repos_antigos.csv` (colunas `repo_id` e `linguagem`) lista os titulares do piloto. Para regerá-lo a partir dos dados do piloto, na raiz do repositório:
+
+```bash
+(echo repo_id,linguagem; for f in dados/dados/repos_P*.csv; do awk -F, '$9=="titular"{print $1","$3}' "$f"; done | sort -u) > Artefatos/repos_antigos.csv
+```
 
 ## Etapa 2: coletar as releases
 
@@ -212,6 +241,11 @@ uv run revarq-check-repo --config revarq.toml --force
 ```
 
 > As etapas 4 a 7 só processam titulares já checados (com `n_modulos` preenchido). Um titular selecionado e ainda não checado é pulado, com uma linha no log: `skipped, not checked yet (run revarq-check-repo)`.
+
+### `check-repo` nos dois modos (Plano 12)
+
+- **`mode = "pilot"`:** como descrito acima (C11, C12 e promoção de reserva).
+- **`mode = "protocol"`:** a checagem de estrutura (5.5 e 5.6) é por candidato e roda dentro do percurso da etapa 1 (`revarq-select-repos`), como último critério, só para o candidato aceito pelo funil de 5.3 e 5.4; não há reserva para promover. Para cada um, a sonda usa o commit do fim da primeira e da última janela da grade de `[study]` e até `pilot_prs` PRs (padrão 20, espaçados por igual entre os PRs integrados que têm pai, commit de merge e lista de arquivos completa). O candidato é clonado (com o portão de rede e a repetição do Plano 8), recebe o layout congelado do último snapshot e é extraído nos dois snapshots com os extratores de snapshot. Os limiares, em `[selection]` com estes nomes (padrão entre parênteses): `min_modules` (8) e `max_modules` (60); `max_module_share` (0,40, o maior módulo); `min_cross_edge_share` (0,20) **[calibrar]**; `min_retained_share` (0,80, módulos do último snapshot já com arquivos no primeiro); `min_edge_coverage` (0,90, só Python: arquivos com import interno que têm aresta de saída); `max_unresolved_ratio` (0,30, só TypeScript: não resolvidos sobre medidos); `max_extraction_seconds` (60 s por commit, o maior dos dois snapshots); e `min_diff_agreement` (0,90: `git diff --name-only pai merge` igual à lista de arquivos do PR). Falha de clone, layout ou extração, ou candidato sem PR comparável ou sem commit nas duas pontas da grade, também reprova. O resultado fica em `candidatos_estrutura_<Pn>.csv`, e o candidato que reprova vai para `candidatos_rejeitados_<Pn>.csv` com o critério `estrutura`, o valor e o limiar da primeira medida que falhou; o percurso continua até a meta por linguagem. `revarq-check-repo` em si não muda neste modo.
 
 ## Etapa 4: coletar todos os PRs integrados (censo)
 

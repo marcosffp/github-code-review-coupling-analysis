@@ -5,6 +5,7 @@ import pytest
 
 from revarq.config.toml_section import TomlSection
 from revarq.domain.errors import ConfigurationError
+from revarq.domain.models.language import Language
 from revarq.domain.models.member import Member
 
 
@@ -25,7 +26,7 @@ def test_reads_typed_values() -> None:
     assert run.integer("seed") == 42
     assert run.number("ratio") == 0.5
     assert run.number("seed") == 42.0
-    assert run.choice("member", Member) is Member.P2
+    assert run.member("member") is Member.P2
     assert _section().section("bots").string_list("extra_logins") == ("dependabot", "renovate")
 
 
@@ -72,10 +73,10 @@ def test_number_list_rejects_anything_but_a_list_of_numbers(value: object) -> No
 
 
 def test_choice_lists_allowed_values() -> None:
-    section = TomlSection("run", {"member": "P9"})
+    section = TomlSection("run", {"language": "cobol"})
 
-    with pytest.raises(ConfigurationError, match="P1, P2, P3, P4, P5, P6"):
-        section.choice("member", Member)
+    with pytest.raises(ConfigurationError, match="typescript, python"):
+        section.choice("language", Language)
 
 
 def test_load_reads_file(tmp_path: Path) -> None:
@@ -144,3 +145,21 @@ def test_iso_date_rejects_a_toml_datetime() -> None:
 def test_iso_date_of_a_missing_key_reports_the_path() -> None:
     with pytest.raises(ConfigurationError, match=r"missing configuration key: study\.window_end"):
         TomlSection("study", {}).iso_date("window_end")
+
+
+def test_member_and_members_are_validated_names() -> None:
+    section = TomlSection("run", {"member": "ana", "members": ["ana", "bia-2"]})
+
+    assert section.member("member") == Member("ana")
+    assert section.members("members") == (Member("ana"), Member("bia-2"))
+
+
+@pytest.mark.parametrize("value", ["", "9ana", "a b", "x" * 33])
+def test_member_rejects_invalid_names(value: str) -> None:
+    with pytest.raises(ConfigurationError, match=r"run\.member"):
+        TomlSection("run", {"member": value}).member("member")
+
+
+def test_members_rejects_repeated_names() -> None:
+    with pytest.raises(ConfigurationError, match=r"run\.members must not repeat"):
+        TomlSection("run", {"members": ["a", "a"]}).members("members")

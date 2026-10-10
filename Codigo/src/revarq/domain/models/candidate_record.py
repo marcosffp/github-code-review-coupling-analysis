@@ -15,7 +15,15 @@ __all__ = ["DATA_ERROR", "UNAVAILABLE", "CandidateRecord"]
 UNAVAILABLE = "INDISPONIVEL"
 DATA_ERROR = "ERRO_DADOS"
 
-_CRITERION_CODES = frozenset(f"C{number}" for number in range(1, 11))
+_PILOT_CODES = frozenset(f"C{number}" for number in range(1, 11))
+_PROTOCOL_CODES = frozenset(
+    {f"U{n}" for n in range(1, 7)}
+    | {f"A{n}" for n in range(1, 5)}
+    | {f"R{n}" for n in range(1, 5)}
+    | {"M1"}
+    | {"estrutura"}  # StructureCriterion.code (5.5 e 5.6)
+)
+_CRITERION_CODES = _PILOT_CODES | _PROTOCOL_CODES
 # Resultados terminais que não são critérios de aceitação: o repositório sumiu do GitHub
 # (INDISPONIVEL) ou seus dados quebram o contrato (ERRO_DADOS). Ambos rejeitam o candidato.
 _VALID_FAILURES = _CRITERION_CODES | {UNAVAILABLE, DATA_ERROR}

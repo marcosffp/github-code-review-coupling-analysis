@@ -1,0 +1,95 @@
+"""Lista de candidatos do protocolo pela API REST de busca, dividida por data de criação.
+
+A busca do GitHub devolve no máximo 1.000 resultados por consulta. Para listar todos os
+candidatos, o intervalo de criação é dividido ao meio (``search_intervals``) até cada faixa
+caber abaixo do teto; cada faixa é percorrida por inteiro e as repetições nas bordas
+(o qualificador ``created:`` é inclusivo) são descartadas.
+"""
+
+from collections.abc import Iterator
+from datetime import UTC, datetime
+from typing import Final
+
+from revarq.adapters.github.graphql.search_intervals import search_intervals
+from revarq.adapters.github.mapping.json_reader import JsonReader
+from revarq.adapters.github.mapping.search_mapping import repo_ids_from_search_page
+from revarq.adapters.github.rest.rest_client import RestClient
+from revarq.domain.models.candidate_list_entry import CandidateQuery
+from revarq.domain.models.language import Language
+from revarq.domain.models.repo_id import RepoId
+from revarq.domain.models.timestamps import to_utc_iso
+from revarq.ports.run_logger import RunLogger
+
+__all__ = ["RestCandidateSearch"]
+
+_PATH: Final = "/search/repositories"
+_PAGE_SIZE: Final = 100
+_CAP: Final = 1000
+_PAGES_PER_BAND: Final = _CAP // _PAGE_SIZE
+_GITHUB_START: Final = datetime(2008, 1, 1, tzinfo=UTC)
+_GITHUB_LANGUAGE_NAMES: Final = {
+    Language.TYPESCRIPT: "TypeScript",
+    Language.PYTHON: "Python",
+}
+
+
+def _scope(language: Language) -> str:
+    return f"candidates-{language.value}"
+
+
+def _base_query(language: Language, query: CandidateQuery) -> str:
+    name = _GITHUB_LANGUAGE_NAMES[language]
+    return (
+        f"language:{name} stars:>={query.min_stars} fork:false archived:false "
+        f"pushed:>={to_utc_iso(query.pushed_after)}"
+    )
+
+
+def _band_query(language: Language, query: CandidateQuery, low: datetime, high: datetime) -> str:
+    return f"{_base_query(language, query)} created:{to_utc_iso(low)}..{to_utc_iso(high)}"
+
+
+class RestCandidateSearch:
+    def __init__(self, client: RestClient, logger: RunLogger) -> None:
+        self._client = client
+        self._logger = logger
+
+    def candidates(self, language: Language, query: CandidateQuery) -> tuple[RepoId, ...]:
+        found: dict[RepoId, None] = {}
+        for low, high in self._bands(language, query):
+            for page in self._pages(_band_query(language, query, low, high), language):
+                self._collect(page, language, found)
+        return tuple(sorted(found, key=lambda repo: repo.value))
+
+    def _bands(
+        self, language: Language, query: CandidateQuery
+    ) -> tuple[tuple[datetime, datetime], ...]:
+        return search_intervals(
+            lambda low, high: self._total(_band_query(language, query, low, high), language),
+            _GITHUB_START,
+            query.created_before,
+            _CAP,
+        )
+
+    def _total(self, search: str, language: Language) -> int:
+        params = {"q": search, "per_page": "1"}
+        return JsonReader(self._client.get_json(_PATH, params, _scope(language))).integer(
+            "total_count"
+        )
+
+    def _pages(self, search: str, language: Language) -> Iterator[JsonReader]:
+        params = {
+            "q": search,
+            "sort": "stars",
+            "order": "desc",
+            "per_page": str(_PAGE_SIZE),
+        }
+        pages = self._client.get_pages(_PATH, params, _scope(language), _PAGES_PER_BAND)
+        return (JsonReader(page) for page in pages)
+
+    def _collect(self, page: JsonReader, language: Language, found: dict[RepoId, None]) -> None:
+        mapped = repo_ids_from_search_page(page)
+        for reason in mapped.skipped:
+            self._logger.failure(unit=_scope(language), reason=reason)
+        for repo in mapped.items:
+            found.setdefault(repo)
