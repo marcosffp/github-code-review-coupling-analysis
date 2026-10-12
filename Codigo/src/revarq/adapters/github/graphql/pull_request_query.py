@@ -58,6 +58,7 @@ _FIRST: Final[Mapping[str, int]] = {
     "reviewThreads": 50,
     "comments": 50,
     "commits": 100,
+    "files": 100,
 }
 
 _WITH_TOTAL_COUNT: Final = frozenset({"commits"})
@@ -96,7 +97,7 @@ PULL_REQUEST_FIELDS: Final = " ".join(
         _MERGE_COMMIT,
         _timeline("readyForReviewEvents", "READY_FOR_REVIEW_EVENT", "ReadyForReviewEvent"),
         _timeline("convertToDraftEvents", "CONVERT_TO_DRAFT_EVENT", "ConvertToDraftEvent"),
-        *(_connection(name) for name in CONNECTION_NODE_FIELDS if name != "files"),
+        *(_connection(name) for name in CONNECTION_NODE_FIELDS),
     ]
 )
 

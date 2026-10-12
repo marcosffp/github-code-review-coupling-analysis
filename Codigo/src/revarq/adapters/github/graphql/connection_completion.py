@@ -32,14 +32,6 @@ class _Completer:
             connection = node.get(name)
             if isinstance(connection, Mapping):
                 completed[name] = self.connection(node, _PULL_REQUEST, name, fields, connection)
-            elif name == "files":
-                completed[name] = self.connection(
-                    node,
-                    _PULL_REQUEST,
-                    name,
-                    fields,
-                    {"pageInfo": {"hasNextPage": True}, "nodes": []},
-                )
         threads = completed.get("reviewThreads")
         if isinstance(threads, Mapping):
             completed["reviewThreads"] = self.threads(threads)
@@ -111,5 +103,5 @@ def _document(type_name: str, name: str, fields: str) -> str:
     return (
         "query($id: ID!, $after: String) { node(id: $id) { "
         f"... on {type_name} {{ {name}(first: {_PAGE_SIZE}, after: $after) "
-        f"{{ {_PAGE_INFO} nodes {{ {fields} }} }} }} }}"
+        f"{{ {_PAGE_INFO} nodes {{ {fields} }} }} }} }} }}"
     )
