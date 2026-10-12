@@ -153,3 +153,49 @@ def test_every_npm_dependency_type_is_excluded() -> None:
     extraction = _extractor(runner).extract(_ROOT, ("src/a.ts",))
 
     assert extraction.edges == (FileEdge("src/a.ts", "src/b.ts"),)
+
+
+def test_tsconfig_that_extends_a_missing_package_is_retried_without_ts_config() -> None:
+    error = PermanentError(
+        "npx exited with 1: error TS6053: File '@react-native/typescript-config/tsconfig.json' "
+        "not found."
+    )
+    runner = FakeCommandRunner([error, _fixture_result()])
+
+    _extractor(runner).extract(_ROOT, ("tsconfig.json", "src/index.ts"))
+
+    assert [call[0] for call in runner.calls] == [
+        (*_BASE_ARGS, "--ts-config", "tsconfig.json", "."),
+        (*_BASE_ARGS, "."),
+    ]
+
+
+def test_other_failures_with_a_tsconfig_are_not_retried() -> None:
+    runner = FakeCommandRunner([PermanentError("npx exited with 1: out of memory")])
+
+    with pytest.raises(PermanentError, match="out of memory"):
+        _extractor(runner).extract(_ROOT, ("tsconfig.json", "src/index.ts"))
+
+    assert len(runner.calls) == 1
+
+
+def test_retry_keeps_the_projects_own_paths_and_drops_only_extends(tmp_path: Path) -> None:
+    (tmp_path / "tsconfig.json").write_text(
+        '{\n  // alias\n  "extends": "@react-native/typescript-config/tsconfig.json",\n'
+        '  "compilerOptions": {\n    "paths": {\n      "#/*": ["./src/*"], /* x */\n'
+        "    },\n  },\n}\n",
+        encoding="utf-8",
+    )
+    seen: list[str] = []
+
+    def second(args: object, cwd: Path) -> CommandResult:
+        seen.append((cwd / "tsconfig.revarq.json").read_text(encoding="utf-8"))
+        return _fixture_result()
+
+    runner = FakeCommandRunner([PermanentError("npx exited with 1: error TS6053: x"), second])
+
+    _extractor(runner).extract(tmp_path, ("tsconfig.json", "src/index.ts"))
+
+    assert runner.calls[1][0] == (*_BASE_ARGS, "--ts-config", "tsconfig.revarq.json", ".")
+    assert json.loads(seen[0]) == {"compilerOptions": {"paths": {"#/*": ["./src/*"]}}}
+    assert not (tmp_path / "tsconfig.revarq.json").exists()
