@@ -47,7 +47,7 @@ class GitHubConfig:
         _require_https("github.graphql_url", self.graphql_url)
         _require_minimum("github.rate_limit_floor", self.rate_limit_floor, 0)
         _require_minimum("github.max_retries", self.max_retries, 0)
-        _require_minimum("github.max_rate_limit_waits", self.max_rate_limit_waits, 1)
+        _require_minimum("github.max_rate_limit_waits", self.max_rate_limit_waits, 0)
         _require_page_size(self.pull_request_page_size)
         _require_positive_timeout(self.timeout_seconds)
         _require_manifests(self.manifest_files)

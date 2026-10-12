@@ -8,7 +8,8 @@
 # O último passo é revarq-export-csv.
 #
 # Variáveis de ambiente (todas opcionais):
-#   REVARQ_RETRIES            tentativas extras por comando (padrão 2).
+#   REVARQ_RETRIES            tentativas extras padrão por comando (padrão 2).
+#   REVARQ_SELECT_RETRIES     tentativas extras para seleção de repositórios (padrão 0).
 #   REVARQ_MEMBER_JOBS        cadeias de integrante ao mesmo tempo, de 1 a 6 (padrão 1,
 #                             o comportamento serial de sempre).
 #   REVARQ_JOBS               se definida (1 a 32), vira "--jobs N" em cada comando de etapa,
@@ -62,6 +63,7 @@ data_path="$config_dir/$data_dir"
 mkdir -p "$data_path/logs"
 run_log="$data_path/logs/orquestrador.log"
 retry_limit=${REVARQ_RETRIES:-2}
+select_retry_limit=${REVARQ_SELECT_RETRIES:-0}
 heartbeat_seconds=${REVARQ_HEARTBEAT_SECONDS:-60}
 members=(P1 P2 P3 P4 P5 P6)
 study_commands=(
@@ -149,8 +151,12 @@ start_command() {
 run_command() {
     local label=$1
     shift
+    local command_retry_limit=$retry_limit
+    if [[ $label == 'stage 1: repository selection' ]]; then
+        command_retry_limit=$select_retry_limit
+    fi
     local attempt=1
-    while ((attempt <= retry_limit + 1)); do
+    while ((attempt <= command_retry_limit + 1)); do
         emit out '%s (attempt %d)' "$label" "$attempt"
         start_command "$@"
         local pid=$current_pid

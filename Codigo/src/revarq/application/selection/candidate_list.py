@@ -54,7 +54,7 @@ class CandidateListBuilder:
         saved = reader.read_all()
         if saved:
             self._logger.info(f"candidate list: reusing the saved one ({len(saved)} entries)")
-            return _by_language(saved)
+            return _by_language([entry for entry in saved if entry.repo_id not in self._excluded])
         entries: list[CandidateListEntry] = []
         for language in Language:
             found = self._search.candidates(language, query)

@@ -44,8 +44,11 @@ def _message(entry: Mapping[str, object]) -> str:
 def _is_transient(entry: Mapping[str, object], data_is_null: bool) -> bool:
     error_type = entry.get("type")
     if error_type is None:
-        # Timeouts de validação do GitHub chegam sem `type`, com `data` nulo.
-        return data_is_null and "timeout" in _message(entry).lower()
+        # Alguns erros transitórios do GraphQL chegam sem `type` e sem `data`.
+        message = _message(entry).lower()
+        return data_is_null and any(
+            marker in message for marker in ("timeout", "timed out", "internal", "502", "503", "504")
+        )
     return error_type in _TRANSIENT_TYPES
 
 

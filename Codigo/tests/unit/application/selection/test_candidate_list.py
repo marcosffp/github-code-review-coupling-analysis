@@ -65,3 +65,16 @@ def test_a_saved_list_is_reused_without_asking_the_api_again() -> None:
 
     assert again.queries == []
     assert built[Language.PYTHON] == (_repo("py-a"), _repo("old-py"))
+
+
+def test_exclusions_are_applied_to_a_saved_list() -> None:
+    store: InMemoryRecords[CandidateListEntry] = InMemoryRecords()
+    CandidateListBuilder(_Search(_found()), set(), FakeRunLogger()).build(_QUERY, store, store)
+
+    built = CandidateListBuilder(
+        _Search({Language.TYPESCRIPT: (), Language.PYTHON: ()}),
+        {_repo("old-py")},
+        FakeRunLogger(),
+    ).build(_QUERY, store, store)
+
+    assert built[Language.PYTHON] == (_repo("py-a"),)

@@ -45,7 +45,7 @@ def _secondary_wait(consecutive: int) -> float:
 
 
 class _WaitBudget:
-    """Conta as esperas de um pedido e estoura quando passam do limite."""
+    """Conta as esperas de um pedido; zero significa esperar sem limite."""
 
     def __init__(self, max_waits: int) -> None:
         self._max_waits = max_waits
@@ -53,7 +53,7 @@ class _WaitBudget:
 
     def spend(self) -> None:
         self._spent += 1
-        if self._spent > self._max_waits:
+        if self._max_waits > 0 and self._spent > self._max_waits:
             raise TransientError(f"rate limit wait budget exhausted after {self._max_waits} waits")
 
 

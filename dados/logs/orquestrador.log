@@ -2413,3 +2413,8 @@ compute-metrics: 1 completed, 0 skipped, 0 failed
 analyze: 1 completed, 0 skipped, 0 failed
 [2026-10-05T04:25:46-03:00] completed: stage 11: analysis
 [2026-10-05T04:25:46-03:00] pipeline completed
+[2026-10-09T00:44:30-03:00] pipeline started; log: /home/alvim/Development/plf-es-2026-2-ti6-8508100-revisao-arquitetural/Codigo/../dados/logs/orquestrador.log
+[2026-10-09T00:44:30-03:00] stage 1: repository selection (attempt 1)
+configuration error: github.manifest_files.java was removed: Java is out of the study (protocol L15/D1); delete the key from revarq.toml
+[2026-10-09T00:44:36-03:00] configuration error; stopping: stage 1: repository selection
+[2026-10-09T00:44:36-03:00] pipeline stopped after failure
