@@ -1,0 +1,169 @@
+rq,classe,origem,modelo,unidade_de_analise,termo,coeficiente,erro_padrao,ic95_baixo,ic95_alto,p,n,n_repos,nota
+RQ3,controle,pipeline,principal,PR,intercept,-0.823977,0.120894,-1.07162,-0.576337,2.1007e-07,11241.0,29.0,
+RQ3,confirmatoria,pipeline,principal,PR,sar_residual,0.269166,0.102536,0.0591308,0.479202,0.0138767,11241.0,29.0,
+RQ3,controle,pipeline,principal,PR,log_linhas,0.0763173,0.015379,0.0448149,0.10782,3.07334e-05,11241.0,29.0,
+RQ3,controle,pipeline,principal,PR,log_arquivos,0.332845,0.0547448,0.220705,0.444985,1.47632e-06,11241.0,29.0,
+RQ3,controle,pipeline,principal,PR,n_modulos,0.0525423,0.0189742,0.0136754,0.0914092,0.00986003,11241.0,29.0,
+RQ3,controle,pipeline,principal,PR,tipo_pr_feat,0.357341,0.118093,0.115438,0.599243,0.00526781,11241.0,29.0,
+RQ3,controle,pipeline,principal,PR,tipo_pr_fix,0.206066,0.0844004,0.0331797,0.378952,0.0212008,11241.0,29.0,
+RQ3,controle,pipeline,principal,PR,tipo_pr_other,0.397898,0.0989606,0.195186,0.600609,0.000397435,11241.0,29.0,
+RQ3,controle,pipeline,principal,PR,tipo_pr_refactor,0.582309,0.14386,0.287625,0.876992,0.000369665,11241.0,29.0,
+RQ4,controle,pipeline,principal (misto REML),modulo x janela 30 d,intercept,0.00443113,0.0270738,-0.0486326,0.0574949,0.869992,1891.0,29.0,status=singular
+RQ4,confirmatoria,pipeline,principal (misto REML),modulo x janela 30 d,sar_encolhido,0.0690903,0.0488385,-0.0266315,0.164812,0.157166,1891.0,29.0,status=singular
+RQ3,exploratoria,pipeline,duas_partes_logistica,PR,intercept,-4.65344,0.323708,-5.31652,-3.99035,1.88101e-14,11241.0,29.0,ok
+RQ3,exploratoria,pipeline,duas_partes_logistica,PR,sar_residual,0.930064,0.218526,0.482433,1.3777,0.000210747,11241.0,29.0,ok
+RQ3,exploratoria,pipeline,duas_partes_logistica,PR,log_linhas,0.368193,0.0445591,0.276918,0.459468,5.42256e-09,11241.0,29.0,ok
+RQ3,exploratoria,pipeline,duas_partes_logistica,PR,log_arquivos,0.411834,0.104859,0.197041,0.626628,0.000510189,11241.0,29.0,ok
+RQ3,exploratoria,pipeline,duas_partes_logistica,PR,n_modulos,0.148131,0.0697151,0.00532607,0.290936,0.0425648,11241.0,29.0,ok
+RQ3,exploratoria,pipeline,duas_partes_logistica,PR,tipo_pr_feat,1.12679,0.331958,0.446803,1.80677,0.00207239,11241.0,29.0,ok
+RQ3,exploratoria,pipeline,duas_partes_logistica,PR,tipo_pr_fix,0.584054,0.276021,0.0186513,1.14946,0.0433702,11241.0,29.0,ok
+RQ3,exploratoria,pipeline,duas_partes_logistica,PR,tipo_pr_other,1.23245,0.286462,0.645663,1.81924,0.000185924,11241.0,29.0,ok
+RQ3,exploratoria,pipeline,duas_partes_logistica,PR,tipo_pr_refactor,1.21996,0.327716,0.548668,1.89126,0.000879407,11241.0,29.0,ok
+RQ3,exploratoria,pipeline,duas_partes_magnitude,PR,intercept,-0.377957,0.255486,-0.901297,0.145383,0.150207,2986.0,29.0,ok
+RQ3,exploratoria,pipeline,duas_partes_magnitude,PR,sar_residual,0.128158,0.15596,-0.191312,0.447628,0.41817,2986.0,29.0,ok
+RQ3,exploratoria,pipeline,duas_partes_magnitude,PR,log_linhas,0.0973628,0.0255131,0.0451017,0.149624,0.000686339,2986.0,29.0,ok
+RQ3,exploratoria,pipeline,duas_partes_magnitude,PR,log_arquivos,0.537044,0.052527,0.429447,0.644641,5.88698e-11,2986.0,29.0,ok
+RQ3,exploratoria,pipeline,duas_partes_magnitude,PR,n_modulos,-0.0120547,0.0161196,-0.0450742,0.0209648,0.460797,2986.0,29.0,ok
+RQ3,exploratoria,pipeline,duas_partes_magnitude,PR,tipo_pr_feat,0.262346,0.183441,-0.113415,0.638108,0.163741,2986.0,29.0,ok
+RQ3,exploratoria,pipeline,duas_partes_magnitude,PR,tipo_pr_fix,0.0437462,0.186299,-0.33787,0.425362,0.816059,2986.0,29.0,ok
+RQ3,exploratoria,pipeline,duas_partes_magnitude,PR,tipo_pr_other,0.314919,0.183447,-0.0608542,0.690693,0.0970823,2986.0,29.0,ok
+RQ3,exploratoria,pipeline,duas_partes_magnitude,PR,tipo_pr_refactor,0.622727,0.228164,0.155354,1.0901,0.0108458,2986.0,29.0,ok
+RQ3,exploratoria,pipeline,estrato_tamanho_pequeno,PR,intercept,-0.143847,0.0293705,-0.204009,-0.0836842,3.66879e-05,4989.0,29.0,ok
+RQ3,exploratoria,pipeline,estrato_tamanho_pequeno,PR,sar_residual,0.0491076,0.0270992,-0.00640248,0.104618,0.0807015,4989.0,29.0,ok
+RQ3,exploratoria,pipeline,estrato_tamanho_pequeno,PR,log_linhas,0.0164973,0.00692149,0.00231925,0.0306753,0.024171,4989.0,29.0,ok
+RQ3,exploratoria,pipeline,estrato_tamanho_pequeno,PR,log_arquivos,0.107749,0.024472,0.05762,0.157877,0.000141494,4989.0,29.0,ok
+RQ3,exploratoria,pipeline,estrato_tamanho_pequeno,PR,n_modulos,0.0286886,0.0151307,-0.00230521,0.0596823,0.0683163,4989.0,29.0,ok
+RQ3,exploratoria,pipeline,estrato_tamanho_pequeno,PR,tipo_pr_feat,0.0511402,0.0200079,0.010156,0.0921245,0.0163024,4989.0,29.0,ok
+RQ3,exploratoria,pipeline,estrato_tamanho_pequeno,PR,tipo_pr_fix,0.0205763,0.015279,-0.0107214,0.051874,0.188877,4989.0,29.0,ok
+RQ3,exploratoria,pipeline,estrato_tamanho_pequeno,PR,tipo_pr_other,0.0625384,0.0202951,0.0209657,0.104111,0.00458769,4989.0,29.0,ok
+RQ3,exploratoria,pipeline,estrato_tamanho_pequeno,PR,tipo_pr_refactor,0.0693242,0.0486536,-0.0303382,0.168987,0.165252,4989.0,29.0,ok
+RQ3,exploratoria,pipeline,estrato_tamanho_medio,PR,intercept,-1.39261,0.21242,-1.82773,-0.957487,4.15651e-07,4541.0,29.0,ok
+RQ3,exploratoria,pipeline,estrato_tamanho_medio,PR,sar_residual,0.17148,0.100056,-0.0334762,0.376436,0.0976111,4541.0,29.0,ok
+RQ3,exploratoria,pipeline,estrato_tamanho_medio,PR,log_linhas,0.248253,0.0325104,0.181659,0.314848,2.56016e-08,4541.0,29.0,ok
+RQ3,exploratoria,pipeline,estrato_tamanho_medio,PR,log_arquivos,0.195115,0.050274,0.0921339,0.298097,0.000577553,4541.0,29.0,ok
+RQ3,exploratoria,pipeline,estrato_tamanho_medio,PR,n_modulos,0.0438535,0.0260708,-0.00955004,0.097257,0.103672,4541.0,29.0,ok
+RQ3,exploratoria,pipeline,estrato_tamanho_medio,PR,tipo_pr_feat,0.220256,0.156774,-0.100881,0.541394,0.171041,4541.0,29.0,ok
+RQ3,exploratoria,pipeline,estrato_tamanho_medio,PR,tipo_pr_fix,0.0703311,0.128984,-0.193881,0.334543,0.589885,4541.0,29.0,ok
+RQ3,exploratoria,pipeline,estrato_tamanho_medio,PR,tipo_pr_other,0.291669,0.145813,-0.00701566,0.590353,0.0552518,4541.0,29.0,ok
+RQ3,exploratoria,pipeline,estrato_tamanho_medio,PR,tipo_pr_refactor,0.454437,0.199634,0.0455049,0.863369,0.0306697,4541.0,29.0,ok
+RQ3,exploratoria,pipeline,estrato_tamanho_grande,PR,intercept,-0.861204,0.381479,-1.64263,-0.0797799,0.0319618,1711.0,29.0,ok
+RQ3,exploratoria,pipeline,estrato_tamanho_grande,PR,sar_residual,0.873483,0.296178,0.26679,1.48018,0.00636739,1711.0,29.0,ok
+RQ3,exploratoria,pipeline,estrato_tamanho_grande,PR,log_linhas,-0.0259326,0.0430635,-0.114144,0.0622791,0.551891,1711.0,29.0,ok
+RQ3,exploratoria,pipeline,estrato_tamanho_grande,PR,log_arquivos,0.484817,0.078904,0.323189,0.646444,1.24203e-06,1711.0,29.0,ok
+RQ3,exploratoria,pipeline,estrato_tamanho_grande,PR,n_modulos,0.0492386,0.0198954,0.0084848,0.0899924,0.0196497,1711.0,29.0,ok
+RQ3,exploratoria,pipeline,estrato_tamanho_grande,PR,tipo_pr_feat,1.08088,0.25193,0.56482,1.59693,0.000192047,1711.0,29.0,ok
+RQ3,exploratoria,pipeline,estrato_tamanho_grande,PR,tipo_pr_fix,0.386775,0.169987,0.0385716,0.734978,0.0307394,1711.0,29.0,ok
+RQ3,exploratoria,pipeline,estrato_tamanho_grande,PR,tipo_pr_other,1.1957,0.203,0.779873,1.61153,2.46045e-06,1711.0,29.0,ok
+RQ3,exploratoria,pipeline,estrato_tamanho_grande,PR,tipo_pr_refactor,1.25875,0.274167,0.697144,1.82035,8.47473e-05,1711.0,29.0,ok
+RQ3,exploratoria,pipeline,interacao_sar_linguagem,PR,intercept,-0.823977,0.120894,-1.07162,-0.576337,2.1007e-07,11241.0,29.0,ok
+RQ3,exploratoria,pipeline,interacao_sar_linguagem,PR,sar_residual,0.269166,0.102536,0.0591308,0.479202,0.0138767,11241.0,29.0,ok
+RQ3,exploratoria,pipeline,interacao_sar_linguagem,PR,log_linhas,0.0763173,0.015379,0.0448149,0.10782,3.07334e-05,11241.0,29.0,ok
+RQ3,exploratoria,pipeline,interacao_sar_linguagem,PR,log_arquivos,0.332845,0.0547448,0.220705,0.444985,1.47632e-06,11241.0,29.0,ok
+RQ3,exploratoria,pipeline,interacao_sar_linguagem,PR,n_modulos,0.0525423,0.0189742,0.0136754,0.0914092,0.00986003,11241.0,29.0,ok
+RQ3,exploratoria,pipeline,interacao_sar_linguagem,PR,tipo_pr_feat,0.357341,0.118093,0.115438,0.599243,0.00526781,11241.0,29.0,ok
+RQ3,exploratoria,pipeline,interacao_sar_linguagem,PR,tipo_pr_fix,0.206066,0.0844004,0.0331797,0.378952,0.0212008,11241.0,29.0,ok
+RQ3,exploratoria,pipeline,interacao_sar_linguagem,PR,tipo_pr_other,0.397898,0.0989606,0.195186,0.600609,0.000397435,11241.0,29.0,ok
+RQ3,exploratoria,pipeline,interacao_sar_linguagem,PR,tipo_pr_refactor,0.582309,0.14386,0.287625,0.876992,0.000369665,11241.0,29.0,ok
+RQ3,exploratoria,pipeline,resposta_log1p_churn_entre,PR,intercept,-0.475506,0.076909,-0.633047,-0.317965,1.12093e-06,11241.0,29.0,ok
+RQ3,exploratoria,pipeline,resposta_log1p_churn_entre,PR,sar_residual,0.0855451,0.0615914,-0.0406191,0.211709,0.175809,11241.0,29.0,ok
+RQ3,exploratoria,pipeline,resposta_log1p_churn_entre,PR,log_linhas,0.0431712,0.0111608,0.0203094,0.066033,0.000597782,11241.0,29.0,ok
+RQ3,exploratoria,pipeline,resposta_log1p_churn_entre,PR,log_arquivos,0.173642,0.035474,0.100976,0.246307,3.69679e-05,11241.0,29.0,ok
+RQ3,exploratoria,pipeline,resposta_log1p_churn_entre,PR,n_modulos,0.052116,0.0160612,0.0192162,0.0850157,0.00303903,11241.0,29.0,ok
+RQ3,exploratoria,pipeline,resposta_log1p_churn_entre,PR,tipo_pr_feat,0.165099,0.0876063,-0.014354,0.344553,0.0699092,11241.0,29.0,ok
+RQ3,exploratoria,pipeline,resposta_log1p_churn_entre,PR,tipo_pr_fix,0.0975931,0.0604943,-0.0263238,0.22151,0.117903,11241.0,29.0,ok
+RQ3,exploratoria,pipeline,resposta_log1p_churn_entre,PR,tipo_pr_other,0.206098,0.0753968,0.0516547,0.360541,0.0107372,11241.0,29.0,ok
+RQ3,exploratoria,pipeline,resposta_log1p_churn_entre,PR,tipo_pr_refactor,0.370423,0.115206,0.134435,0.606411,0.00327558,11241.0,29.0,ok
+RQ3,exploratoria,pipeline,resposta_log1p_churn_intra,PR,intercept,-0.711171,0.113668,-0.944009,-0.478332,9.20203e-07,11241.0,29.0,ok
+RQ3,exploratoria,pipeline,resposta_log1p_churn_intra,PR,sar_residual,0.228135,0.100867,0.0215188,0.434752,0.0316687,11241.0,29.0,ok
+RQ3,exploratoria,pipeline,resposta_log1p_churn_intra,PR,log_linhas,0.0583201,0.0139066,0.0298338,0.0868064,0.000249458,11241.0,29.0,ok
+RQ3,exploratoria,pipeline,resposta_log1p_churn_intra,PR,log_arquivos,0.287136,0.0550381,0.174395,0.399876,1.53245e-05,11241.0,29.0,ok
+RQ3,exploratoria,pipeline,resposta_log1p_churn_intra,PR,n_modulos,0.0342844,0.0164985,0.000488848,0.06808,0.0469897,11241.0,29.0,ok
+RQ3,exploratoria,pipeline,resposta_log1p_churn_intra,PR,tipo_pr_feat,0.329068,0.0930297,0.138505,0.519631,0.00143078,11241.0,29.0,ok
+RQ3,exploratoria,pipeline,resposta_log1p_churn_intra,PR,tipo_pr_fix,0.191425,0.0680211,0.0520906,0.33076,0.00884679,11241.0,29.0,ok
+RQ3,exploratoria,pipeline,resposta_log1p_churn_intra,PR,tipo_pr_other,0.323626,0.0903375,0.138578,0.508674,0.00127149,11241.0,29.0,ok
+RQ3,exploratoria,pipeline,resposta_log1p_churn_intra,PR,tipo_pr_refactor,0.486977,0.122071,0.236926,0.737027,0.000432432,11241.0,29.0,ok
+RQ3,exploratoria,pipeline,resposta_delta_fronteira,PR,intercept,-1.48789,0.398993,-2.30519,-0.670588,0.000864475,11241.0,29.0,ok
+RQ3,exploratoria,pipeline,resposta_delta_fronteira,PR,sar_residual,0.209372,0.341402,-0.489959,0.908702,0.544648,11241.0,29.0,ok
+RQ3,exploratoria,pipeline,resposta_delta_fronteira,PR,log_linhas,0.154527,0.128081,-0.107834,0.416889,0.237727,11241.0,29.0,ok
+RQ3,exploratoria,pipeline,resposta_delta_fronteira,PR,log_arquivos,0.0955372,0.295944,-0.510677,0.701751,0.749228,11241.0,29.0,ok
+RQ3,exploratoria,pipeline,resposta_delta_fronteira,PR,n_modulos,0.241719,0.212962,-0.194514,0.677952,0.265984,11241.0,29.0,ok
+RQ3,exploratoria,pipeline,resposta_delta_fronteira,PR,tipo_pr_feat,0.911773,0.441607,0.00718187,1.81636,0.0483273,11241.0,29.0,ok
+RQ3,exploratoria,pipeline,resposta_delta_fronteira,PR,tipo_pr_fix,0.607327,0.303671,-0.0147144,1.22937,0.0552907,11241.0,29.0,ok
+RQ3,exploratoria,pipeline,resposta_delta_fronteira,PR,tipo_pr_other,0.777551,0.335608,0.090089,1.46501,0.0280469,11241.0,29.0,ok
+RQ3,exploratoria,pipeline,resposta_delta_fronteira,PR,tipo_pr_refactor,1.16111,0.53699,0.0611325,2.26108,0.0392937,11241.0,29.0,ok
+RQ3,exploratoria,pipeline,sem_criacao_ou_remocao_de_modulo,PR,sar_residual,0.261656,0.0995956,0.0576439,0.465668,0.0138086,11165.0,29.0,ok
+RQ3,exploratoria,pipeline,sem_prs_grandes,PR,sar_residual,0.271174,0.0932563,0.080147,0.462201,0.00704676,11127.0,29.0,ok
+RQ3,exploratoria,pipeline,so_revisados,PR,sar_residual,0.269592,0.0881612,0.0890023,0.450183,0.0048647,10188.0,29.0,ok
+RQ3,exploratoria,pipeline,sem_bots,PR,sar_residual,0.255835,0.106659,0.0373546,0.474315,0.0233612,11179.0,29.0,ok
+RQ3,exploratoria,pipeline,sem_agentes_ia,PR,sar_residual,0.269166,0.102536,0.0591308,0.479202,0.0138767,11241.0,29.0,ok
+RQ3,exploratoria,pipeline,indice_sar,PR,sar,0.186605,0.0803345,0.0220473,0.351163,0.0276756,11241.0,29.0,ok
+RQ3,exploratoria,pipeline,indice_sar_minmax,PR,sar_minmax,0.100948,0.142598,-0.191151,0.393047,0.484848,11241.0,29.0,ok
+RQ3,exploratoria,pipeline,indice_sar_winsor,PR,sar_winsor,0.0743209,0.0932723,-0.116739,0.265381,0.432262,11241.0,29.0,ok
+RQ4,exploratoria,pipeline,janelas_60_dias,modulo x janela 30 d,sar_encolhido,0.181024,0.121272,-0.0566652,0.418712,0.135514,1577.0,29.0,status=ok
+RQ4,exploratoria,pipeline,minimo_2_prs,modulo x janela 30 d,sar_encolhido,0.0975961,0.0483247,0.00288143,0.192311,0.0434259,2871.0,29.0,status=singular
+RQ4,exploratoria,pipeline,minimo_5_prs,modulo x janela 30 d,sar_encolhido,0.00168409,0.0503864,-0.0970714,0.10044,0.973337,1002.0,29.0,status=singular
+RQ4,exploratoria,pipeline,sem_tres_maiores_crescimentos,modulo x janela 30 d,sar_encolhido,0.0567012,0.0426682,-0.0269269,0.140329,0.183885,1888.0,29.0,status=singular
+RQ4,exploratoria,pipeline,ols_agrupado_repositorio,modulo x janela 30 d,intercept,0.0143362,0.0302341,-0.0475955,0.0762679,0.639053,1891.0,29.0,status=ok
+RQ4,exploratoria,pipeline,ols_agrupado_repositorio,modulo x janela 30 d,sar_encolhido,0.0431783,0.0564826,-0.072521,0.158878,0.450992,1891.0,29.0,status=ok
+RQ3,verificacao,03_rq3.py,"[principal] OLS log1p(churn_total) ~ sar_residual + controles (CR1, t G-1)",PR,sar_residual,0.2691661669852394,0.1025359602665952,0.0591307736843122,0.4792015602861665,0.0138766898225007,11241.0,29.0,"reproduz rq3_principal: +0,269 (EP 0,1025; p 0,0139)"
+RQ3,verificacao,03_rq3.py,"[principal] mesmo, erro padrão clássico",PR,sar_residual,0.2691661669852394,0.0422497234153353,0.1863493063735444,0.3519830275969344,1.9534979500828338e-10,11241.0,29.0,ignora a dependência dentro do repositório
+RQ3,verificacao,03_rq3.py,[escala] efeito padronizado = coef*dp(x)/dp(y),PR,sar_residual,0.04981897123638,0.0189780019993978,0.0109442964038091,0.0886936460689509,0.0138766898225007,11241.0,29.0,escala do pipeline (beta padronizado parcial)
+RQ3,verificacao,03_rq3.py,"[escala] correlacao parcial de Pearson (de t clássico, controles + resposta)",PR,sar_residual,0.0600046339432014,,,,1.9534979500828338e-10,11241.0,29.0,valor pontual; sem controle de repositório no outcome
+RQ3,verificacao,03_rq3.py,"[erro_padrao] bootstrap selvagem em cluster (Rademacher, hipótese nula imposta, B=19.999)",PR,sar_residual,0.2691661669852394,,,,0.0206010300515025,11241.0,29.0,t observado = 2.625; G=29 clusters
+RQ3,verificacao,03_rq3.py,[influencia] sai um repositorio por vez: menor coeficiente,PR,sar_residual,0.2073360088980148,,,,0.0411387335654222,,,mozilla__fxa
+RQ3,verificacao,03_rq3.py,[influencia] sai um repositorio por vez: maior coeficiente,PR,sar_residual,0.3250185572779137,,,,0.0023294077761216,,,vitest-dev__vitest
+RQ3,verificacao,03_rq3.py,"[influencia] sai um repositorio por vez: n de saidas com p<0,05",PR,sar_residual,29.0,,,,,,,de 29
+RQ3,verificacao,03_rq3.py,[heterogeneidade] meta-analise (efeitos aleatorios) das inclinacoes por repositorio,PR,sar_residual,0.2606367621200464,0.0629240808447924,0.1317426255266721,0.3895308987134206,0.0002867627218935,11241.0,29.0,29 repos com n>=60; tau=0.240; I2=0.67; Q p=0.000
+RQ3,verificacao,03_rq3.py,[heterogeneidade] repositorios com inclinacao positiva,PR,sar_residual,26.0,,,,1.5236437320709229e-05,,,de 29 (teste do sinal)
+RQ3,verificacao,03_rq3.py,[especificacao] misto REML: intercepto + inclinacao aleatorios por repositorio,PR,sar_residual,0.2705837064623754,0.0764489704776388,0.1207437243262033,0.4204236885985474,0.0004010333000337,11241.0,29.0,convergiu=True
+RQ3,verificacao,03_rq3.py,[especificacao] OLS com efeito fixo de repositorio no desfecho (CR1),PR,sar_residual,0.2680612283034604,0.1023466358479117,0.0584136484938807,0.4777088081130402,0.0140712701488721,11241.0,29.0,
+RQ3,verificacao,03_rq3.py,[desfecho] estrutura da resposta: % PRs com churn_total = 0,PR,-,0.7343652699937728,,,,,11241.0,29.0,
+RQ3,verificacao,03_rq3.py,[desfecho] assimetria de log1p(churn) / de churn,PR,-,2.453144680036183,,,,,11241.0,29.0,churn bruto: 21.5
+RQ3,verificacao,03_rq3.py,"[desfecho] Poisson (quasi) log-link, churn_total bruto, EP agrupado",PR,sar_residual,0.6061638233958402,0.4065652386758114,-0.2266473151133802,1.4389749619050605,0.1471583879232834,11241.0,29.0,razao de taxas por unidade de SAR = 1.83
+RQ3,verificacao,03_rq3.py,[desfecho] log1p(churn_total por arquivo de producao),PR,sar_residual,0.1033554006157315,0.0357514151751965,0.030121946441572,0.176588854789891,0.0073435085028991,11241.0,29.0,
+RQ3,verificacao,03_rq3.py,"[desfecho] delta_fronteira (com sinal, sem log)",PR,sar_residual,0.2093715509491831,0.3414020091185499,-0.4899587627524999,0.9087018646508662,0.5446479126167632,11241.0,29.0,
+RQ3,verificacao,03_rq3.py,[desfecho] log1p(churn entre modulos),PR,sar_residual,0.0855450603735769,0.0615913726811798,-0.0406191472995242,0.2117092680466782,0.1758085066612508,11241.0,29.0,
+RQ3,verificacao,03_rq3.py,[desfecho] log1p(churn dentro de modulo),PR,sar_residual,0.228135429209117,0.1008669813593905,0.0215187842212136,0.4347520741970205,0.0316686818940447,11241.0,29.0,
+RQ3,verificacao,03_rq3.py,[extremos] resposta limitada ao percentil 99,PR,sar_residual,0.2793387924460124,0.1010237194129856,0.0724010841097337,0.4862765007822911,0.0099565061238786,11241.0,29.0,
+RQ3,verificacao,03_rq3.py,[extremos] sem o 1% de PRs com mais linhas,PR,sar_residual,0.2452678440920243,0.0994198743425028,0.0416154634524557,0.448920224731593,0.020006847939356,11128.0,29.0,
+RQ3,verificacao,03_rq3.py,[extremos] so PRs com ao menos 1 modulo tocado,PR,sar_residual,0.2803406842640624,0.1066895087126467,0.0614318944991646,0.4992494740289602,0.014004893311396,9777.0,29.0,
+RQ3,verificacao,03_rq3.py,[escala] rho parcial de Spearman (ranks; controles e repositorio retirados),PR,sar_residual,0.0759977983953225,0.0193812662885337,0.0357832647675792,0.1111035090711627,,11241.0,29.0,"IC por bootstrap de repositórios (500); a escala mais próxima do |rho| >= 0,30 do protocolo"
+RQ4,verificacao,04_rq4.py,"[principal] misto REML (repo + modulo aninhado), Wald normal",modulo x janela 30 d,sar_encolhido,0.0763290205207597,0.0497441663263852,-0.0211695454789552,0.1738275865204747,0.1249235095703752,1891.0,,"var repo=0.00273, modulo=0.00160, resid=0.01022; convergiu=False; pipeline: +0,0691 (EP 0,0488; p 0,157)"
+RQ4,verificacao,04_rq4.py,[escala] efeito padronizado do misto = coef*dp(x)/dp(y),modulo x janela 30 d,sar_encolhido,0.0440779415583994,0.028725908458492,-0.012224839020245,0.1003807221370438,0.1249235095703752,1891.0,,"pipeline: 0,040 [-0,015; 0,095]"
+RQ4,verificacao,04_rq4.py,[singular] so intercepto de repositorio,modulo x janela 30 d,sar_encolhido,0.0866189348893661,0.0484007006877321,,,0.073514778680505,1891.0,,var repo=0.00105
+RQ4,verificacao,04_rq4.py,[singular] so intercepto de modulo (repo x modulo),modulo x janela 30 d,sar_encolhido,0.0381174569538818,0.0454506527508925,,,0.4016624461327146,1891.0,,var modulo=0.00320
+RQ4,verificacao,04_rq4.py,[especificacao] OLS agrupado por repositorio (robustez do pipeline),modulo x janela 30 d,sar_encolhido,0.0431783120930518,0.0564825668613621,-0.0725209812526897,0.1588776054387935,0.4509917306992188,1891.0,,
+RQ4,verificacao,04_rq4.py,[especificacao] OLS + efeito fixo de modulo (dentro do modulo),modulo x janela 30 d,sar_encolhido,0.0576845737843763,0.0591417798052337,-0.0634618703471463,0.178831017915899,0.3377332246832684,1891.0,,compara janelas do mesmo módulo
+RQ4,verificacao,04_rq4.py,[especificacao] OLS + efeito fixo de modulo + janela calendario,modulo x janela 30 d,sar_encolhido,0.0602058441153141,0.063662530006581,-0.0702009370149207,0.1906126252455489,0.3523903179445681,1891.0,,retira choques comuns no tempo
+RQ4,verificacao,04_rq4.py,"[especificacao] OLS + controles (log b anterior, log n PRs, log arquivos)",modulo x janela 30 d,sar_encolhido,0.020603953923643,0.0509725717688577,-0.0838086261233558,0.1250165339706419,0.6891245604448719,1891.0,,
+RQ4,verificacao,04_rq4.py,[especificacao] OLS + controles + efeito fixo de modulo + janela,modulo x janela 30 d,sar_encolhido,0.0245064614675666,0.0589450041828183,-0.096236906073669,0.1452498290088023,0.6807611919387591,1891.0,,
+RQ4,verificacao,04_rq4.py,[especificacao] SAR medio nao encolhido (atenuado pelo ruido),modulo x janela 30 d,sar_encolhido,0.0301230955440022,0.0292757474844845,-0.0298455546846099,0.0900917457726145,0.3123130814070807,1891.0,,o encolhimento é a correção de ruído; este é o limite inferior em módulo
+RQ4,verificacao,04_rq4.py,[especificacao] SAR encolhido centrado por repositorio,modulo x janela 30 d,sar_encolhido,0.0992912238804926,0.0490042616635303,-0.0010894556894858,0.199671903450471,0.0523693088384859,1891.0,,
+RQ4,verificacao,04_rq4.py,[especificacao] ponderado por n_prs,modulo x janela 30 d,sar_encolhido,-0.0124976199186243,0.0762791896588973,-0.1687484567862637,0.1437532169490149,0.8710336544215346,1891.0,,"WLS, peso = PRs na unidade"
+RQ4,verificacao,04_rq4.py,[especificacao] log(b / b anterior) (so b > 0),modulo x janela 30 d,sar_encolhido,0.0527875751743633,0.0635800264461128,-0.0774502050733847,0.1830253554221115,0.4134185113328336,1890.0,,n=1890; elimina cauda de crescimento relativo
+RQ4,verificacao,04_rq4.py,[especificacao] crescimento absoluto por 30 dias (limitado p1-p99),modulo x janela 30 d,sar_encolhido,-1.774920906172091,3.330191167224546,-8.596508276658295,5.046666464314112,0.5982535311407641,1891.0,,
+RQ4,verificacao,04_rq4.py,[especificacao] crescimento relativo sem limitar aos percentis,modulo x janela 30 d,sar_encolhido,0.1664912812110725,0.1574715723698981,-0.1560746122611536,0.4890571746832987,0.2994214953793236,1891.0,,a cauda pesa; ver n_prs/ b pequeno
+RQ4,verificacao,04_rq4.py,"[especificacao] OLS agrupado, n_prs >= 2",modulo x janela 30 d,sar_encolhido,0.0246296489110589,0.064778866108304,-0.108063843062589,0.1573231408847069,0.706657681342583,2871.0,,n=2871
+RQ4,verificacao,04_rq4.py,"[especificacao] OLS agrupado, n_prs >= 5",modulo x janela 30 d,sar_encolhido,-0.0155633376238826,0.0664545530836742,-0.1516893187652921,0.1205626435175268,0.8165374557267389,1002.0,,n=1002
+RQ4,verificacao,04_rq4.py,[especificacao] defasagem: SAR da janela anterior (OLS agrupado),modulo x janela 30 d,sar_encolhido,0.0104648114232828,0.0689563016073509,-0.1307857692610016,0.1517153921075674,0.8804643949441305,1129.0,,n=1129
+RQ4,verificacao,04_rq4.py,[erro_padrao] OLS agrupado: bootstrap selvagem em cluster (B=19.999),modulo x janela 30 d,sar_encolhido,,,,,0.4695734786739337,1891.0,,t=0.764; G=29
+RQ4,verificacao,04_rq4.py,[erro_padrao] com efeito fixo de modulo: bootstrap selvagem (B=19.999),modulo x janela 30 d,sar_encolhido,,,,,0.2866143307165358,1891.0,,t=0.975
+RQ4,verificacao,04_rq4.py,[influencia] OLS: sai um repositorio — menor / maior coeficiente,modulo x janela 30 d,sar_encolhido,0.0163687300230434,0.0855215347409446,,,0.0861333654798351,,,"aws-amplify__amplify-category-api / vitest-dev__vitest; saidas com p<0,05: 0 de 29"
+RQ4,verificacao,04_rq4.py,[heterogeneidade] meta-analise das inclinacoes por repositorio (n>=20 unidades),modulo x janela 30 d,sar_encolhido,0.0715893947966614,0.0309764940979609,0.0079162992723554,0.1352624903209674,0.0290162201003817,1867.0,,27 repos; tau=0.090; positivas=17
+RQ4,verificacao,04_rq4.py,"[poder] efeito minimo detectavel (80% poder, alfa 0,05) a partir do EP agrupado do OLS, padronizado",modulo x janela 30 d,sar_encolhido,0.0913280262179949,,,,,1891.0,,"compara com o 0,30 do protocolo; Kish/conservador do pipeline: 0,60/0,50"
+RQ3,exploratoria,05_construtos_alternativos.py,"exposicao: SAR (principal, rank, residual)",PR,exposicao,0.2691661669852394,0.1025359602665952,0.0591307736843122,0.4792015602861665,0.0138766898225007,11241.0,29.0,padronizado=0.050 [0.011; 0.089]
+RQ3,exploratoria,05_construtos_alternativos.py,exposicao: DR (rank),PR,exposicao,0.0030932131814035,0.0554488779809472,-0.1104886644793018,0.1166750908421089,0.9559092885312112,11241.0,29.0,padronizado=0.001 [-0.029; 0.030]
+RQ3,exploratoria,05_construtos_alternativos.py,exposicao: TI (rank),PR,exposicao,0.1666353786597346,0.0445398511772571,0.0753996294137437,0.2578711279057254,0.0008371352049734,11241.0,29.0,padronizado=0.043 [0.019; 0.066]
+RQ3,exploratoria,05_construtos_alternativos.py,exposicao: AR (rank),PR,exposicao,0.2823805264742453,0.0726774428693054,0.1335075334533441,0.4312535194951464,0.0005708909757727,11241.0,29.0,padronizado=0.066 [0.031; 0.101]
+RQ3,exploratoria,05_construtos_alternativos.py,exposicao: NR (rank),PR,exposicao,0.2020927747337516,0.1180563609526479,-0.0397347181760098,0.443920267643513,0.0979841107689093,11241.0,29.0,padronizado=0.045 [-0.009; 0.098]
+RQ3,exploratoria,05_construtos_alternativos.py,exposicao: discussao em arquivo de producao (AR>0 ou DR>0),PR,exposicao,0.0764047913241862,0.034105346942973,0.0065431550727957,0.1462664275755767,0.0331921396988018,11241.0,29.0,padronizado=0.037 [0.003; 0.070]
+RQ3,exploratoria,05_construtos_alternativos.py,exposicao: log1p(comentarios humanos),PR,exposicao,0.1224347680580812,0.023229687176054,0.0748509109449827,0.1700186251711797,1.3238652441387572e-05,11241.0,29.0,padronizado=0.100 [0.061; 0.138]
+RQ3,exploratoria,05_construtos_alternativos.py,exposicao: mais de 1 revisor humano (NR>=2),PR,exposicao,0.098154738863268,0.0471579657099218,0.0015560251105288,0.1947534526160072,0.0466581296804764,11241.0,29.0,padronizado=0.040 [0.001; 0.080]
+RQ3,exploratoria,05_construtos_alternativos.py,exposicao: houve changes_requested,PR,exposicao,0.0466439062929173,0.0661468792910025,-0.0888518336542403,0.1821396462400749,0.4865379399332861,11241.0,29.0,padronizado=0.014 [-0.027; 0.055]
+RQ3,exploratoria,05_construtos_alternativos.py,exposicao: SAR sem NR (3 componentes),PR,exposicao,0.2064190846298919,0.0711287475515293,0.0607184501583882,0.3521197191013956,0.0071471202587665,11241.0,29.0,padronizado=0.043 [0.013; 0.073]
+RQ3,sensibilidade_conjunto,06_variantes_conjuntos.py,conjunto: 20 repos (so P3),PR,sar_residual,0.194045,,-0.0544726,0.442563,0.118666,8196.0,,padronizado=0.036
+RQ4,sensibilidade_conjunto,06_variantes_conjuntos.py,conjunto: 20 repos (so P3),modulo x janela 30 d,sar_encolhido,0.0571406,,-0.0514238,0.165705,0.302266,1371.0,,padronizado=0.032; status=singular
+RQ3,sensibilidade_conjunto,06_variantes_conjuntos.py,conjunto: 26 repos (sem 3 G2),PR,sar_residual,0.303001,,0.058127,0.547874,0.017343,9896.0,,padronizado=0.054
+RQ4,sensibilidade_conjunto,06_variantes_conjuntos.py,conjunto: 26 repos (sem 3 G2),modulo x janela 30 d,sar_encolhido,0.0589931,,-0.0405254,0.158512,0.245301,1678.0,,padronizado=0.035; status=singular
+RQ3,sensibilidade_conjunto,06_variantes_conjuntos.py,conjunto: 29 repos (todos),PR,sar_residual,0.269166,,0.0591308,0.479202,0.0138767,11241.0,,padronizado=0.050
+RQ4,sensibilidade_conjunto,06_variantes_conjuntos.py,conjunto: 29 repos (todos),modulo x janela 30 d,sar_encolhido,0.0690903,,-0.0266315,0.164812,0.157166,1891.0,,padronizado=0.040; status=singular

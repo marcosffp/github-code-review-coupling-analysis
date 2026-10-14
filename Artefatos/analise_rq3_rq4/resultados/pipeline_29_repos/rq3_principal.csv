@@ -1,0 +1,10 @@
+modelo,termo,coeficiente,erro_padrao_agrupado,erro_padrao_classico,ic95_baixo,ic95_alto,p,n,n_repos,r2,status,descartados,mensagem,classe,efeito_padronizado,efeito_ic_baixo,efeito_ic_alto,bootstrap_dp,bootstrap_ic_baixo,bootstrap_ic_alto,bootstrap_validas,bootstrap_status
+principal,intercept,-0.823977,0.120894,0.0293851,-1.07162,-0.576337,2.1007e-07,11241,29,0.313231,ok,,,principal,,,,,,,,
+principal,sar_residual,0.269166,0.102536,0.0422497,0.0591308,0.479202,0.0138767,11241,29,0.313231,ok,,,principal,0.049819,0.0109443,0.0886936,0.101294,0.0766514,0.47852,2000,ok
+principal,log_linhas,0.0763173,0.015379,0.00660552,0.0448149,0.10782,3.07334e-05,11241,29,0.313231,ok,,,principal,,,,,,,,
+principal,log_arquivos,0.332845,0.0547448,0.0138698,0.220705,0.444985,1.47632e-06,11241,29,0.313231,ok,,,principal,,,,,,,,
+principal,n_modulos,0.0525423,0.0189742,0.00494733,0.0136754,0.0914092,0.00986003,11241,29,0.313231,ok,,,principal,,,,,,,,
+principal,tipo_pr_feat,0.357341,0.118093,0.0262761,0.115438,0.599243,0.00526781,11241,29,0.313231,ok,,,principal,,,,,,,,
+principal,tipo_pr_fix,0.206066,0.0844004,0.0255068,0.0331797,0.378952,0.0212008,11241,29,0.313231,ok,,,principal,,,,,,,,
+principal,tipo_pr_other,0.397898,0.0989606,0.0266321,0.195186,0.600609,0.000397435,11241,29,0.313231,ok,,,principal,,,,,,,,
+principal,tipo_pr_refactor,0.582309,0.14386,0.0400656,0.287625,0.876992,0.000369665,11241,29,0.313231,ok,,,principal,,,,,,,,

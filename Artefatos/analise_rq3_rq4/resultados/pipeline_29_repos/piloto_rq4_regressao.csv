@@ -1,0 +1,3 @@
+termo,coeficiente,erro_padrao,p,r2,n,classe
+intercept,-0.000570279,0.00426057,0.89381,0.00137197,95,exploratoria_piloto
+sar_medio_periodo,0.0149131,0.041721,0.721567,0.00137197,95,exploratoria_piloto

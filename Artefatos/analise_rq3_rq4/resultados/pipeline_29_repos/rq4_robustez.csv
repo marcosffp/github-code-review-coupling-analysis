@@ -1,0 +1,4 @@
+modelo,termo,coeficiente,erro_padrao,erro_padrao_classico,ic95_baixo,ic95_alto,p,n,n_repos,n_modulos,variancia_repo,variancia_modulo,variancia_residual,status,mensagem,classe
+ols_agrupado_repositorio,intercept,0.0143362,0.0302341,0.0209129,-0.0475955,0.0762679,0.639053,1891,29,,,,,ok,,exploratoria
+ols_agrupado_repositorio,sar_encolhido,0.0431783,0.0564826,0.0398306,-0.072521,0.158878,0.450992,1891,29,,,,,ok,,exploratoria
+sem_typescript,sar_encolhido,,,,,,,0,0,0,,,,insufficient_data,no module window passes the minimum of pull requests,exploratoria

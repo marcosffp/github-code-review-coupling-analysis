@@ -1,0 +1,3 @@
+rq,teste,status_modelo,n,n_repos,n_efetivo_kish,n_efetivo_conservador,rho_min_80_kish,rho_min_90_kish,rho_min_80_conservador,rho_min_90_conservador,rho_min_alvo,g10,efeito_observado,efeito_ic_baixo,efeito_ic_alto,confiabilidade,efeito_construto,construto_ic_baixo,construto_ic_alto,ic_exclui_030_observado,ic_exclui_030_construto,classe
+rq3,ols_log1p_churn_total~sar_residual,ok,11241,29,18.7621,29,0.60795,0.673145,0.500097,0.561974,0.15,acima do corte,0.049819,0.0109443,0.0886936,0.133473,0.136363,0.0299564,0.24277,sim,sim,principal
+rq4,misto_crescimento_relativo~sar_encolhido,singular,1891,29,19.5364,29,0.597303,0.662428,0.500097,0.561974,0.15,acima do corte,0.0398978,-0.0153789,0.0951745,0.133473,0.109207,-0.0420949,0.260509,sim,sim,principal
