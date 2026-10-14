@@ -1,0 +1,20 @@
+item,valor
+unidades,1891
+repositorios,29
+modulos (repo x modulo),348
+janelas distintas,23
+unidades por repositorio: min / mediana / max,7 / 46 / 224
+maior repositorio (% das unidades),0.11845584346906399
+janelas por modulo: mediana / max,3 / 23
+modulos com 1 unidade (%),0.3103448275862069
+PRs por unidade: mediana / media / max,5 / 6.93 / 52
+crescimento relativo bruto: min / p1 / mediana / p99 / max,-1 / -0.177 / 0.0016 / 0.746 / 9
+% unidades com crescimento = 0,0.39767318878900054
+b_anterior: p10 / mediana / p90,7 / 64 / 351
+desvio do SAR encolhido,0.06379458797796492
+desvio do SAR medio,0.1198955824426418
+correlacao Spearman crescimento ~ b_anterior,0.09042731093881225
+correlacao Spearman SAR encolhido ~ janela,-0.06858006390345327
+correlacao Spearman crescimento ~ janela,-0.0700308248860123
+"variancia do crescimento: repo / modulo / residuo (modelo nulo, REML)",0.00124 / 0.00203 / 0.01012
+ICC repositorio / modulo (nulo),0.093 / 0.152

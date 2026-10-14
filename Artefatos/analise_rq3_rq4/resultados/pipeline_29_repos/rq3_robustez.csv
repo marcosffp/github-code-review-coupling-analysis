@@ -1,0 +1,10 @@
+modelo,termo,coeficiente,erro_padrao_agrupado,erro_padrao_classico,ic95_baixo,ic95_alto,p,n,n_repos,r2,status,descartados,mensagem,classe
+sem_typescript,,,,,,,,0,0,,insufficient_data,,no pull request in the subset,exploratoria
+sem_criacao_ou_remocao_de_modulo,sar_residual,0.261656,0.0995956,0.0418173,0.0576439,0.465668,0.0138086,11165,29,0.298756,ok,,,exploratoria
+sem_prs_grandes,sar_residual,0.271174,0.0932563,0.0409649,0.080147,0.462201,0.00704676,11127,29,0.305951,ok,,,exploratoria
+so_revisados,sar_residual,0.269592,0.0881612,0.0459884,0.0890023,0.450183,0.0048647,10188,29,0.313262,ok,,,exploratoria
+sem_bots,sar_residual,0.255835,0.106659,0.0424061,0.0373546,0.474315,0.0233612,11179,29,0.315362,ok,,,exploratoria
+sem_agentes_ia,sar_residual,0.269166,0.102536,0.0422497,0.0591308,0.479202,0.0138767,11241,29,0.313231,ok,,,exploratoria
+indice_sar,sar,0.186605,0.0803345,0.0392944,0.0220473,0.351163,0.0276756,11241,29,0.31213,ok,,,exploratoria
+indice_sar_minmax,sar_minmax,0.100948,0.142598,0.0798611,-0.191151,0.393047,0.484848,11241,29,0.310847,ok,,,exploratoria
+indice_sar_winsor,sar_winsor,0.0743209,0.0932723,0.0510919,-0.116739,0.265381,0.432262,11241,29,0.310879,ok,,,exploratoria
