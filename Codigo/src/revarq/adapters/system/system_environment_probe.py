@@ -54,6 +54,16 @@ class SystemEnvironmentProbe:
             },
         )
 
+    def node_version(self) -> str | None:
+        """Saída de ``node --version``; ``None`` se o Node está ausente ou não responde."""
+        output = self._command_output([self._node, "--version"])
+        return None if output == UNKNOWN else output
+
+    def git_version(self) -> str | None:
+        """Saída de ``git --version``; ``None`` se o git está ausente ou não responde."""
+        output = self._command_output([self._git, "--version"])
+        return None if output == UNKNOWN else output
+
     def _code_hash(self) -> str:
         output = self._command_output([self._git, "rev-parse", "HEAD"])
         return output if _COMMIT.fullmatch(output) else UNKNOWN
