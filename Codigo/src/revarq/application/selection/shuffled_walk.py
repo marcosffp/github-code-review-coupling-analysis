@@ -31,10 +31,11 @@ from revarq.ports.progress_store import ProgressStore
 from revarq.ports.run_logger import RunLogger
 from revarq.ports.storage import RecordReader, RecordWriter
 
-__all__ = ["CandidateLists", "Evaluate", "ShuffledWalk", "WalkStores", "walk_order"]
+__all__ = ["CandidateLists", "Evaluate", "Preload", "ShuffledWalk", "WalkStores", "walk_order"]
 
 type CandidateLists = Callable[[], Sequence[Mapping[Language, tuple[RepoId, ...]]]]
 type Evaluate = Callable[[RepoId, Language], FunnelEvaluation]
+type Preload = Callable[[Sequence[RepoId]], None]
 type _Units = Mapping[str, tuple[RepoId, int]]
 
 _ORIENTATION: Final = (
@@ -129,6 +130,7 @@ class ShuffledWalk:
         target: int,
         members: Sequence[Member],
         batch_factor: int = 4,
+        preload: Preload | None = None,
     ) -> None:
         if target < 1:
             raise ContractViolation(f"target must be at least 1, got {target}")
@@ -143,6 +145,7 @@ class ShuffledWalk:
         self._target = target
         self._members = tuple(members)
         self._batch_factor = batch_factor
+        self._preload = preload
         self._progress_of = {language: WalkProgress(language, logger) for language in Language}
 
     def run(self, options: StageOptions) -> RunSummary:
@@ -218,6 +221,8 @@ class ShuffledWalk:
         """Avalia em paralelo, sem gravar, os candidatos do lote que ainda não foram feitos."""
         skip = options.skip_policy(self._progress)
         todo = [name for name in units if not skip.should_skip(self.STAGE, name)]
+        if self._preload is not None and todo:
+            self._preload([units[name][0] for name in todo])
         with ThreadPoolExecutor(max_workers=options.jobs, thread_name_prefix="revarq-walk") as pool:
             futures = {name: pool.submit(self._attempt, language, units[name][0]) for name in todo}
             return {name: future.result() for name, future in futures.items()}

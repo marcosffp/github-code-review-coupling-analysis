@@ -147,6 +147,7 @@ def _parse_selection(section: TomlSection, base_dir: Path) -> SelectionConfig:
         structure=_parse_structure_thresholds(section),
         pilot_prs=_optional_integer(section, "pilot_prs", defaults.pilot_prs),
         batch_factor=_optional_integer(section, "batch_factor", defaults.batch_factor),
+        prefilter_batch=_optional_integer(section, "prefilter_batch", defaults.prefilter_batch),
     )
 
 

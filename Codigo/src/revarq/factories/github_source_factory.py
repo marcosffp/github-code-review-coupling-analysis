@@ -2,9 +2,11 @@
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from types import MappingProxyType
 from typing import Final
 
+from revarq.adapters.github.graphql.candidate_prefetch import GraphQLCandidatePrefetch
 from revarq.adapters.github.graphql.commit_activity_source import GraphQLCommitActivitySource
 from revarq.adapters.github.graphql.graphql_client import GraphQLClient
 from revarq.adapters.github.graphql.pull_request_source import GraphQLPullRequestSource
@@ -17,6 +19,7 @@ from revarq.adapters.github.rest.rest_client import RestClient
 from revarq.adapters.github.rest.rest_repository_search import RestRepositorySearch
 from revarq.config.github_config import GitHubConfig, GitHubStrategy
 from revarq.domain.errors import ConfigurationError
+from revarq.ports.candidate_prefetch import CandidatePrefetch
 from revarq.ports.candidate_search import CandidateSearch
 from revarq.ports.commit_activity import CommitActivitySource
 from revarq.ports.merged_count import MergedCountSource
@@ -132,6 +135,14 @@ class GitHubSourceFactory:
         """Contagem barata de PRs integrados; só existe a estratégia GraphQL (sem chave)."""
         return GraphQLRepositoryInfoSource(
             self._context.graphql(), self._context.config.manifest_files
+        )
+
+    def candidate_prefetch(
+        self, span: tuple[datetime, datetime], batch_size: int
+    ) -> CandidatePrefetch:
+        """Metadados e contagem da janela em lote; só existe a estratégia GraphQL (sem chave)."""
+        return GraphQLCandidatePrefetch(
+            self._context.graphql(), self._context.config.manifest_files, span, batch_size
         )
 
     def commit_activity(self) -> CommitActivitySource:

@@ -1,7 +1,7 @@
 """Raiz de composição: monta cada etapa do pipeline a partir da configuração."""
 
 import os
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path
@@ -100,6 +100,7 @@ from revarq.application.selection.selection_criteria import selection_criteria
 from revarq.application.selection.shuffled_walk import (
     CandidateLists,
     Evaluate,
+    Preload,
     ShuffledWalk,
     WalkStores,
 )
@@ -140,6 +141,7 @@ from revarq.config.data_paths import DataPaths
 from revarq.config.selection_config import SelectionMode
 from revarq.domain.criteria.criterion import RepositoryCriterion
 from revarq.domain.criteria.repository_evidence import RepositoryEvidence
+from revarq.domain.errors import PermanentError, TransientError
 from revarq.domain.models.language import Language
 from revarq.domain.models.member import Member
 from revarq.domain.models.progress_status import ProgressStatus
@@ -164,6 +166,7 @@ from revarq.factories.module_layout_factory import ModuleLayoutFactory
 from revarq.factories.roster_layout_detector import RosterLayoutDetector
 from revarq.factories.storage_factory import StorageFactory
 from revarq.factories.validation_files import justifications_reader, report_writer, text_writer
+from revarq.ports.candidate_prefetch import CandidatePrefetch, PrefetchedCandidate
 from revarq.ports.candidate_search import CandidateSearch
 from revarq.ports.clock import Clock, Sleeper
 from revarq.ports.collection_qc_store import CollectionQcStore
@@ -241,6 +244,7 @@ class ContainerOverrides:
     candidate_search: CandidateSearch | None = None
     merged_counts: MergedCountSource | None = None
     commit_activity: CommitActivitySource | None = None
+    candidate_prefetch: CandidatePrefetch | None = None
     checkout: RepositoryCheckout | None = None
     diff_extractor: DiffImportExtractor | None = None
     commit_files: CommitFileLister | None = None
@@ -451,9 +455,10 @@ class Container:
                 for member in config.run.members
             },
         )
+        evaluate, preload = self._funnel_evaluator(grid)
         return ShuffledWalk(
             self._candidate_lists(),
-            self._funnel_evaluator(grid),
+            evaluate,
             stores,
             SeededSampler(config.run.seed),
             self.progress,
@@ -461,6 +466,7 @@ class Container:
             target=config.selection.target_per_language,
             members=config.run.members,
             batch_factor=config.selection.batch_factor,
+            preload=preload,
         )
 
     def _candidate_lists(self) -> CandidateLists:
@@ -484,8 +490,12 @@ class Container:
 
         return lists
 
-    def _funnel_evaluator(self, grid: FixedWindowGrid) -> Evaluate:
-        """Avalia um candidato pelo funil; as fontes são resolvidas aqui, antes das threads."""
+    def _funnel_evaluator(self, grid: FixedWindowGrid) -> tuple[Evaluate, Preload | None]:
+        """Avalia um candidato pelo funil; as fontes são resolvidas aqui, antes das threads.
+
+        O segundo valor pré-carrega, em lote, os metadados e a contagem da janela dos
+        candidatos de um lote; é ``None`` quando as fontes individuais foram trocadas.
+        """
         selection = self._config.selection
         info, counts = self._info_source, self._merged_counts
         pull_requests, commits = self._pull_request_source, self._commit_activity
@@ -493,6 +503,16 @@ class Container:
         criteria = funnel_criteria(selection.thresholds, selection.structure)
         assessor = self._structure_assessor
         window_commits = self._window_commit_source
+
+        prefetch = self._candidate_prefetch(grid)
+        loaded: dict[RepoId, PrefetchedCandidate] = {}
+
+        def preload(repos: Sequence[RepoId]) -> None:
+            assert prefetch is not None
+            try:
+                loaded.update(prefetch.prefetch(repos))
+            except (TransientError, PermanentError) as error:
+                self.logger.info(f"batch prefilter failed, falling back to single calls: {error}")
 
         def evaluate(repo: RepoId, language: Language) -> FunnelEvaluation:
             evidence = GitHubFunnelEvidence(
@@ -510,10 +530,19 @@ class Container:
                 structure=StructureMeasurer(
                     repo, language, grid, window_commits, assessor.assess, selection.pilot_prs
                 ),
+                preloaded=loaded.pop(repo, None),
             )
             return evaluate_funnel(repo, language, evidence, criteria)
 
-        return evaluate
+        return evaluate, (None if prefetch is None else preload)
+
+    def _candidate_prefetch(self, grid: FixedWindowGrid) -> CandidatePrefetch | None:
+        overrides = self._overrides
+        if overrides.candidate_prefetch is not None:
+            return overrides.candidate_prefetch
+        if overrides.info is not None or overrides.merged_counts is not None:
+            return None
+        return self.github.candidate_prefetch(grid.span(), self._config.selection.prefilter_batch)
 
     @property
     def _structure_assessor(self) -> StructureAssessor:

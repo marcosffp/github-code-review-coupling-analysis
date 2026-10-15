@@ -5,10 +5,13 @@ from collections.abc import Sequence
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
+import pytest
+
 from revarq.application.selection.funnel_criteria import funnel_criteria
 from revarq.application.selection.funnel_evaluation import evaluate_funnel
 from revarq.application.selection.funnel_github_evidence import GitHubFunnelEvidence
 from revarq.domain.criteria.funnel_thresholds import FunnelThresholds
+from revarq.domain.errors import RepositoryUnavailable
 from revarq.domain.models.commit_counts import CommitCounts
 from revarq.domain.models.language import Language
 from revarq.domain.models.pull_request import PullRequest
@@ -19,6 +22,7 @@ from revarq.domain.models.structure_measures import StructureAssessment
 from revarq.domain.rules.ai_agent_detector import AiAgentDetector
 from revarq.domain.rules.bot_detector import BotDetector
 from revarq.domain.rules.fixed_window_grid import FixedWindowGrid
+from revarq.ports.candidate_prefetch import PrefetchedCandidate
 from tests.fakes.builders import pull_request, review, review_comment
 from tests.fakes.fake_clock import FakeClock
 from tests.fakes.fake_funnel_evidence import passing_metadata
@@ -187,3 +191,55 @@ def _evidence(sources: _Sources) -> GitHubFunnelEvidence:
         low_window_prs=_THRESHOLDS.low_window_prs,
         structure=any_source,
     )
+
+
+def test_a_preloaded_candidate_runs_the_cheap_criteria_without_individual_calls() -> None:
+    sources = _sources()
+    preloaded = PrefetchedCandidate(sources._metadata, 500)
+    any_source: Any = sources
+    evidence = GitHubFunnelEvidence(
+        _REPO,
+        any_source,
+        any_source,
+        any_source,
+        any_source,
+        FakeClock(datetime(2026, 1, 1, tzinfo=UTC)),
+        grid=_GRID,
+        bots=BotDetector(),
+        ai_agents=AiAgentDetector(),
+        excluded=(),
+        low_window_prs=_THRESHOLDS.low_window_prs,
+        structure=any_source,
+        preloaded=preloaded,
+    )
+
+    result = evaluate_funnel(_REPO, Language.PYTHON, evidence, _CRITERIA)
+
+    assert result.failure is None
+    assert sources.calls["metadata"] == 0
+    assert sources.calls["count"] == 0
+    assert result.funnel.window_prs == 500
+
+
+def test_a_preloaded_error_is_raised_only_when_a_criterion_asks() -> None:
+    sources = _sources()
+    any_source: Any = sources
+    evidence = GitHubFunnelEvidence(
+        _REPO,
+        any_source,
+        any_source,
+        any_source,
+        any_source,
+        FakeClock(datetime(2026, 1, 1, tzinfo=UTC)),
+        grid=_GRID,
+        bots=BotDetector(),
+        ai_agents=AiAgentDetector(),
+        excluded=(),
+        low_window_prs=1,
+        structure=any_source,
+        preloaded=PrefetchedCandidate(error=RepositoryUnavailable("gone")),
+    )
+
+    with pytest.raises(RepositoryUnavailable):
+        evaluate_funnel(_REPO, Language.PYTHON, evidence, _CRITERIA)
+    assert sources.calls["metadata"] == 0

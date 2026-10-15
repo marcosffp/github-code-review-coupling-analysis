@@ -52,6 +52,7 @@ class _Harness:
     failing: dict[RepoId, Exception] = field(default_factory=dict)
     seed: int = 42
     batch_factor: int = 1
+    preload: object = None
     evaluated: list[RepoId] = field(default_factory=list)
 
     def __post_init__(self) -> None:
@@ -84,6 +85,7 @@ class _Harness:
             target=self.target,
             members=self.members,
             batch_factor=self.batch_factor,
+            preload=self.preload,  # type: ignore[arg-type]
         )
 
     def _evaluate(self, repo: RepoId, language: Language) -> FunnelEvaluation:
@@ -383,3 +385,24 @@ def test_candidates_evaluated_beyond_the_stop_are_discarded_and_not_checkpointed
     assert len(harness.candidates.read_all()) == 4  # mas só gravou até a meta, por linguagem
     done = [unit for _, unit, status, _ in harness.ports.progress_snapshot() if status == "ok"]
     assert len(done) == 4
+
+
+def test_the_walk_preloads_each_batch_once_before_evaluating_it() -> None:
+    harness = _Harness([_version(10)], target=2)
+    batches: list[list[RepoId]] = []
+    seen_before: list[int] = []
+
+    def preload(repos: Sequence[RepoId]) -> None:
+        batches.append(list(repos))
+        seen_before.append(len(harness.evaluated))
+
+    harness.preload = preload
+    harness.build()
+
+    harness.run()
+
+    assert batches
+    assert all(len(batch) == len(set(batch)) for batch in batches)
+    flat = [repo for batch in batches for repo in batch]
+    assert sorted(flat, key=str) == sorted(harness.evaluated, key=str)
+    assert seen_before[0] == 0

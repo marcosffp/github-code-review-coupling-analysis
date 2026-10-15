@@ -28,7 +28,8 @@ class SelectionConfig:
     (veja ``resolved_mode``). Os limiares do funil
     (``thresholds``) e os da estrutura (``structure``) vêm do protocolo; ``pilot_prs`` é o número
     de PRs do piloto estrutural por candidato; ``batch_factor`` multiplica ``jobs`` no tamanho do
-    lote do percurso (veja ``ShuffledWalk``)."""
+    lote do percurso (veja ``ShuffledWalk``) e ``prefilter_batch`` é quantos candidatos entram em
+    cada consulta GraphQL em lote de metadados e contagem da janela."""
 
     search_limit: int = 1000
     starters_per_language: int = 20
@@ -46,6 +47,7 @@ class SelectionConfig:
     structure: StructureThresholds = field(default_factory=StructureThresholds)
     pilot_prs: int = 20
     batch_factor: int = 4
+    prefilter_batch: int = 20
 
     def __post_init__(self) -> None:
         for name in (
@@ -57,6 +59,7 @@ class SelectionConfig:
             "target_per_language",
             "pilot_prs",
             "batch_factor",
+            "prefilter_batch",
         ):
             _require_minimum(f"selection.{name}", getattr(self, name), 1)
         _require_minimum("selection.list_min_stars", self.list_min_stars, 0)

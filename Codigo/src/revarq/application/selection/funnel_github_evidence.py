@@ -15,6 +15,7 @@ from revarq.domain.models.structure_measures import StructureAssessment
 from revarq.domain.rules.ai_agent_detector import AiAgentDetector
 from revarq.domain.rules.bot_detector import BotDetector
 from revarq.domain.rules.fixed_window_grid import FixedWindowGrid
+from revarq.ports.candidate_prefetch import PrefetchedCandidate
 from revarq.ports.clock import Clock
 from revarq.ports.commit_activity import CommitActivitySource
 from revarq.ports.merged_count import MergedCountSource
@@ -26,10 +27,11 @@ __all__ = ["GitHubFunnelEvidence"]
 
 class GitHubFunnelEvidence:
     """Implementa ``FunnelEvidence``: cada fonte é consultada no máximo uma vez, e só quando um
-    critério pede o dado, do mais barato ao mais caro: metadados, contagem da janela, PRs (as
-    medidas de volume, revisão, bots, comentário inline e merge saem todas deles), commits e
-    estrutura. Um candidato reprovado nos metadados nunca baixa os PRs; um reprovado só com os
-    PRs nunca varre os commits.
+    critério pede o dado (``preloaded`` traz do lote os metadados e a contagem da janela, que
+    seguem memoizados e só contam quando pedidos), do mais barato ao mais caro: metadados,
+    contagem da janela, PRs (as medidas de volume, revisão, bots, comentário inline e merge saem
+    todas deles), commits e estrutura. Um candidato reprovado nos metadados nunca baixa os PRs;
+    um reprovado só com os PRs nunca varre os commits.
     """
 
     def __init__(  # noqa: PLR0913, PLR0917 - cada fonte e regra é uma dependência distinta
@@ -47,6 +49,7 @@ class GitHubFunnelEvidence:
         excluded: Collection[RepoId],
         low_window_prs: int,
         structure: StructureMeasurer,
+        preloaded: PrefetchedCandidate | None = None,
     ) -> None:
         self._repo = repo
         self._info = info
@@ -60,6 +63,7 @@ class GitHubFunnelEvidence:
         self._excluded = frozenset(excluded)
         self._low_window_prs = low_window_prs
         self._structure = structure
+        self._preloaded = preloaded
 
     def metadata(self) -> RepositoryMetadata:
         return self._metadata
@@ -100,6 +104,12 @@ class GitHubFunnelEvidence:
 
     @cached_property
     def _metadata(self) -> RepositoryMetadata:
+        loaded = self._preloaded
+        if loaded is not None:
+            if loaded.error is not None:
+                raise loaded.error
+            if loaded.metadata is not None:
+                return loaded.metadata
         return self._info.metadata(self._repo)
 
     @cached_property
@@ -108,6 +118,9 @@ class GitHubFunnelEvidence:
 
     @cached_property
     def _window_pr_count(self) -> int:
+        loaded = self._preloaded
+        if loaded is not None and loaded.window_pr_count is not None:
+            return loaded.window_pr_count
         start, end = self._grid.span()
         return self._counts.merged_count_between(self._repo, start, end)
 

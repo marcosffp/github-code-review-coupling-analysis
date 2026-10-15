@@ -16,7 +16,13 @@ from revarq.domain.models.repo_id import RepoId
 from revarq.domain.models.repository_metadata import RepositoryMetadata
 from revarq.domain.models.timestamps import require_aware, to_utc_iso
 
-__all__ = ["GraphQLRepositoryInfoSource"]
+__all__ = [
+    "GraphQLRepositoryInfoSource",
+    "manifest_declarations",
+    "manifest_variables",
+    "merged_between_search",
+    "metadata_fields",
+]
 
 _FIXED_FIELDS: Final = (
     "stargazerCount",
@@ -56,17 +62,29 @@ def _manifest_alias(index: int) -> str:
     return f"manifest_{index}: object(expression: $manifest_{index}) {{ __typename }}"
 
 
-def _manifest_variables(manifest_files: tuple[str, ...]) -> dict[str, object]:
+def manifest_variables(manifest_files: tuple[str, ...]) -> dict[str, object]:
     return {f"manifest_{index}": f"HEAD:{name}" for index, name in enumerate(manifest_files)}
+
+
+def metadata_fields(manifest_count: int) -> str:
+    """Os campos pedidos de um repositório (compartilhados com a consulta em lote)."""
+    aliases = tuple(_manifest_alias(index) for index in range(manifest_count))
+    return " ".join((*_FIXED_FIELDS, *aliases))
+
+
+def manifest_declarations(manifest_count: int) -> list[str]:
+    return [f"$manifest_{index}: String!" for index in range(manifest_count)]
+
+
+def merged_between_search(repo: RepoId, start: datetime, end: datetime) -> str:
+    return _merged_between_search(repo, start, end)
 
 
 def _metadata_query(manifest_count: int) -> str:
     declarations = ", ".join(
-        ["$owner: String!", "$name: String!"]
-        + [f"$manifest_{index}: String!" for index in range(manifest_count)]
+        ["$owner: String!", "$name: String!", *manifest_declarations(manifest_count)]
     )
-    aliases = tuple(_manifest_alias(index) for index in range(manifest_count))
-    fields = " ".join((*_FIXED_FIELDS, *aliases))
+    fields = metadata_fields(manifest_count)
     return f"query({declarations}) {{ repository(owner: $owner, name: $name) {{ {fields} }} }}"
 
 
@@ -86,7 +104,7 @@ class GraphQLRepositoryInfoSource:
 
     def metadata(self, repo: RepoId) -> RepositoryMetadata:
         files = manifest_query_files(self._manifest_files)
-        variables = {"owner": repo.owner, "name": repo.name, **_manifest_variables(files)}
+        variables = {"owner": repo.owner, "name": repo.name, **manifest_variables(files)}
         data = self._client.execute(_metadata_query(len(files)), variables, repo.value)
         node = _repository_node(data, repo)
         return repository_metadata_from_json(repo, node, self._manifest_files)
