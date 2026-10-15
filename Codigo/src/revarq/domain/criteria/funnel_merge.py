@@ -22,5 +22,5 @@ class MergeMethodCriterion:
         self._limit = thresholds.min_conforming_merge_ratio
 
     def evaluate(self, evidence: FunnelEvidence) -> CriterionResult:
-        ratio = round(evidence.measures().conforming_merge_ratio, 4)
+        ratio = round(evidence.pr_measures().conforming_merge_ratio, 4)
         return combine(self.code, [at_least_ratio("merge_or_squash_ratio", ratio, self._limit)])

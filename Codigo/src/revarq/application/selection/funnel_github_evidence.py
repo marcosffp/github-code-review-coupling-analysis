@@ -4,9 +4,10 @@ from collections.abc import Collection
 from datetime import datetime
 from functools import cached_property
 
-from revarq.application.selection.funnel_measurement import measure_funnel
+from revarq.application.selection.funnel_measurement import measure_pull_requests
 from revarq.application.selection.structure_measurer import StructureMeasurer
-from revarq.domain.criteria.funnel_measures import FunnelMeasures
+from revarq.domain.criteria.funnel_measures import PrMeasures
+from revarq.domain.models.commit_counts import CommitCounts
 from revarq.domain.models.pull_request import PullRequest
 from revarq.domain.models.repo_id import RepoId
 from revarq.domain.models.repository_metadata import RepositoryMetadata
@@ -25,7 +26,10 @@ __all__ = ["GitHubFunnelEvidence"]
 
 class GitHubFunnelEvidence:
     """Implementa ``FunnelEvidence``: cada fonte é consultada no máximo uma vez, e só quando um
-    critério pede o dado. Um candidato reprovado nos metadados nunca baixa os PRs.
+    critério pede o dado, do mais barato ao mais caro: metadados, contagem da janela, PRs (as
+    medidas de volume, revisão, bots, comentário inline e merge saem todas deles), commits e
+    estrutura. Um candidato reprovado nos metadados nunca baixa os PRs; um reprovado só com os
+    PRs nunca varre os commits.
     """
 
     def __init__(  # noqa: PLR0913, PLR0917 - cada fonte e regra é uma dependência distinta
@@ -69,8 +73,11 @@ class GitHubFunnelEvidence:
     def window_pr_count(self) -> int:
         return self._window_pr_count
 
-    def measures(self) -> FunnelMeasures:
-        return self._measures
+    def pr_measures(self) -> PrMeasures:
+        return self._pr_measures
+
+    def commit_counts(self) -> CommitCounts:
+        return self._commit_counts
 
     def structure(self) -> StructureAssessment:
         return self._structure_assessment
@@ -79,9 +86,13 @@ class GitHubFunnelEvidence:
         """A contagem barata, se algum critério já a pediu; nunca faz chamadas."""
         return self.__dict__.get("_window_pr_count")
 
-    def computed_measures(self) -> FunnelMeasures | None:
-        """As contagens, se algum critério já as pediu; nunca faz chamadas."""
-        return self.__dict__.get("_measures")
+    def computed_pr_measures(self) -> PrMeasures | None:
+        """As contagens dos PRs, se algum critério já as pediu; nunca faz chamadas."""
+        return self.__dict__.get("_pr_measures")
+
+    def computed_commit_counts(self) -> CommitCounts | None:
+        """As contagens de commits, se o critério R3 já as pediu; nunca faz chamadas."""
+        return self.__dict__.get("_commit_counts")
 
     def computed_structure(self) -> StructureAssessment | None:
         """A avaliação estrutural, se algum critério já a pediu; nunca clona."""
@@ -107,16 +118,15 @@ class GitHubFunnelEvidence:
         return self._pull_requests.merged_between(self._repo, branch, start, end)
 
     @cached_property
-    def _measures(self) -> FunnelMeasures:
-        start, end = self._grid.span()
-        return measure_funnel(
-            self._prs,
-            self._grid,
-            self._bots,
-            self._ai_agents,
-            self._commits.commit_counts(self._repo, start, end),
-            self._low_window_prs,
+    def _pr_measures(self) -> PrMeasures:
+        return measure_pull_requests(
+            self._prs, self._grid, self._bots, self._ai_agents, self._low_window_prs
         )
+
+    @cached_property
+    def _commit_counts(self) -> CommitCounts:
+        start, end = self._grid.span()
+        return self._commits.commit_counts(self._repo, start, end)
 
     @cached_property
     def _structure_assessment(self) -> StructureAssessment:

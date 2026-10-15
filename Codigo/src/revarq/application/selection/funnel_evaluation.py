@@ -8,10 +8,11 @@ from revarq.application.selection.structure_record import structure_record
 from revarq.domain.criteria.criteria_evaluator import CriteriaEvaluator
 from revarq.domain.criteria.criterion import Criterion, CriterionResult
 from revarq.domain.criteria.funnel_evidence import FunnelEvidence
-from revarq.domain.criteria.funnel_measures import FunnelMeasures
+from revarq.domain.criteria.funnel_measures import PrMeasures
 from revarq.domain.criteria.structure_criterion import STRUCTURE_CODE
 from revarq.domain.models.candidate_record import CandidateRecord
 from revarq.domain.models.candidate_structure_record import CandidateStructureRecord
+from revarq.domain.models.commit_counts import CommitCounts
 from revarq.domain.models.funnel_record import FunnelRecord
 from revarq.domain.models.language import Language
 from revarq.domain.models.repo_id import RepoId
@@ -25,7 +26,9 @@ class ObservedEvidence(FunnelEvidence, Protocol):
 
     def computed_window_pr_count(self) -> int | None: ...
 
-    def computed_measures(self) -> FunnelMeasures | None: ...
+    def computed_pr_measures(self) -> PrMeasures | None: ...
+
+    def computed_commit_counts(self) -> CommitCounts | None: ...
 
     def computed_structure(self) -> StructureAssessment | None: ...
 
@@ -53,13 +56,14 @@ def evaluate_funnel(
     """Avalia em ordem, parando no primeiro critério reprovado.
 
     As contagens do funil são gravadas aceitando ou rejeitando: tudo o que a avaliação chegou a
-    medir vai para o ``FunnelRecord``; o que ela não mediu (porque um critério barato já
-    reprovou) fica vazio.
+    medir vai para o ``FunnelRecord``; o que ela não mediu (porque um critério mais barato
+    já reprovou, por exemplo os commits quando R1 reprova) fica vazio.
     """
     outcome = CriteriaEvaluator(criteria).evaluate(evidence)
     failure = outcome.first_failure
     window_prs = evidence.computed_window_pr_count()
-    measures = evidence.computed_measures()
+    measures = evidence.computed_pr_measures()
+    commits = evidence.computed_commit_counts()
     candidate = CandidateRecord(
         repo_id=repo,
         language=language,
@@ -72,7 +76,10 @@ def evaluate_funnel(
     )
     structure = _structure_row(repo, language, evidence, outcome.results)
     return FunnelEvaluation(
-        candidate, FunnelRecord.of(repo, language, window_prs, measures), failure, structure
+        candidate,
+        FunnelRecord.of(repo, language, window_prs, measures, commits),
+        failure,
+        structure,
     )
 
 

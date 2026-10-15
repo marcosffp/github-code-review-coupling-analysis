@@ -33,11 +33,14 @@ __all__ = ["funnel_criteria"]
 def funnel_criteria(
     thresholds: FunnelThresholds, structure: StructureThresholds | None = None
 ) -> tuple[Criterion[FunnelEvidence], ...]:
-    """U5, U2, U1, U3, U4, U6 (metadados), A1, A2, A3 (uma contagem), depois A4, R1 a R4 e M1.
+    """U5, U2, U1, U3, U4, U6 (metadados), A1, A2, A3 (uma contagem), A4, R1, R2, R4, M1, R3.
 
-    Os sete seguintes usam as contagens do funil, que baixam os PRs da janela e são o custo
-    alto: só chegam até lá os candidatos que passaram em todos os anteriores. O último é a
-    estrutura (5.5 e 5.6), que clona e extrai: só roda para quem passou em todo o resto.
+    Do mais barato ao mais caro. A4, R1, R2, R4 e M1 usam só os PRs da janela (uma única
+    baixa, com a mediana por janela, revisão humana, bots, comentário inline e método de
+    merge); R3 exige varrer os commits da janela (dezenas de chamadas) e por isso vem depois
+    deles, só para quem passou em todos. O último é a estrutura (5.5 e 5.6), que clona e
+    extrai: só roda para quem passou em todo o resto. A ordem muda o primeiro critério
+    reprovado registrado, não os limiares nem o veredito.
     """
     return (
         DisjointFromUsedCriterion(),
@@ -52,8 +55,8 @@ def funnel_criteria(
         ReviewedVolumeCriterion(thresholds),
         HumanReviewShareCriterion(thresholds),
         BotShareFunnelCriterion(thresholds),
-        CommitsWithoutPullRequestCriterion(thresholds),
         InlineCommentShareCriterion(thresholds),
         MergeMethodCriterion(thresholds),
+        CommitsWithoutPullRequestCriterion(thresholds),
         StructureCriterion(structure),
     )

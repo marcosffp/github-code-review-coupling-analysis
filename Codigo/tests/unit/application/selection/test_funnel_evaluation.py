@@ -48,7 +48,8 @@ def test_a_cheap_rejection_never_downloads_the_pull_requests() -> None:
     result = _evaluate(evidence)
 
     assert result.candidate.failed_criterion == "U4"
-    assert "measures" not in evidence.calls
+    assert "pr_measures" not in evidence.calls
+    assert "commit_counts" not in evidence.calls
     assert "window_pr_count" not in evidence.calls
     assert result.funnel.window_prs is None
     assert result.funnel.merged_prs is None
@@ -74,7 +75,7 @@ def test_the_order_runs_metadata_then_counts_then_measures_and_the_structure_las
 
     assert codes == [
         "U5", "U2", "U1", "U3", "U4", "U6", "A1", "A2", "A3",
-        "A4", "R1", "R2", "R3", "R4", "M1", "estrutura",
+        "A4", "R1", "R2", "R4", "M1", "R3", "estrutura",
     ]  # fmt: skip
 
 

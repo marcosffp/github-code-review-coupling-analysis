@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import Final
 
 from revarq.application.selection.funnel_evaluation import FunnelEvaluation
+from revarq.application.selection.walk_progress import WalkProgress
 from revarq.application.stage_options import StageOptions
 from revarq.application.unit_of_work import RunSummary, UnitOfWorkRunner
 from revarq.domain.errors import ContractViolation, ListExhausted, RepositoryUnavailable
@@ -112,6 +113,7 @@ class ShuffledWalk:
         self._logger = logger
         self._target = target
         self._members = tuple(members)
+        self._progress_of = {language: WalkProgress(language, logger) for language in Language}
 
     def run(self, options: StageOptions) -> RunSummary:
         versions = self._lists()
@@ -181,11 +183,15 @@ class ShuffledWalk:
             evaluation = self._evaluate(repo, language)
         except RepositoryUnavailable:
             self._save_terminal(repo, language, UNAVAILABLE, position)
+            self._progress_of[language].record(UNAVAILABLE)
         except ContractViolation as violation:
             self._logger.failure(unit, str(violation))
             self._save_terminal(repo, language, DATA_ERROR, position)
+            self._progress_of[language].record(DATA_ERROR)
         else:
             self._save(repo, evaluation, position)
+            failure = evaluation.failure
+            self._progress_of[language].record(None if failure is None else failure.code)
 
     def _save(self, repo: RepoId, evaluation: FunnelEvaluation, position: int) -> None:
         failure = evaluation.failure

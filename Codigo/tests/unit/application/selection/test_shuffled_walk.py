@@ -312,3 +312,38 @@ def test_only_evaluates_the_chosen_repositories_and_skips_the_roster() -> None:
 def test_the_target_must_be_positive() -> None:
     with pytest.raises(ContractViolation):
         _Harness([_version(3)], target=0)
+
+
+def _rejecting_first(lists: _Lists, count: int, codes: Sequence[str]) -> dict[RepoId, str]:
+    verdicts: dict[RepoId, str] = {}
+    for language in Language:
+        order = walk_order(lists, language, SeededSampler(42))
+        for index, repo in enumerate(order[:count]):
+            verdicts[repo] = codes[index % len(codes)]
+    return verdicts
+
+
+def test_every_hundred_candidates_the_walk_logs_the_top_rejections_and_the_accepted() -> None:
+    lists: _Lists = [_version(150)]
+    verdicts = _rejecting_first(lists, 110, ["R1", "R1", "R1", "A4"])
+    harness = _Harness(lists, target=1, verdicts=verdicts)
+
+    harness.run()
+
+    summaries = [m for m in harness.ports.inner_logger.infos if m.startswith("python: 100")]
+    assert summaries == ["python: 100 evaluated, 0 accepted; top rejections: R1=75, A4=25"]
+    assert not harness.ports.inner_logger.warnings
+
+
+def test_the_walk_warns_once_when_500_candidates_pass_without_an_accepted() -> None:
+    lists: _Lists = [_version(520)]
+    verdicts = _rejecting_first(lists, 520, ["R1", "R1", "M1"])
+    harness = _Harness(lists, target=1, verdicts=verdicts)
+
+    with pytest.raises(ListExhausted):
+        harness.run()
+
+    warnings = [m for m in harness.ports.inner_logger.warnings if m.startswith("python:")]
+    assert len(warnings) == 1
+    assert "none accepted" in warnings[0]
+    assert "R1" in warnings[0]

@@ -18,3 +18,7 @@ class CommitCounts:
         require_non_negative(self.without_pull_request, "without_pull_request")
         if self.without_pull_request > self.total:
             raise ContractViolation("commits without a pull request exceed the total")
+
+    @property
+    def without_pull_request_ratio(self) -> float:
+        return self.without_pull_request / self.total if self.total else 0.0
