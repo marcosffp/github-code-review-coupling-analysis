@@ -29,7 +29,9 @@ class SelectionConfig:
     (``thresholds``) e os da estrutura (``structure``) vêm do protocolo; ``pilot_prs`` é o número
     de PRs do piloto estrutural por candidato; ``batch_factor`` multiplica ``jobs`` no tamanho do
     lote do percurso (veja ``ShuffledWalk``) e ``prefilter_batch`` é quantos candidatos entram em
-    cada consulta GraphQL em lote de metadados e contagem da janela."""
+    cada consulta GraphQL em lote de metadados e contagem da janela; ``measures_cache``
+    reaproveita as medidas gravadas entre execuções.
+    """
 
     search_limit: int = 1000
     starters_per_language: int = 20
@@ -48,6 +50,7 @@ class SelectionConfig:
     pilot_prs: int = 20
     batch_factor: int = 4
     prefilter_batch: int = 20
+    measures_cache: bool = True
 
     def __post_init__(self) -> None:
         for name in (

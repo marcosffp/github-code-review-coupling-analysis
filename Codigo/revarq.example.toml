@@ -104,6 +104,8 @@ stop_when_ready = false      # para quando já houver titulares e reservas por l
 # batch_factor = 4                            # >= 1
 ## Pré-filtro: metadados (U1 a U6, A1, A2) e contagem da janela (A3) de até prefilter_batch candidatos do lote em duas consultas GraphQL com apelidos, em vez de uma chamada por candidato.
 # prefilter_batch = 20                        # >= 1
+## Cache das medidas: dados/candidatos_medidas_<integrante>.csv guarda as medidas brutas de cada candidato (contagem da janela, PRs, commits), com uma chave de validade (grade [study], listas de bots e de agentes de IA, corte de janela fraca). Reavaliar com outros limiares reaproveita as medidas sem chamar a API; mudar a chave as invalida.
+# measures_cache = true
 
 [criteria]                   # limiares de C1 a C12 (padrões do plano piloto)
 min_stars = 1000             # C3

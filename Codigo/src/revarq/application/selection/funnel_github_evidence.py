@@ -8,6 +8,7 @@ from revarq.application.selection.funnel_measurement import measure_pull_request
 from revarq.application.selection.structure_measurer import StructureMeasurer
 from revarq.domain.criteria.funnel_measures import PrMeasures
 from revarq.domain.models.commit_counts import CommitCounts
+from revarq.domain.models.measures_record import MeasuresRecord
 from revarq.domain.models.pull_request import PullRequest
 from revarq.domain.models.repo_id import RepoId
 from revarq.domain.models.repository_metadata import RepositoryMetadata
@@ -28,7 +29,8 @@ __all__ = ["GitHubFunnelEvidence"]
 class GitHubFunnelEvidence:
     """Implementa ``FunnelEvidence``: cada fonte é consultada no máximo uma vez, e só quando um
     critério pede o dado (``preloaded`` traz do lote os metadados e a contagem da janela, que
-    seguem memoizados e só contam quando pedidos), do mais barato ao mais caro: metadados,
+    seguem memoizados e só contam quando pedidos; ``cached`` traz as medidas de uma execução
+    anterior, usadas sem chamar a API), do mais barato ao mais caro: metadados,
     contagem da janela, PRs (as medidas de volume, revisão, bots, comentário inline e merge saem
     todas deles), commits e estrutura. Um candidato reprovado nos metadados nunca baixa os PRs;
     um reprovado só com os PRs nunca varre os commits.
@@ -50,6 +52,7 @@ class GitHubFunnelEvidence:
         low_window_prs: int,
         structure: StructureMeasurer,
         preloaded: PrefetchedCandidate | None = None,
+        cached: MeasuresRecord | None = None,
     ) -> None:
         self._repo = repo
         self._info = info
@@ -64,6 +67,7 @@ class GitHubFunnelEvidence:
         self._low_window_prs = low_window_prs
         self._structure = structure
         self._preloaded = preloaded
+        self._cached = cached
 
     def metadata(self) -> RepositoryMetadata:
         return self._metadata
@@ -118,6 +122,8 @@ class GitHubFunnelEvidence:
 
     @cached_property
     def _window_pr_count(self) -> int:
+        if self._cached is not None and self._cached.window_prs is not None:
+            return self._cached.window_prs
         loaded = self._preloaded
         if loaded is not None and loaded.window_pr_count is not None:
             return loaded.window_pr_count
@@ -132,12 +138,16 @@ class GitHubFunnelEvidence:
 
     @cached_property
     def _pr_measures(self) -> PrMeasures:
+        if self._cached is not None and (kept := self._cached.pr_measures()) is not None:
+            return kept
         return measure_pull_requests(
             self._prs, self._grid, self._bots, self._ai_agents, self._low_window_prs
         )
 
     @cached_property
     def _commit_counts(self) -> CommitCounts:
+        if self._cached is not None and (kept := self._cached.commit_counts()) is not None:
+            return kept
         start, end = self._grid.span()
         return self._commits.commit_counts(self._repo, start, end)
 

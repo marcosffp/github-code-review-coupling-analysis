@@ -38,6 +38,7 @@ from revarq.adapters.storage.contract_loader import CsvContractLoader
 from revarq.adapters.storage.excluded_repos_loader import load_excluded_repos
 from revarq.adapters.storage.pull_request_store import StoragePullRequestStore
 from revarq.adapters.storage.schema import Schema
+from revarq.adapters.storage.schemas.candidate_measures import CANDIDATE_MEASURES_SCHEMA
 from revarq.adapters.storage.schemas.candidate_structure import CANDIDATE_STRUCTURE_SCHEMA
 from revarq.adapters.storage.schemas.candidates import CANDIDATES_SCHEMA
 from revarq.adapters.storage.schemas.candidates_funnel import CANDIDATE_FUNNEL_SCHEMA
@@ -96,6 +97,7 @@ from revarq.application.selection.funnel_criteria import funnel_criteria
 from revarq.application.selection.funnel_evaluation import FunnelEvaluation, evaluate_funnel
 from revarq.application.selection.funnel_github_evidence import GitHubFunnelEvidence
 from revarq.application.selection.github_evidence import GitHubEvidence
+from revarq.application.selection.measures_cache import MeasuresCache, measures_cache_key
 from revarq.application.selection.selection_criteria import selection_criteria
 from revarq.application.selection.shuffled_walk import (
     CandidateLists,
@@ -505,6 +507,7 @@ class Container:
         window_commits = self._window_commit_source
 
         prefetch = self._candidate_prefetch(grid)
+        measures_cache = self._measures_cache(grid)
         loaded: dict[RepoId, PrefetchedCandidate] = {}
 
         def preload(repos: Sequence[RepoId]) -> None:
@@ -531,10 +534,37 @@ class Container:
                     repo, language, grid, window_commits, assessor.assess, selection.pilot_prs
                 ),
                 preloaded=loaded.pop(repo, None),
+                cached=None if measures_cache is None else measures_cache.lookup(repo),
             )
-            return evaluate_funnel(repo, language, evidence, criteria)
+            try:
+                return evaluate_funnel(repo, language, evidence, criteria)
+            finally:
+                if measures_cache is not None:
+                    measures_cache.store(
+                        repo,
+                        measures_cache.measured(
+                            repo,
+                            evidence.computed_window_pr_count(),
+                            evidence.computed_pr_measures(),
+                            evidence.computed_commit_counts(),
+                        ),
+                    )
 
         return evaluate, (None if prefetch is None else preload)
+
+    def _measures_cache(self, grid: FixedWindowGrid) -> MeasuresCache | None:
+        selection = self._config.selection
+        if not selection.measures_cache:
+            return None
+        key = measures_cache_key(
+            grid,
+            self._config.bots.extra_logins,
+            self._ai_agents.logins,
+            selection.thresholds.low_window_prs,
+        )
+        return MeasuresCache(
+            self._reader(CANDIDATE_MEASURES_SCHEMA), self._writer(CANDIDATE_MEASURES_SCHEMA), key
+        )
 
     def _candidate_prefetch(self, grid: FixedWindowGrid) -> CandidatePrefetch | None:
         overrides = self._overrides
