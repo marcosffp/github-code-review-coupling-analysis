@@ -10,6 +10,7 @@ from revarq.application.selection.walk_progress import WalkProgress
 from revarq.application.stage_options import StageOptions
 from revarq.application.unit_of_work import RunSummary, UnitOfWorkRunner
 from revarq.domain.errors import (
+    ConfigurationError,
     ContractViolation,
     ListExhausted,
     PermanentError,
@@ -71,7 +72,7 @@ class _Outcome:
     @property
     def aborts(self) -> bool:
         """Falha que o executor registra e que interrompe o percurso (não é veredito)."""
-        return isinstance(self.error, TransientError | PermanentError)
+        return isinstance(self.error, TransientError | PermanentError | ConfigurationError)
 
 
 @dataclass(frozen=True, slots=True)

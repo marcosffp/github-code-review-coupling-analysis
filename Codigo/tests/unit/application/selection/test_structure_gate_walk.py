@@ -1,10 +1,13 @@
 from collections.abc import Mapping
 
+import pytest
+
 from revarq.application.selection.funnel_criteria import funnel_criteria
 from revarq.application.selection.funnel_evaluation import FunnelEvaluation, evaluate_funnel
 from revarq.application.selection.shuffled_walk import ShuffledWalk, WalkStores, walk_order
 from revarq.application.stage_options import StageOptions
 from revarq.domain.criteria.funnel_thresholds import FunnelThresholds
+from revarq.domain.errors import ConfigurationError
 from revarq.domain.models.candidate_record import CandidateRecord
 from revarq.domain.models.candidate_structure_record import CandidateStructureRecord
 from revarq.domain.models.funnel_record import FunnelRecord
@@ -29,6 +32,7 @@ class _Run:
 
     def __init__(self, weak: frozenset[RepoId]) -> None:
         self.weak = weak
+        self.broken_toolchain = False
         self.ports = SharedPorts()
         self.candidates: InMemoryRecords[CandidateRecord] = InMemoryRecords()
         self.funnel: InMemoryRecords[FunnelRecord] = InMemoryRecords()
@@ -63,6 +67,8 @@ class _Run:
         )
 
     def _evaluate(self, repo: RepoId, language: Language) -> FunnelEvaluation:
+        if self.broken_toolchain:
+            raise ConfigurationError("falha de ambiente na extração")
         measures = (
             structure_measures(language, module_count=3, retained_modules=3)
             if repo in self.weak
@@ -114,3 +120,15 @@ def test_the_structure_gate_gives_the_same_result_with_one_or_four_jobs() -> Non
     assert sorted(serial.structure.read_all(), key=str) == sorted(
         parallel.structure.read_all(), key=str
     )
+
+
+def test_a_toolchain_failure_stops_the_walk_without_recording_any_verdict() -> None:
+    run = _Run(frozenset())
+    run.broken_toolchain = True
+
+    with pytest.raises(ConfigurationError, match="ambiente"):
+        run.walk(3).run(StageOptions())
+
+    assert run.candidates.read_all() == []
+    assert run.rejections.read_all() == []
+    assert run.structure.read_all() == []
