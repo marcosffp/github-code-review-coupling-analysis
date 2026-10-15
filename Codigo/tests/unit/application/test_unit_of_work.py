@@ -128,6 +128,9 @@ def test_failure_is_logged_before_checkpoint() -> None:
         def info(self, message: str) -> None:
             events.append("info")
 
+        def warning(self, message: str) -> None:
+            events.append("warning")
+
         def failure(self, unit: str, reason: str) -> None:
             events.append("failure")
 

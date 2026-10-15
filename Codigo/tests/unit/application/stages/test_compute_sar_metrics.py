@@ -31,6 +31,9 @@ class _Messages:
     def info(self, message: str) -> None:
         self.infos.append(message)
 
+    def warning(self, message: str) -> None:
+        self.infos.append(message)
+
     def failure(self, unit: str, reason: str) -> None:
         raise AssertionError(unit)
 

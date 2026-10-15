@@ -33,6 +33,8 @@ def test_selection_defaults_follow_the_protocol(tmp_path: Path) -> None:
     assert selection.thresholds == FunnelThresholds()
     assert selection.structure == StructureThresholds()
     assert selection.pilot_prs == 20
+    assert (selection.batch_factor, selection.prefilter_batch) == (4, 20)
+    assert selection.measures_cache is True
 
 
 def test_selection_protocol_keys_are_loaded(tmp_path: Path) -> None:
@@ -102,8 +104,19 @@ def test_structure_thresholds_and_pilot_size_are_loaded(tmp_path: Path) -> None:
         ("max_module_share = 1.5", r"selection: max_module_share"),
         ("min_modules = 70", r"selection: min_modules"),
         ("pilot_prs = 0", r"selection\.pilot_prs"),
+        ("batch_factor = 0", r"selection\.batch_factor"),
+        ("prefilter_batch = 0", r"selection\.prefilter_batch"),
     ],
 )
 def test_invalid_structure_keys_name_the_key(tmp_path: Path, line: str, message: str) -> None:
     with pytest.raises(ConfigurationError, match=message):
         load_config(_write(tmp_path, line))
+
+
+def test_the_performance_keys_are_loaded(tmp_path: Path) -> None:
+    extra = "batch_factor = 2\nprefilter_batch = 5\nmeasures_cache = false"
+
+    selection = load_config(_write(tmp_path, extra)).selection
+
+    assert (selection.batch_factor, selection.prefilter_batch) == (2, 5)
+    assert selection.measures_cache is False

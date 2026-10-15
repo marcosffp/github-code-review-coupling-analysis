@@ -32,6 +32,7 @@ from revarq.domain.models.repo_id import RepoId
 from tests.fakes.fake_funnel_evidence import (
     NOW,
     FakeFunnelEvidence,
+    passing_commits,
     passing_measures,
     passing_metadata,
 )
@@ -230,7 +231,7 @@ def test_r2_bots_are_strictly_below_the_limit(bots: int, expected: bool) -> None
 
 @pytest.mark.parametrize(("without", "expected"), [(299, True), (300, False)])
 def test_r3_commits_without_pr_are_strictly_below_the_limit(without: int, expected: bool) -> None:
-    evidence = _with_measures(commits_total=1000, commits_without_pr=without)
+    evidence = FakeFunnelEvidence(commits=passing_commits(total=1000, without_pull_request=without))
     assert _passes(CommitsWithoutPullRequestCriterion(_T), evidence) is expected
 
 
@@ -251,7 +252,7 @@ def test_m1_merge_or_squash_share_edge(conforming: int, expected: bool) -> None:
 
 
 def test_failure_reports_value_and_threshold() -> None:
-    evidence = _with_measures(commits_total=1000, commits_without_pr=400)
+    evidence = FakeFunnelEvidence(commits=passing_commits(total=1000, without_pull_request=400))
     result = CommitsWithoutPullRequestCriterion(_T).evaluate(evidence)
     assert (result.value, result.threshold) == ("0.4", "< 0.3")
 
@@ -262,8 +263,6 @@ def test_zero_denominators_give_zero_ratios_and_fail_the_review_rules() -> None:
         human_authored_prs=0,
         human_reviewed_prs=0,
         bot_prs=0,
-        commits_total=0,
-        commits_without_pr=0,
         inline_commented_prs=0,
         merge_count=0,
         squash_count=0,
@@ -277,7 +276,7 @@ def test_measures_reject_inconsistent_counts() -> None:
     with pytest.raises(ContractViolation):
         passing_measures(human_reviewed_prs=1900)
     with pytest.raises(ContractViolation):
-        passing_measures(commits_without_pr=3000)
+        passing_commits(without_pull_request=3000)
 
 
 def test_thresholds_validate_their_ranges() -> None:

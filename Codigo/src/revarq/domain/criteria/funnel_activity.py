@@ -75,7 +75,7 @@ class ReviewedVolumeCriterion:
         self._thresholds = thresholds
 
     def evaluate(self, evidence: FunnelEvidence) -> CriterionResult:
-        measures = evidence.measures()
+        measures = evidence.pr_measures()
         return combine(
             self.code,
             [

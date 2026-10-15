@@ -22,7 +22,7 @@ class HumanReviewShareCriterion:
         self._limit = thresholds.min_human_review_ratio
 
     def evaluate(self, evidence: FunnelEvidence) -> CriterionResult:
-        ratio = round(evidence.measures().human_review_ratio, 4)
+        ratio = round(evidence.pr_measures().human_review_ratio, 4)
         return combine(self.code, [at_least_ratio("human_review_ratio", ratio, self._limit)])
 
 
@@ -35,7 +35,7 @@ class BotShareFunnelCriterion:
         self._limit = thresholds.max_bot_ratio
 
     def evaluate(self, evidence: FunnelEvidence) -> CriterionResult:
-        ratio = round(evidence.measures().bot_ratio, 4)
+        ratio = round(evidence.pr_measures().bot_ratio, 4)
         return combine(self.code, [below_ratio("bot_ratio", ratio, self._limit)])
 
 
@@ -48,7 +48,7 @@ class CommitsWithoutPullRequestCriterion:
         self._limit = thresholds.max_commits_without_pr_ratio
 
     def evaluate(self, evidence: FunnelEvidence) -> CriterionResult:
-        ratio = round(evidence.measures().commits_without_pr_ratio, 4)
+        ratio = round(evidence.commit_counts().without_pull_request_ratio, 4)
         return combine(self.code, [below_ratio("commits_without_pr_ratio", ratio, self._limit)])
 
 
@@ -62,7 +62,7 @@ class InlineCommentShareCriterion:
         self._high = thresholds.max_inline_ratio
 
     def evaluate(self, evidence: FunnelEvidence) -> CriterionResult:
-        ratio = round(evidence.measures().inline_ratio, 4)
+        ratio = round(evidence.pr_measures().inline_ratio, 4)
         return combine(
             self.code,
             [

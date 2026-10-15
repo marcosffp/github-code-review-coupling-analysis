@@ -8,6 +8,7 @@ from revarq.adapters.storage.backend import StorageBackend
 from revarq.adapters.storage.csv.atomic_file_writer import AtomicFileWriter
 from revarq.adapters.storage.csv.csv_table_exporter import CsvTableExporter
 from revarq.adapters.storage.schema import Schema
+from revarq.adapters.storage.schemas.candidate_measures import CANDIDATE_MEASURES_SCHEMA
 from revarq.adapters.storage.schemas.candidate_structure import CANDIDATE_STRUCTURE_SCHEMA
 from revarq.adapters.storage.schemas.candidates import CANDIDATES_SCHEMA
 from revarq.adapters.storage.schemas.candidates_funnel import CANDIDATE_FUNNEL_SCHEMA
@@ -49,6 +50,7 @@ _MEMBER_SCHEMAS: Final[tuple[Schema[Any], ...]] = (
     CANDIDATE_FUNNEL_SCHEMA,
     CANDIDATE_STRUCTURE_SCHEMA,
     CANDIDATE_REJECTIONS_SCHEMA,
+    CANDIDATE_MEASURES_SCHEMA,
     REPOS_SCHEMA,
     RELEASES_SCHEMA,
     SNAPSHOTS_SCHEMA,
@@ -71,7 +73,7 @@ _MEMBER_SCHEMAS: Final[tuple[Schema[Any], ...]] = (
     DIFF_LOCAL_SCHEMA,
 )
 _CONSOLIDATED_SCHEMAS: Final[tuple[Schema[Any], ...]] = (
-    *_MEMBER_SCHEMAS[4:],
+    *_MEMBER_SCHEMAS[5:],
     PULL_REQUEST_METRICS_SCHEMA,
     RELEASE_METRICS_SCHEMA,
     PULL_REQUEST_SAR_SCHEMA,

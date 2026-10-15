@@ -51,6 +51,8 @@ class _Harness:
     verdicts: dict[RepoId, str] = field(default_factory=dict)  # código que reprova; ausente aceita
     failing: dict[RepoId, Exception] = field(default_factory=dict)
     seed: int = 42
+    batch_factor: int = 1
+    preload: object = None
     evaluated: list[RepoId] = field(default_factory=list)
 
     def __post_init__(self) -> None:
@@ -82,6 +84,8 @@ class _Harness:
             self.ports.logger,
             target=self.target,
             members=self.members,
+            batch_factor=self.batch_factor,
+            preload=self.preload,  # type: ignore[arg-type]
         )
 
     def _evaluate(self, repo: RepoId, language: Language) -> FunnelEvaluation:
@@ -312,3 +316,93 @@ def test_only_evaluates_the_chosen_repositories_and_skips_the_roster() -> None:
 def test_the_target_must_be_positive() -> None:
     with pytest.raises(ContractViolation):
         _Harness([_version(3)], target=0)
+
+
+def _rejecting_first(lists: _Lists, count: int, codes: Sequence[str]) -> dict[RepoId, str]:
+    verdicts: dict[RepoId, str] = {}
+    for language in Language:
+        order = walk_order(lists, language, SeededSampler(42))
+        for index, repo in enumerate(order[:count]):
+            verdicts[repo] = codes[index % len(codes)]
+    return verdicts
+
+
+def test_every_hundred_candidates_the_walk_logs_the_top_rejections_and_the_accepted() -> None:
+    lists: _Lists = [_version(150)]
+    verdicts = _rejecting_first(lists, 110, ["R1", "R1", "R1", "A4"])
+    harness = _Harness(lists, target=1, verdicts=verdicts)
+
+    harness.run()
+
+    summaries = [m for m in harness.ports.inner_logger.infos if m.startswith("python: 100")]
+    assert summaries == ["python: 100 evaluated, 0 accepted; top rejections: R1=75, A4=25"]
+    assert not harness.ports.inner_logger.warnings
+
+
+def test_the_walk_warns_once_when_500_candidates_pass_without_an_accepted() -> None:
+    lists: _Lists = [_version(520)]
+    verdicts = _rejecting_first(lists, 520, ["R1", "R1", "M1"])
+    harness = _Harness(lists, target=1, verdicts=verdicts)
+
+    with pytest.raises(ListExhausted):
+        harness.run()
+
+    warnings = [m for m in harness.ports.inner_logger.warnings if m.startswith("python:")]
+    assert len(warnings) == 1
+    assert "none accepted" in warnings[0]
+    assert "R1" in warnings[0]
+
+
+@pytest.mark.parametrize(("jobs", "factor"), [(1, 1), (4, 4), (8, 8)])
+def test_the_result_is_the_same_for_any_jobs_and_batch_factor(jobs: int, factor: int) -> None:
+    lists: _Lists = [_version(30)]
+    order = walk_order(lists, Language.PYTHON, SeededSampler(42))
+    verdicts = {order[index]: "R3" for index in (0, 2, 3, 6, 7, 9)}
+    reference = _Harness(lists, target=5, verdicts=dict(verdicts), batch_factor=1)
+    other = _Harness(lists, target=5, verdicts=dict(verdicts), batch_factor=factor)
+
+    reference.run(jobs=1)
+    other.run(jobs=jobs)
+
+    for member in reference.members:
+        assert reference.roster(member) == other.roster(member)
+    assert sorted(reference.candidates.read_all(), key=str) == sorted(
+        other.candidates.read_all(), key=str
+    )
+    assert sorted(reference.rejections.read_all(), key=str) == sorted(
+        other.rejections.read_all(), key=str
+    )
+    assert reference.ports.progress_snapshot() == other.ports.progress_snapshot()
+    assert sorted(reference.funnel.read_all(), key=str) == sorted(other.funnel.read_all(), key=str)
+
+
+def test_candidates_evaluated_beyond_the_stop_are_discarded_and_not_checkpointed() -> None:
+    harness = _Harness([_version(30)], target=2, batch_factor=4)
+
+    harness.run(jobs=4)
+
+    assert len(harness.evaluated) > 4  # avaliou mais do que o necessário
+    assert len(harness.candidates.read_all()) == 4  # mas só gravou até a meta, por linguagem
+    done = [unit for _, unit, status, _ in harness.ports.progress_snapshot() if status == "ok"]
+    assert len(done) == 4
+
+
+def test_the_walk_preloads_each_batch_once_before_evaluating_it() -> None:
+    harness = _Harness([_version(10)], target=2)
+    batches: list[list[RepoId]] = []
+    seen_before: list[int] = []
+
+    def preload(repos: Sequence[RepoId]) -> None:
+        batches.append(list(repos))
+        seen_before.append(len(harness.evaluated))
+
+    harness.preload = preload
+    harness.build()
+
+    harness.run()
+
+    assert batches
+    assert all(len(batch) == len(set(batch)) for batch in batches)
+    flat = [repo for batch in batches for repo in batch]
+    assert sorted(flat, key=str) == sorted(harness.evaluated, key=str)
+    assert seen_before[0] == 0

@@ -1,29 +1,27 @@
-"""Cálculo das contagens do funil a partir dos PRs integrados na janela de estudo."""
+"""Cálculo das contagens do funil que vêm dos PRs integrados na janela de estudo."""
 
 from collections import Counter
 from collections.abc import Sequence
 from statistics import median
 
-from revarq.domain.criteria.funnel_measures import FunnelMeasures
+from revarq.domain.criteria.funnel_measures import PrMeasures
 from revarq.domain.models.account import Account
-from revarq.domain.models.commit_counts import CommitCounts
 from revarq.domain.models.pull_request import PullRequest
 from revarq.domain.rules.ai_agent_detector import AiAgentDetector
 from revarq.domain.rules.bot_detector import BotDetector
 from revarq.domain.rules.fixed_window_grid import FixedWindowGrid
 from revarq.domain.rules.merge_method import MergeMethod, infer_merge_method
 
-__all__ = ["measure_funnel"]
+__all__ = ["measure_pull_requests"]
 
 
-def measure_funnel(  # noqa: PLR0913, PLR0917 - cada insumo é uma entrada distinta do funil
+def measure_pull_requests(
     prs: Sequence[PullRequest],
     grid: FixedWindowGrid,
     bots: BotDetector,
     ai_agents: AiAgentDetector,
-    commits: CommitCounts,
     low_window_prs: int,
-) -> FunnelMeasures:
+) -> PrMeasures:
     """Conta os PRs integrados dentro da grade; os de fora dela são ignorados.
 
     Um PR de bot ou de agente de IA não entra nas razões de revisão (a população delas são os
@@ -36,13 +34,11 @@ def measure_funnel(  # noqa: PLR0913, PLR0917 - cada insumo é uma entrada disti
     reviewed = [pr for pr in humans if _is_reviewed(pr, bots)]
     methods = Counter(_method_of(pr) for pr in inside)
     per_window = _reviewed_per_window(reviewed, grid)
-    return FunnelMeasures(
+    return PrMeasures(
         merged_prs=len(inside),
         human_authored_prs=len(humans),
         human_reviewed_prs=len(reviewed),
         bot_prs=len(automated),
-        commits_total=commits.total,
-        commits_without_pr=commits.without_pull_request,
         inline_commented_prs=sum(_has_inline_comment(pr, bots) for pr in reviewed),
         merge_count=methods[MergeMethod.MERGE],
         squash_count=methods[MergeMethod.SQUASH],

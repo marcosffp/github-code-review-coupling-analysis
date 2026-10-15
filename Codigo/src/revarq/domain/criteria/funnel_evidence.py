@@ -1,9 +1,12 @@
-"""Evidências do funil de um candidato, obtidas sob demanda pelos critérios do protocolo."""
+"""Evidências do funil de um candidato, obtidas sob demanda pelos critérios do protocolo.
+
+Do mais barato ao mais caro: metadados, contagem da janela, PRs, commits, estrutura."""
 
 from datetime import datetime
 from typing import Protocol
 
-from revarq.domain.criteria.funnel_measures import FunnelMeasures
+from revarq.domain.criteria.funnel_measures import PrMeasures
+from revarq.domain.models.commit_counts import CommitCounts
 from revarq.domain.models.repository_metadata import RepositoryMetadata
 from revarq.domain.models.structure_measures import StructureAssessment
 
@@ -25,8 +28,12 @@ class FunnelEvidence(Protocol):
         """PRs integrados na janela de estudo, por uma contagem barata."""
         ...
 
-    def measures(self) -> FunnelMeasures:
-        """As contagens do funil, a partir dos PRs e commits da janela (custo alto)."""
+    def pr_measures(self) -> PrMeasures:
+        """As contagens do funil que saem dos PRs da janela: baixa os PRs (custo alto)."""
+        ...
+
+    def commit_counts(self) -> CommitCounts:
+        """Os commits da janela, com os sem PR: a varredura mais cara depois da estrutura."""
         ...
 
     def structure(self) -> StructureAssessment:

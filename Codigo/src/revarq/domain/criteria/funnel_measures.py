@@ -1,15 +1,17 @@
-"""Contagens do funil de um candidato nas janelas do estudo (5.2 a 5.4)."""
+"""Contagens do funil que vêm dos PRs de um candidato nas janelas do estudo (5.2 a 5.4)."""
 
 from dataclasses import dataclass, fields
 
 from revarq.domain.errors import ContractViolation
 
-__all__ = ["FunnelMeasures"]
+__all__ = ["PrMeasures"]
 
 
 @dataclass(frozen=True, slots=True)
-class FunnelMeasures:
-    """Todas as contagens do funil; as razões saem delas e valem 0.0 sem denominador.
+class PrMeasures:
+    """As contagens do funil que dependem só dos PRs da janela; as razões valem 0.0 sem denominador.
+
+    As contagens de commits ficam em ``CommitCounts``: são uma varredura à parte, bem mais cara.
 
     ``human_authored_prs`` são os PRs de autor humano; ``human_reviewed_prs`` são os desses com
     review ou comentário de um humano diferente do autor; ``inline_commented_prs`` são, entre
@@ -21,8 +23,6 @@ class FunnelMeasures:
     human_authored_prs: int
     human_reviewed_prs: int
     bot_prs: int
-    commits_total: int
-    commits_without_pr: int
     inline_commented_prs: int
     merge_count: int
     squash_count: int
@@ -42,8 +42,6 @@ class FunnelMeasures:
             raise ContractViolation("human_reviewed_prs exceeds human_authored_prs")
         if self.inline_commented_prs > self.human_reviewed_prs:
             raise ContractViolation("inline_commented_prs exceeds human_reviewed_prs")
-        if self.commits_without_pr > self.commits_total:
-            raise ContractViolation("commits_without_pr exceeds commits_total")
         if self.low_windows > self.window_count:
             raise ContractViolation("low_windows exceeds window_count")
 
@@ -54,10 +52,6 @@ class FunnelMeasures:
     @property
     def bot_ratio(self) -> float:
         return _ratio(self.bot_prs, self.merged_prs)
-
-    @property
-    def commits_without_pr_ratio(self) -> float:
-        return _ratio(self.commits_without_pr, self.commits_total)
 
     @property
     def inline_ratio(self) -> float:

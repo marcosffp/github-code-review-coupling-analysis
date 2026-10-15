@@ -4,13 +4,14 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any
 
-from revarq.domain.criteria.funnel_measures import FunnelMeasures
+from revarq.domain.criteria.funnel_measures import PrMeasures
+from revarq.domain.models.commit_counts import CommitCounts
 from revarq.domain.models.repo_id import RepoId
 from revarq.domain.models.repository_metadata import RepositoryMetadata
 from revarq.domain.models.structure_measures import StructureAssessment
 from tests.fakes.structure_builders import structure_measures
 
-__all__ = ["NOW", "FakeFunnelEvidence", "passing_measures", "passing_metadata"]
+__all__ = ["NOW", "FakeFunnelEvidence", "passing_commits", "passing_measures", "passing_metadata"]
 
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
 
@@ -32,14 +33,16 @@ def passing_metadata(**overrides: Any) -> RepositoryMetadata:
     return replace(base, **overrides)
 
 
-def passing_measures(**overrides: Any) -> FunnelMeasures:
-    base = FunnelMeasures(
+def passing_commits(**overrides: Any) -> CommitCounts:
+    return CommitCounts(**{"total": 2500, "without_pull_request": 250, **overrides})
+
+
+def passing_measures(**overrides: Any) -> PrMeasures:
+    base = PrMeasures(
         merged_prs=2000,
         human_authored_prs=1800,
         human_reviewed_prs=1500,
         bot_prs=200,
-        commits_total=2500,
-        commits_without_pr=250,
         inline_commented_prs=600,
         merge_count=1500,
         squash_count=400,
@@ -57,7 +60,8 @@ class FakeFunnelEvidence:
     current_time: datetime = NOW
     excluded: bool = False
     window_prs: int = 2000
-    funnel: FunnelMeasures = field(default_factory=passing_measures)
+    funnel: PrMeasures = field(default_factory=passing_measures)
+    commits: CommitCounts = field(default_factory=passing_commits)
     assessment: StructureAssessment = field(
         default_factory=lambda: StructureAssessment(structure_measures())
     )
@@ -77,15 +81,22 @@ class FakeFunnelEvidence:
         self.calls.append("window_pr_count")
         return self.window_prs
 
-    def measures(self) -> FunnelMeasures:
-        self.calls.append("measures")
+    def pr_measures(self) -> PrMeasures:
+        self.calls.append("pr_measures")
         return self.funnel
+
+    def commit_counts(self) -> CommitCounts:
+        self.calls.append("commit_counts")
+        return self.commits
 
     def computed_window_pr_count(self) -> int | None:
         return self.window_prs if "window_pr_count" in self.calls else None
 
-    def computed_measures(self) -> FunnelMeasures | None:
-        return self.funnel if "measures" in self.calls else None
+    def computed_pr_measures(self) -> PrMeasures | None:
+        return self.funnel if "pr_measures" in self.calls else None
+
+    def computed_commit_counts(self) -> CommitCounts | None:
+        return self.commits if "commit_counts" in self.calls else None
 
     def structure(self) -> StructureAssessment:
         self.calls.append("structure")
