@@ -102,6 +102,7 @@ def test_structure_thresholds_and_pilot_size_are_loaded(tmp_path: Path) -> None:
         ("max_module_share = 1.5", r"selection: max_module_share"),
         ("min_modules = 70", r"selection: min_modules"),
         ("pilot_prs = 0", r"selection\.pilot_prs"),
+        ("batch_factor = 0", r"selection\.batch_factor"),
     ],
 )
 def test_invalid_structure_keys_name_the_key(tmp_path: Path, line: str, message: str) -> None:

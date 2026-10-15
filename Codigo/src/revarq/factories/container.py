@@ -460,6 +460,7 @@ class Container:
             self.logger,
             target=config.selection.target_per_language,
             members=config.run.members,
+            batch_factor=config.selection.batch_factor,
         )
 
     def _candidate_lists(self) -> CandidateLists:

@@ -1,6 +1,7 @@
 """Etapa 1 do protocolo (5.7): percorre a lista embaralhada até a meta de aceitos por linguagem."""
 
 from collections.abc import Callable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Final
 
@@ -8,7 +9,13 @@ from revarq.application.selection.funnel_evaluation import FunnelEvaluation
 from revarq.application.selection.walk_progress import WalkProgress
 from revarq.application.stage_options import StageOptions
 from revarq.application.unit_of_work import RunSummary, UnitOfWorkRunner
-from revarq.domain.errors import ContractViolation, ListExhausted, RepositoryUnavailable
+from revarq.domain.errors import (
+    ContractViolation,
+    ListExhausted,
+    PermanentError,
+    RepositoryUnavailable,
+    TransientError,
+)
 from revarq.domain.models.candidate_record import DATA_ERROR, UNAVAILABLE, CandidateRecord
 from revarq.domain.models.candidate_structure_record import CandidateStructureRecord
 from revarq.domain.models.funnel_record import FunnelRecord
@@ -50,6 +57,23 @@ class WalkStores:
 
 
 @dataclass(frozen=True, slots=True)
+class _Outcome:
+    """O que a avaliação de um candidato devolveu, ainda sem gravar nada."""
+
+    evaluation: FunnelEvaluation | None = None
+    error: Exception | None = None
+
+    @property
+    def accepted(self) -> bool:
+        return self.evaluation is not None and self.evaluation.failure is None
+
+    @property
+    def aborts(self) -> bool:
+        """Falha que o executor registra e que interrompe o percurso (não é veredito)."""
+        return isinstance(self.error, TransientError | PermanentError)
+
+
+@dataclass(frozen=True, slots=True)
 class _Walked:
     summary: RunSummary
     accepted: tuple[tuple[int, CandidateRecord], ...]
@@ -81,9 +105,11 @@ def walk_order(
 class ShuffledWalk:
     """Avalia os candidatos em ordem, para na meta e divide os aceitos entre os integrantes.
 
-    A avaliação vai em lotes do tamanho do que ainda falta para a meta: nenhum candidato além
-    do ponto de parada é avaliado, qualquer que seja ``jobs``, e por isso o resultado (e os
-    arquivos) não depende do paralelismo. Cada candidato é uma unidade com checkpoint
+    A avaliação vai em lotes de ``max(faltam, batch_factor * jobs)`` candidatos, avaliados em
+    paralelo, mas a decisão é estritamente na ordem do percurso: grava-se (veredito, funil,
+    checkpoint) só até o candidato que completa a meta, ou até a primeira falha; o que foi
+    avaliado além disso é descartado, sem gravar nada. Assim o resultado (e os arquivos) não
+    depende de ``jobs`` nem de ``batch_factor``. Cada candidato é uma unidade com checkpoint
     (``"<linguagem>:<repo_id>"``): uma reexecução relê o veredito gravado e não reavalia.
     Se a lista de uma linguagem acaba antes da meta, nada é dividido e a etapa levanta
     ``ListExhausted`` com a orientação de ampliar a consulta.
@@ -102,9 +128,12 @@ class ShuffledWalk:
         *,
         target: int,
         members: Sequence[Member],
+        batch_factor: int = 4,
     ) -> None:
         if target < 1:
             raise ContractViolation(f"target must be at least 1, got {target}")
+        if batch_factor < 1:
+            raise ContractViolation(f"batch_factor must be at least 1, got {batch_factor}")
         self._lists = lists
         self._evaluate = evaluate
         self._stores = stores
@@ -113,6 +142,7 @@ class ShuffledWalk:
         self._logger = logger
         self._target = target
         self._members = tuple(members)
+        self._batch_factor = batch_factor
         self._progress_of = {language: WalkProgress(language, logger) for language in Language}
 
     def run(self, options: StageOptions) -> RunSummary:
@@ -139,16 +169,20 @@ class ShuffledWalk:
         summary = RunSummary((), (), ())
         index = 0
         while len(accepted) < self._target and index < len(order):
-            batch = order[index : index + self._target - len(accepted)]
+            missing = self._target - len(accepted)
+            size = max(missing, self._batch_factor * options.jobs)
+            batch = order[index : index + size]
             units = {
                 _unit_name(language, repo): (repo, index + offset + 1)
                 for offset, repo in enumerate(batch)
             }
-            summary = _merged(summary, self._evaluate_units(language, units, options))
+            outcomes = self._prefetch(language, units, options)
+            kept = self._kept_prefix(units, outcomes, missing)
+            summary = _merged(summary, self._commit_units(language, kept, outcomes, options))
             if summary.has_failures:
                 break
-            accepted.extend(self._accepted_among(units))
-            index += len(batch)
+            accepted.extend(self._accepted_among(kept))
+            index += len(kept)
         return _Walked(summary, tuple(accepted))
 
     def _evaluate_only(
@@ -178,17 +212,74 @@ class ShuffledWalk:
         # cada candidato é o seu próprio grupo: nenhum recurso local é dividido entre eles
         return runner.run(units, lambda name: self._work(name, language, *units[name]))
 
-    def _work(self, unit: str, language: Language, repo: RepoId, position: int) -> None:
+    def _prefetch(
+        self, language: Language, units: _Units, options: StageOptions
+    ) -> dict[str, _Outcome]:
+        """Avalia em paralelo, sem gravar, os candidatos do lote que ainda não foram feitos."""
+        skip = options.skip_policy(self._progress)
+        todo = [name for name in units if not skip.should_skip(self.STAGE, name)]
+        with ThreadPoolExecutor(max_workers=options.jobs, thread_name_prefix="revarq-walk") as pool:
+            futures = {name: pool.submit(self._attempt, language, units[name][0]) for name in todo}
+            return {name: future.result() for name, future in futures.items()}
+
+    def _attempt(self, language: Language, repo: RepoId) -> _Outcome:
         try:
-            evaluation = self._evaluate(repo, language)
-        except RepositoryUnavailable:
+            return _Outcome(evaluation=self._evaluate(repo, language))
+        except Exception as error:
+            return _Outcome(error=error)
+
+    def _kept_prefix(self, units: _Units, outcomes: Mapping[str, _Outcome], missing: int) -> _Units:
+        """Os candidatos do lote, na ordem, até completar a meta ou a primeira falha."""
+        verdicts = {record.repo_id: record for record in self._stores.candidate_reader.read_all()}
+        kept: dict[str, tuple[RepoId, int]] = {}
+        found = 0
+        for name, (repo, position) in units.items():
+            kept[name] = (repo, position)
+            outcome = outcomes.get(name)
+            if outcome is None:  # já feito antes: vale o veredito gravado
+                record = verdicts.get(repo)
+                found += record is not None and record.accepted
+            elif outcome.aborts:
+                break
+            else:
+                found += outcome.accepted
+            if found >= missing:
+                break
+        return kept
+
+    def _commit_units(
+        self,
+        language: Language,
+        units: _Units,
+        outcomes: Mapping[str, _Outcome],
+        options: StageOptions,
+    ) -> RunSummary:
+        runner = UnitOfWorkRunner(
+            self.STAGE, self._progress, options.skip_policy(self._progress), self._logger
+        )
+        return runner.run(
+            units, lambda name: self._commit(name, language, *units[name], outcomes[name])
+        )
+
+    def _work(self, unit: str, language: Language, repo: RepoId, position: int) -> None:
+        self._commit(unit, language, repo, position, self._attempt(language, repo))
+
+    def _commit(
+        self, unit: str, language: Language, repo: RepoId, position: int, outcome: _Outcome
+    ) -> None:
+        error = outcome.error
+        if isinstance(error, RepositoryUnavailable):
             self._save_terminal(repo, language, UNAVAILABLE, position)
             self._progress_of[language].record(UNAVAILABLE)
-        except ContractViolation as violation:
-            self._logger.failure(unit, str(violation))
+        elif isinstance(error, ContractViolation):
+            self._logger.failure(unit, str(error))
             self._save_terminal(repo, language, DATA_ERROR, position)
             self._progress_of[language].record(DATA_ERROR)
+        elif error is not None:
+            raise error
         else:
+            evaluation = outcome.evaluation
+            assert evaluation is not None
             self._save(repo, evaluation, position)
             failure = evaluation.failure
             self._progress_of[language].record(None if failure is None else failure.code)

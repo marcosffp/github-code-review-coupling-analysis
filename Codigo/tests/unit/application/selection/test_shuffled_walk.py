@@ -51,6 +51,7 @@ class _Harness:
     verdicts: dict[RepoId, str] = field(default_factory=dict)  # código que reprova; ausente aceita
     failing: dict[RepoId, Exception] = field(default_factory=dict)
     seed: int = 42
+    batch_factor: int = 1
     evaluated: list[RepoId] = field(default_factory=list)
 
     def __post_init__(self) -> None:
@@ -82,6 +83,7 @@ class _Harness:
             self.ports.logger,
             target=self.target,
             members=self.members,
+            batch_factor=self.batch_factor,
         )
 
     def _evaluate(self, repo: RepoId, language: Language) -> FunnelEvaluation:
@@ -347,3 +349,37 @@ def test_the_walk_warns_once_when_500_candidates_pass_without_an_accepted() -> N
     assert len(warnings) == 1
     assert "none accepted" in warnings[0]
     assert "R1" in warnings[0]
+
+
+@pytest.mark.parametrize(("jobs", "factor"), [(1, 1), (4, 4), (8, 8)])
+def test_the_result_is_the_same_for_any_jobs_and_batch_factor(jobs: int, factor: int) -> None:
+    lists: _Lists = [_version(30)]
+    order = walk_order(lists, Language.PYTHON, SeededSampler(42))
+    verdicts = {order[index]: "R3" for index in (0, 2, 3, 6, 7, 9)}
+    reference = _Harness(lists, target=5, verdicts=dict(verdicts), batch_factor=1)
+    other = _Harness(lists, target=5, verdicts=dict(verdicts), batch_factor=factor)
+
+    reference.run(jobs=1)
+    other.run(jobs=jobs)
+
+    for member in reference.members:
+        assert reference.roster(member) == other.roster(member)
+    assert sorted(reference.candidates.read_all(), key=str) == sorted(
+        other.candidates.read_all(), key=str
+    )
+    assert sorted(reference.rejections.read_all(), key=str) == sorted(
+        other.rejections.read_all(), key=str
+    )
+    assert reference.ports.progress_snapshot() == other.ports.progress_snapshot()
+    assert sorted(reference.funnel.read_all(), key=str) == sorted(other.funnel.read_all(), key=str)
+
+
+def test_candidates_evaluated_beyond_the_stop_are_discarded_and_not_checkpointed() -> None:
+    harness = _Harness([_version(30)], target=2, batch_factor=4)
+
+    harness.run(jobs=4)
+
+    assert len(harness.evaluated) > 4  # avaliou mais do que o necessário
+    assert len(harness.candidates.read_all()) == 4  # mas só gravou até a meta, por linguagem
+    done = [unit for _, unit, status, _ in harness.ports.progress_snapshot() if status == "ok"]
+    assert len(done) == 4
