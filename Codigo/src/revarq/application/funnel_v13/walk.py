@@ -1,12 +1,16 @@
 """Etapa 1 (funil v1.3): percorre a ordem global por hash até 1.000 aprovados, por prefixo."""
 
+import threading
 from collections.abc import Callable, Mapping, Sequence
+from datetime import datetime, timedelta
 from typing import Final
 
 from revarq.application.funnel_v13.evaluator import CandidateVerdict
+from revarq.application.funnel_v13.monitoring import build_report
 from revarq.application.stage_options import StageOptions
 from revarq.application.unit_of_work import RunSummary, UnitOfWorkRunner
 from revarq.domain.errors import ContractViolation
+from revarq.domain.funnel.events import STAGES, FunnelEventRecord, event_result, stage_outcomes
 from revarq.domain.funnel.global_order import global_order, prefix_stop
 from revarq.domain.funnel.records import (
     CRITERION_VERSION,
@@ -24,7 +28,18 @@ from revarq.ports.progress_store import ProgressStore
 from revarq.ports.run_logger import RunLogger
 from revarq.ports.storage import RecordReader, RecordWriter
 
-__all__ = ["CandidateLists", "Evaluate", "FunnelWalk", "WalkStores", "walk_order"]
+__all__ = [
+    "CandidateLists",
+    "Evaluate",
+    "FunnelWalk",
+    "WalkStores",
+    "walk_order",
+    "walk_plan",
+]
+
+_REPORT_EVERY: Final = 50
+_FINAL_ATTEMPT: Final = 2
+_REPORT_INTERVAL: Final = timedelta(hours=1)
 
 type CandidateLists = Callable[[], Sequence[Mapping[Language, tuple[RepoId, ...]]]]
 type Evaluate = Callable[[RepoId, Language], CandidateVerdict]
@@ -34,39 +49,51 @@ _NOT_ELIGIBLE: Final = "NAO_ELEGIVEL"
 
 
 class WalkStores:
-    """Onde o percurso grava: decisões, avaliações por critério e os ``repos_<integrante>``."""
+    """Onde o percurso grava: decisões, avaliações, eventos e os ``repos_<integrante>``."""
 
-    def __init__(
+    def __init__(  # noqa: PLR0913, PLR0917 - um escritor por arquivo do percurso
         self,
         decisions: RecordWriter[FunnelDecisionRecord],
         decision_reader: RecordReader[FunnelDecisionRecord],
         evaluations: RecordWriter[CriterionEvaluationRecord],
+        events: RecordWriter[FunnelEventRecord],
+        event_reader: RecordReader[FunnelEventRecord],
         repositories: Mapping[Member, RecordWriter[RepositoryRecord]],
     ) -> None:
         self.decisions = decisions
         self.decision_reader = decision_reader
         self.evaluations = evaluations
+        self.events = events
+        self.event_reader = event_reader
         self.repositories = repositories
+
+
+def walk_plan(
+    seed: int, versions: Sequence[Mapping[Language, tuple[RepoId, ...]]]
+) -> tuple[tuple[RepoId, Language, int], ...]:
+    """Ordem global com a rodada (de 1) de cada candidato.
+
+    Cada rodada é ordenada por ``SHA-256(semente ‖ repo_id)`` e as rodadas vêm em sequência;
+    as duas linguagens vão juntas, na proporção das listas. Uma rodada nova só traz o que as
+    anteriores não tinham, então ampliar a lista nunca reordena o que já foi avaliado.
+    """
+    seen: set[RepoId] = set()
+    plan: list[tuple[RepoId, Language, int]] = []
+    for number, version in enumerate(versions, start=1):
+        language_of = {repo: language for language, repos in version.items() for repo in repos}
+        fresh = {repo: lang for repo, lang in language_of.items() if repo not in seen}
+        ranked = global_order(seed, (repo.value for repo in fresh))
+        by_value = {repo.value: repo for repo in fresh}
+        plan.extend((by_value[v], fresh[by_value[v]], number) for v in ranked)
+        seen.update(fresh)
+    return tuple(plan)
 
 
 def walk_order(
     seed: int, versions: Sequence[Mapping[Language, tuple[RepoId, ...]]]
 ) -> tuple[tuple[RepoId, Language], ...]:
-    """Ordem global: cada rodada por ``SHA-256(semente ‖ repo_id)``, as rodadas em sequência.
-
-    As duas linguagens vão juntas, na proporção das listas. Uma rodada nova só traz o que as
-    anteriores não tinham, então ampliar a lista nunca reordena o que já foi avaliado.
-    """
-    seen: set[RepoId] = set()
-    order: list[tuple[RepoId, Language]] = []
-    for version in versions:
-        language_of = {repo: language for language, repos in version.items() for repo in repos}
-        fresh = {repo: lang for repo, lang in language_of.items() if repo not in seen}
-        ranked = global_order(seed, (repo.value for repo in fresh))
-        by_value = {repo.value: repo for repo in fresh}
-        order.extend((by_value[value], fresh[by_value[value]]) for value in ranked)
-        seen.update(fresh)
-    return tuple(order)
+    """A ordem de ``walk_plan`` sem a rodada."""
+    return tuple((repo, language) for repo, language, _ in walk_plan(seed, versions))
 
 
 class FunnelWalk:
@@ -93,6 +120,8 @@ class FunnelWalk:
         seed: int,
         target: int,
         members: Sequence[Member],
+        run_id: str,
+        now: Callable[[], datetime],
     ) -> None:
         if target < 1:
             raise ContractViolation(f"target must be at least 1, got {target}")
@@ -104,9 +133,19 @@ class FunnelWalk:
         self._seed = seed
         self._target = target
         self._members = tuple(members)
+        self._run_id = run_id
+        self._now = now
+        self._rounds: dict[RepoId, int] = {}
+        self._discovered = 0
+        self._finished_units = 0
+        self._last_report = now()
+        self._report_lock = threading.Lock()
 
     def run(self, options: StageOptions) -> RunSummary:
-        order = walk_order(self._seed, self._lists())
+        plan = walk_plan(self._seed, self._lists())
+        order = tuple((repo, language) for repo, language, _ in plan)
+        self._rounds = {repo: number for repo, _, number in plan}
+        self._discovered = len(plan)
         positions = {repo: index for index, (repo, _) in enumerate(order, start=1)}
         if options.only:
             self._logger.info("roster skipped (--only)")
@@ -186,6 +225,66 @@ class FunnelWalk:
         )
         # a decisão vai por último: é ela que o percurso relê ao retomar
         self._stores.decisions.replace_matching(lambda item: item.repo_id == repo, [record])
+        self._record_events(repo, language, verdict, attempts)
+        self._report_progress()
+
+    def _record_events(
+        self, repo: RepoId, language: Language, verdict: CandidateVerdict, attempt: int
+    ) -> None:
+        events: list[FunnelEventRecord] = []
+        for stage in STAGES:
+            cost = verdict.costs.get(stage)
+            if cost is None:
+                continue
+            result, decider = event_result(
+                stage_outcomes(stage, verdict.outcomes), persistent=attempt >= _FINAL_ATTEMPT
+            )
+            events.append(
+                FunnelEventRecord(
+                    repo_id=repo,
+                    language=language,
+                    stage=stage,
+                    round=self._rounds.get(repo, 1),
+                    attempt=attempt,
+                    result=result,
+                    reason=decider.detail if decider is not None else "no criterion evaluated",
+                    value=None if decider is None else decider.value,
+                    threshold=None if decider is None else decider.threshold,
+                    criterion_version=CRITERION_VERSION,
+                    started_at=cost.started_at,
+                    finished_at=cost.finished_at,
+                    rate_limit_wait_seconds=cost.rate_limit_wait_seconds,
+                    graphql_requests=cost.graphql_requests,
+                    rest_requests=cost.rest_requests,
+                    search_requests=cost.search_requests,
+                    cpu_seconds=cost.cpu_seconds,
+                    run_id=self._run_id,
+                )
+            )
+        self._stores.events.replace_matching(
+            lambda item: item.repo_id == repo and item.attempt == attempt, events
+        )
+
+    def _report_progress(self) -> None:
+        """O relatório de monitoramento a cada 50 candidatos e, no mínimo, a cada hora."""
+        with self._report_lock:
+            self._finished_units += 1
+            moment = self._now()
+            due = (
+                self._finished_units % _REPORT_EVERY == 0
+                or moment - self._last_report >= _REPORT_INTERVAL
+            )
+            if not due:
+                return
+            self._last_report = moment
+        report = build_report(
+            self._stores.event_reader.read_all(),
+            self._stores.decision_reader.read_all(),
+            self._discovered,
+            self._target,
+            moment,
+        )
+        self._logger.info("monitoring:\n" + report.render())
 
     def _final_pass(
         self,

@@ -74,6 +74,8 @@ Se o arquivo não existe, tem chave faltando ou valor inválido, o comando termi
 
 Antes da coleta, rode **`revarq-preflight`** (aceita só `--config`): a verificação única da seção 9.1 do documento v1.3. Confere a configuração (hash), o código (árvore git limpa e commit), as ferramentas (git, Node 22, uv, Python 3.12), a conta e os limites de cota de cada token (uma conta em dois integrantes aborta), a lista de bots (hash), núcleos e disco, a persistência do SQLite em WAL com uma queda simulada, a trava exclusiva da pasta de dados e um teste de fumaça com um repositório pequeno e real (`[preflight] smoke_repo`). Roda tudo, imprime um relatório e sai com código 0 se passou e **2** se qualquer verificação falhou; não grava nada no conjunto de dados (o teste de fumaça e a persistência usam pastas temporárias).
 
+Durante a coleta, **`revarq-monitor`** (`--config` e `--hours-left H`) imprime o relatório de monitoramento do funil a partir do que já foi gravado, sem usar a rede: candidatos descobertos, processados, aprovados e pendentes (por linguagem), uma linha por etapa (`universe`, `t6`, `harvest`, `structure`) com entrada, resultados, tempo, CPU, espera de rate limit, pedidos e segundos por aprovado, o tempo gasto em candidatos não aprovados e a projeção de término contra as horas restantes. O funil também grava o mesmo relatório no log a cada 50 candidatos e, no mínimo, a cada hora.
+
 As 11 etapas do piloto:
 
 | # | Script | Lê | Escreve |

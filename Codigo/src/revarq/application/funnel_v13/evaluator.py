@@ -1,7 +1,7 @@
 """Avaliação de um candidato pelo funil v1.3: custo crescente, falha técnica nunca reprova."""
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import MappingProxyType
 
 from revarq.application.funnel_v13.evidence import CandidateEvidence
@@ -19,6 +19,7 @@ from revarq.domain.funnel.criteria import (
     evaluate_t6,
 )
 from revarq.domain.funnel.eligibility import REQUIRED_CRITERIA, decide
+from revarq.domain.funnel.events import StageCost
 from revarq.domain.funnel.states import CriterionOutcome, CriterionState, Decision, Rq
 from revarq.domain.funnel.thresholds import FunnelV13Thresholds
 
@@ -34,6 +35,7 @@ class CandidateVerdict:
 
     outcomes: Mapping[Rq, Mapping[str, CriterionOutcome]]
     decisions: Mapping[Rq, tuple[Decision, str | None]]
+    costs: Mapping[str, StageCost] = field(default_factory=dict)
 
     @property
     def approved(self) -> bool:

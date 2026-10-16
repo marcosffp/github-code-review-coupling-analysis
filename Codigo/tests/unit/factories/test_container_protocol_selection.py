@@ -9,6 +9,7 @@ from revarq.adapters.storage.schemas.candidates_decision import (
     CANDIDATE_DECISION_SCHEMA,
     CANDIDATE_EVALUATION_SCHEMA,
 )
+from revarq.adapters.storage.schemas.funnel_event import FUNNEL_EVENT_SCHEMA
 from revarq.adapters.storage.schemas.repos import REPOS_SCHEMA
 from revarq.application.funnel_v13.walk import FunnelWalk
 from revarq.application.selection.structure_probe import StructureProbe
@@ -225,3 +226,23 @@ def test_a_weak_structure_keeps_rq1_but_rejects_the_structural_rqs(tmp_path: Pat
     assert {d.rq3 for d in decisions} == {Decision.NAO_DETERMINADO}  # extração falhou: FALHA
     assert {d.attempts for d in decisions} == {2}  # reavaliados no passe final
     assert {e.criterion for e in evaluations if e.rq is Rq.RQ3} >= {"S2", "S1"}
+
+
+def test_the_walk_writes_one_event_per_stage_and_the_monitoring_report(tmp_path: Path) -> None:
+    config = _config(tmp_path, "target_approved = 2")
+
+    with Container(config, {}, _overrides(_Search(6))) as container:
+        container.select_repositories().run(StageOptions())
+        events = container.storage.reader(FUNNEL_EVENT_SCHEMA, "P1").read_all()
+        report = container.monitoring_report(hours_left=100.0)
+
+    stages = {event.stage for event in events}
+    assert stages == {"universe", "t6", "harvest", "structure"}
+    assert {event.result for event in events} == {"PASSA"}
+    assert {event.run_id for event in events} == {container.run_id}
+    assert {event.round for event in events} == {1}
+    assert len(events) == 2 * 4  # dois aprovados, quatro etapas cada
+    assert report.approved == 2
+    assert report.target == 2
+    assert report.discovered == 12
+    assert "2/2 approved" in report.render()

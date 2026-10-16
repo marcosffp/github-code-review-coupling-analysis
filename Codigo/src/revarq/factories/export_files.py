@@ -19,6 +19,7 @@ from revarq.adapters.storage.schemas.coupling import COUPLING_SCHEMA
 from revarq.adapters.storage.schemas.deltas import DELTAS_SCHEMA
 from revarq.adapters.storage.schemas.diff_local import DIFF_LOCAL_SCHEMA
 from revarq.adapters.storage.schemas.edges import EDGES_SCHEMA
+from revarq.adapters.storage.schemas.funnel_event import FUNNEL_EVENT_SCHEMA
 from revarq.adapters.storage.schemas.module_window_sar_metrics import MODULE_WINDOW_SAR_SCHEMA
 from revarq.adapters.storage.schemas.module_windows import MODULE_WINDOWS_SCHEMA
 from revarq.adapters.storage.schemas.modules import MODULE_SUMMARIES_SCHEMA, MODULES_SCHEMA
@@ -53,6 +54,7 @@ _MEMBER_SCHEMAS: Final[tuple[Schema[Any], ...]] = (
     CANDIDATE_STRUCTURE_SCHEMA,
     CANDIDATE_EVALUATION_SCHEMA,
     RAW_EVIDENCE_SCHEMA,
+    FUNNEL_EVENT_SCHEMA,
     REPOS_SCHEMA,
     RELEASES_SCHEMA,
     SNAPSHOTS_SCHEMA,
@@ -75,7 +77,7 @@ _MEMBER_SCHEMAS: Final[tuple[Schema[Any], ...]] = (
     DIFF_LOCAL_SCHEMA,
 )
 _CONSOLIDATED_SCHEMAS: Final[tuple[Schema[Any], ...]] = (
-    *_MEMBER_SCHEMAS[5:],
+    *_MEMBER_SCHEMAS[6:],
     PULL_REQUEST_METRICS_SCHEMA,
     RELEASE_METRICS_SCHEMA,
     PULL_REQUEST_SAR_SCHEMA,

@@ -18,7 +18,7 @@ from revarq.adapters.github.http.token_pool import TokenPool
 from revarq.domain.errors import ContractViolation, TransientError
 from revarq.ports.clock import Clock, Sleeper
 
-__all__ = ["RateLimitedClient"]
+__all__ = ["RateLimitedClient", "resource_for"]
 
 _RESET_MARGIN: Final = timedelta(seconds=1)
 _MIN_WAIT_SECONDS: Final = 1.0
@@ -30,7 +30,7 @@ _SEARCH_PREFIX: Final = "/search/"
 _GRAPHQL_PATH: Final = "/graphql"
 
 
-def _resource_for(request: HttpRequest) -> str:
+def resource_for(request: HttpRequest) -> str:
     """Balde de rate limit do GitHub a que o pedido pertence."""
     path = urlsplit(request.url).path
     if path.startswith(_SEARCH_PREFIX):
@@ -81,7 +81,7 @@ class RateLimitedClient:
 
     def send(self, request: HttpRequest) -> HttpResponse:
         waits = _WaitBudget(self._max_waits)
-        resource = _resource_for(request)
+        resource = resource_for(request)
         consecutive_secondary = 0
         while True:
             token = self._acquire_token(resource, waits)

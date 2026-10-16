@@ -1,8 +1,9 @@
 """Raiz de composição: monta cada etapa do pipeline a partir da configuração."""
 
 import os
+import uuid
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cached_property
 from pathlib import Path
 from typing import Any, Final, Self
@@ -21,6 +22,7 @@ from revarq.adapters.extractors.git_rename_resolver import GitRenameResolver
 from revarq.adapters.extractors.ts_import_lister import NodeTsImportLister, npx_node_command
 from revarq.adapters.github.graphql.in_memory_search_tally import InMemorySearchTally
 from revarq.adapters.github.http.http_metrics import HttpMetrics, HttpMetricsSnapshot
+from revarq.adapters.github.http.thread_activity import ThreadActivity
 from revarq.adapters.modules.checkout_snapshot_tree import CheckoutSnapshotTree
 from revarq.adapters.modules.json_modules_file_store import JsonModulesFileStore
 from revarq.adapters.modules.storage_frozen_layout_source import StorageFrozenLayoutSource
@@ -50,6 +52,7 @@ from revarq.adapters.storage.schemas.coupling import COUPLING_SCHEMA
 from revarq.adapters.storage.schemas.deltas import DELTAS_SCHEMA
 from revarq.adapters.storage.schemas.diff_local import DIFF_LOCAL_SCHEMA
 from revarq.adapters.storage.schemas.edges import EDGES_SCHEMA
+from revarq.adapters.storage.schemas.funnel_event import FUNNEL_EVENT_SCHEMA
 from revarq.adapters.storage.schemas.module_window_sar_metrics import MODULE_WINDOW_SAR_SCHEMA
 from revarq.adapters.storage.schemas.module_windows import MODULE_WINDOWS_SCHEMA
 from revarq.adapters.storage.schemas.modules import MODULE_SUMMARIES_SCHEMA, MODULES_SCHEMA
@@ -94,8 +97,16 @@ from revarq.application.funnel_v13.evidence import (
     GitHubCandidateEvidence,
     structural_from_assessment,
 )
+from revarq.application.funnel_v13.instrumented import InstrumentedEvidence
 from revarq.application.funnel_v13.ledger import EvidenceLedger, RecordingEvidence
-from revarq.application.funnel_v13.walk import CandidateLists, Evaluate, FunnelWalk, WalkStores
+from revarq.application.funnel_v13.monitoring import MonitoringReport, build_report
+from revarq.application.funnel_v13.walk import (
+    CandidateLists,
+    Evaluate,
+    FunnelWalk,
+    WalkStores,
+    walk_plan,
+)
 from revarq.application.release_lookup import ReleaseLookup
 from revarq.application.roster import RepositoryRoster
 from revarq.application.run_metadata_recorder import RunMetadataRecorder
@@ -372,6 +383,7 @@ class Container:
             client=self._open_http(),
             metrics=self._metrics,
             accounts=self._token_accounts(tokens),
+            activity=self._activity,
         )
         return GitHubSourceFactory(github, client, self.logger, self.search_tally)
 
@@ -448,6 +460,8 @@ class Container:
             decisions=self._writer(CANDIDATE_DECISION_SCHEMA),
             decision_reader=self._reader(CANDIDATE_DECISION_SCHEMA),
             evaluations=self._writer(CANDIDATE_EVALUATION_SCHEMA),
+            events=self._writer(FUNNEL_EVENT_SCHEMA),
+            event_reader=self._reader(FUNNEL_EVENT_SCHEMA),
             repositories={
                 member: _synchronized_writer(self.storage.writer(REPOS_SCHEMA, member.value))
                 for member in config.run.members
@@ -462,6 +476,8 @@ class Container:
             seed=config.run.seed,
             target=config.selection.target_approved,
             members=config.run.members,
+            run_id=self.run_id,
+            now=self.clock.now,
         )
 
     def _candidate_lists(self) -> CandidateLists:
@@ -512,7 +528,9 @@ class Container:
                 lambda prs: structural_from_assessment(measurer.measure(prs)),
             )
             recording = RecordingEvidence(evidence, repo, ledger, self.clock.now)
-            return evaluate_candidate(recording, thresholds)
+            measured = InstrumentedEvidence(recording, self._activity, self.clock.now)
+            verdict = evaluate_candidate(measured, thresholds)
+            return replace(verdict, costs=measured.costs)
 
         return evaluate
 
@@ -999,6 +1017,48 @@ class Container:
         return {
             token: identity.account_id for token, identity in zip(tokens, identities, strict=True)
         }
+
+    @cached_property
+    def run_id(self) -> str:
+        """Identifica esta execução em cada evento do funil."""
+        return uuid.uuid4().hex
+
+    @cached_property
+    def _activity(self) -> ThreadActivity:
+        return ThreadActivity()
+
+    def monitoring_report(self, hours_left: float | None = None) -> MonitoringReport:
+        """O relatório de monitoramento a partir do que já está gravado (não chama a rede)."""
+        decisions = self._reader(CANDIDATE_DECISION_SCHEMA).read_all()
+        events = self._reader(FUNNEL_EVENT_SCHEMA).read_all()
+        discovered = len(walk_plan(self._config.run.seed, self._saved_lists()))
+        return build_report(
+            events,
+            decisions,
+            discovered,
+            self._config.selection.target_approved,
+            self.clock.now(),
+            hours_left,
+        )
+
+    def _saved_lists(self) -> list[Mapping[Language, tuple[RepoId, ...]]]:
+        """As listas de candidatos já gravadas; nunca consulta a API (o monitor não usa a rede)."""
+        selection = self._config.selection
+        excluded = frozenset(load_excluded_repos(selection.excluded_repos_file))
+        versions: list[Mapping[Language, tuple[RepoId, ...]]] = []
+        for day in selection.list_dates or (self.clock.now().date(),):
+            entries = self.storage.reader(CANDIDATE_LIST_SCHEMA, day.isoformat()).read_all()
+            versions.append(
+                {
+                    language: tuple(
+                        e.repo_id
+                        for e in entries
+                        if e.language is language and e.repo_id not in excluded
+                    )
+                    for language in Language
+                }
+            )
+        return versions
 
     def smoke_sources(self) -> tuple[RepositoryInfoSource, PullRequestSource]:
         """As fontes de metadados e de PRs reais, para o teste de fumaça do Preflight."""
