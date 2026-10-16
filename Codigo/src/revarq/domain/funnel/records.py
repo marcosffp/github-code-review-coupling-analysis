@@ -1,6 +1,8 @@
 """Registros do funil v1.3: a decisão por RQ de cada candidato e a avaliação de cada critério."""
 
 from dataclasses import dataclass
+from datetime import datetime
+from typing import Final
 
 from revarq.domain.errors import ContractViolation
 from revarq.domain.funnel.states import CriterionState, Decision, Rq
@@ -8,7 +10,15 @@ from revarq.domain.models.invariants import require_non_blank
 from revarq.domain.models.language import Language
 from revarq.domain.models.repo_id import RepoId
 
-__all__ = ["CriterionEvaluationRecord", "FunnelDecisionRecord"]
+__all__ = [
+    "CRITERION_VERSION",
+    "CriterionEvaluationRecord",
+    "FunnelDecisionRecord",
+    "RawEvidenceRecord",
+]
+
+CRITERION_VERSION: Final = "v1.3.0"
+"""Versão dos critérios e limiares; mudá-la reavalia a evidência bruta sem nova rede."""
 
 _PERSISTENT_AFTER = 2
 
@@ -65,7 +75,11 @@ class FunnelDecisionRecord:
 
 @dataclass(frozen=True, slots=True)
 class CriterionEvaluationRecord:
-    """Linha de ``candidatos_avaliacao``: um critério de um candidato para uma RQ."""
+    """Linha de ``candidatos_avaliacao``: um critério de um candidato para uma RQ, numa versão.
+
+    A chave inclui ``criterion_version``: reavaliar com limiares novos acrescenta linhas e
+    nunca apaga as da versão anterior.
+    """
 
     repo_id: RepoId
     rq: Rq
@@ -74,7 +88,30 @@ class CriterionEvaluationRecord:
     detail: str
     value: str | None = None
     threshold: str | None = None
+    criterion_version: str = CRITERION_VERSION
 
     def __post_init__(self) -> None:
         require_non_blank(self.criterion, "criterion")
         require_non_blank(self.detail, "detail")
+        require_non_blank(self.criterion_version, "criterion_version")
+
+
+@dataclass(frozen=True, slots=True)
+class RawEvidenceRecord:
+    """Linha de ``evidencia_bruta``: o que foi observado, sem decisão e sem versão de critério.
+
+    A chave é ``(repo, resource, scope, request_hash, format)``. ``payload`` é JSON; ``format``
+    é a versão do formato do payload, e um formato desconhecido é recusado, nunca adivinhado.
+    """
+
+    repo_id: RepoId
+    resource: str
+    scope: str
+    request_hash: str
+    format: str
+    observed_at: datetime
+    payload: str
+
+    def __post_init__(self) -> None:
+        for name in ("resource", "scope", "request_hash", "format", "payload"):
+            require_non_blank(getattr(self, name), name)

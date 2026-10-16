@@ -42,6 +42,7 @@ def build_http_client(  # noqa: PLR0913, PLR0917 - assinatura definida pelo plan
     transport: httpx.BaseTransport | None = None,
     client: httpx.Client | None = None,
     metrics: HttpMetrics | None = None,
+    accounts: Mapping[str, str] | None = None,
 ) -> HttpClient:
     """CachingClient(RawResponseArchive(RateLimitedClient(RetryingClient(HttpTransport)))).
 
@@ -51,6 +52,9 @@ def build_http_client(  # noqa: PLR0913, PLR0917 - assinatura definida pelo plan
     Com ``metrics``, a cadeia ganha medidores: um no topo (todo pedido), outro logo abaixo do
     cache (pedido que ele não atendeu) e um em cada ``Sleeper`` (esperas do retry e do rate
     limit).
+
+    Com ``accounts`` (token → conta), tokens da mesma conta dividem um orçamento e uma só
+    requisição fica em voo por conta.
     """
     http = (
         client
@@ -61,7 +65,7 @@ def build_http_client(  # noqa: PLR0913, PLR0917 - assinatura definida pelo plan
     retrying = RetryingClient(HttpTransport(http), retry_sleeper, config.max_retries)
     limited = RateLimitedClient(
         retrying,
-        TokenPool(tokens),
+        TokenPool(tokens, accounts),
         clock,
         limit_sleeper,
         config.rate_limit_floor,

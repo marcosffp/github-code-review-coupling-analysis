@@ -85,7 +85,8 @@ class RateLimitedClient:
         consecutive_secondary = 0
         while True:
             token = self._acquire_token(resource, waits)
-            response = self._inner.send(request.with_header("authorization", f"Bearer {token}"))
+            with self._pool.gate(token):
+                response = self._inner.send(request.with_header("authorization", f"Bearer {token}"))
             status = self._record_budget(token, resource, response)
             if not is_rate_limited(response):
                 return response

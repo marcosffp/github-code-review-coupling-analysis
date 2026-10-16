@@ -1,8 +1,15 @@
+from datetime import UTC, datetime
+
 from revarq.adapters.storage.schemas.candidates_decision import (
     CANDIDATE_DECISION_SCHEMA,
     CANDIDATE_EVALUATION_SCHEMA,
+    RAW_EVIDENCE_SCHEMA,
 )
-from revarq.domain.funnel.records import CriterionEvaluationRecord, FunnelDecisionRecord
+from revarq.domain.funnel.records import (
+    CriterionEvaluationRecord,
+    FunnelDecisionRecord,
+    RawEvidenceRecord,
+)
 from revarq.domain.funnel.states import CriterionState, Decision, Rq
 from revarq.domain.models.language import Language
 from revarq.domain.models.repo_id import RepoId
@@ -31,7 +38,7 @@ def test_evaluation_round_trip_and_composite_key() -> None:
     row = CANDIDATE_EVALUATION_SCHEMA.encode(record)
 
     assert CANDIDATE_EVALUATION_SCHEMA.decode(row) == record
-    assert CANDIDATE_EVALUATION_SCHEMA.key == ("repo_id", "rq", "criterio")
+    assert CANDIDATE_EVALUATION_SCHEMA.key == ("repo_id", "rq", "criterio", "versao_criterio")
 
 
 def test_persistent_failure_needs_two_attempts() -> None:
@@ -48,3 +55,14 @@ def test_persistent_failure_needs_two_attempts() -> None:
     assert twice.persistent_failure
     assert twice.resolved
     assert not twice.retryable
+
+
+def test_raw_evidence_round_trip_and_key_without_a_criterion_version() -> None:
+    record = RawEvidenceRecord(
+        _REPO, "merged_pr_count", "2023-07-01..2026-10-24", "abc", "v1",
+        datetime(2026, 10, 24, tzinfo=UTC), '{"merged_prs":42}',
+    )  # fmt: skip
+
+    assert RAW_EVIDENCE_SCHEMA.decode(RAW_EVIDENCE_SCHEMA.encode(record)) == record
+    assert RAW_EVIDENCE_SCHEMA.key == ("repo_id", "recurso", "escopo", "hash_requisicao", "formato")
+    assert "versao_criterio" not in RAW_EVIDENCE_SCHEMA.header

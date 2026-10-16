@@ -13,6 +13,7 @@ from revarq.adapters.storage.schemas.candidates import CANDIDATES_SCHEMA
 from revarq.adapters.storage.schemas.candidates_decision import (
     CANDIDATE_DECISION_SCHEMA,
     CANDIDATE_EVALUATION_SCHEMA,
+    RAW_EVIDENCE_SCHEMA,
 )
 from revarq.adapters.storage.schemas.coupling import COUPLING_SCHEMA
 from revarq.adapters.storage.schemas.deltas import DELTAS_SCHEMA
@@ -51,6 +52,7 @@ _MEMBER_SCHEMAS: Final[tuple[Schema[Any], ...]] = (
     CANDIDATE_DECISION_SCHEMA,
     CANDIDATE_STRUCTURE_SCHEMA,
     CANDIDATE_EVALUATION_SCHEMA,
+    RAW_EVIDENCE_SCHEMA,
     REPOS_SCHEMA,
     RELEASES_SCHEMA,
     SNAPSHOTS_SCHEMA,
@@ -73,7 +75,7 @@ _MEMBER_SCHEMAS: Final[tuple[Schema[Any], ...]] = (
     DIFF_LOCAL_SCHEMA,
 )
 _CONSOLIDATED_SCHEMAS: Final[tuple[Schema[Any], ...]] = (
-    *_MEMBER_SCHEMAS[4:],
+    *_MEMBER_SCHEMAS[5:],
     PULL_REQUEST_METRICS_SCHEMA,
     RELEASE_METRICS_SCHEMA,
     PULL_REQUEST_SAR_SCHEMA,

@@ -4,13 +4,21 @@ from typing import Final
 
 from revarq.adapters.storage.codecs.enum_codec import EnumCodec
 from revarq.adapters.storage.codecs.language_codec import LanguageCodec
-from revarq.adapters.storage.codecs.shared import INTEGER, REPO_ID, TEXT
+from revarq.adapters.storage.codecs.shared import INTEGER, REPO_ID, TEXT, UTC_DATETIME
 from revarq.adapters.storage.column import Column
 from revarq.adapters.storage.schema import Schema
-from revarq.domain.funnel.records import CriterionEvaluationRecord, FunnelDecisionRecord
+from revarq.domain.funnel.records import (
+    CriterionEvaluationRecord,
+    FunnelDecisionRecord,
+    RawEvidenceRecord,
+)
 from revarq.domain.funnel.states import CriterionState, Decision, Rq
 
-__all__ = ["CANDIDATE_DECISION_SCHEMA", "CANDIDATE_EVALUATION_SCHEMA"]
+__all__ = [
+    "CANDIDATE_DECISION_SCHEMA",
+    "CANDIDATE_EVALUATION_SCHEMA",
+    "RAW_EVIDENCE_SCHEMA",
+]
 
 _DECISION = EnumCodec(Decision)
 
@@ -44,6 +52,23 @@ CANDIDATE_EVALUATION_SCHEMA: Final = Schema(
         Column("detalhe", "detail", TEXT),
         Column("valor", "value", TEXT, optional=True),
         Column("limiar", "threshold", TEXT, optional=True),
+        Column("versao_criterio", "criterion_version", TEXT),
     ),
-    key=("repo_id", "rq", "criterio"),
+    key=("repo_id", "rq", "criterio", "versao_criterio"),
+)
+
+RAW_EVIDENCE_SCHEMA: Final = Schema(
+    name="evidencia_bruta",
+    folder="dados",
+    record_type=RawEvidenceRecord,
+    columns=(
+        Column("repo_id", "repo_id", REPO_ID),
+        Column("recurso", "resource", TEXT),
+        Column("escopo", "scope", TEXT),
+        Column("hash_requisicao", "request_hash", TEXT),
+        Column("formato", "format", TEXT),
+        Column("observado_em", "observed_at", UTC_DATETIME),
+        Column("conteudo", "payload", TEXT),
+    ),
+    key=("repo_id", "recurso", "escopo", "hash_requisicao", "formato"),
 )

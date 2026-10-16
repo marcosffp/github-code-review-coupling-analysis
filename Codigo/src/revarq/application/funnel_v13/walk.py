@@ -8,7 +8,11 @@ from revarq.application.stage_options import StageOptions
 from revarq.application.unit_of_work import RunSummary, UnitOfWorkRunner
 from revarq.domain.errors import ContractViolation
 from revarq.domain.funnel.global_order import global_order, prefix_stop
-from revarq.domain.funnel.records import CriterionEvaluationRecord, FunnelDecisionRecord
+from revarq.domain.funnel.records import (
+    CRITERION_VERSION,
+    CriterionEvaluationRecord,
+    FunnelDecisionRecord,
+)
 from revarq.domain.funnel.states import Rq
 from revarq.domain.models.language import Language
 from revarq.domain.models.member import Member
@@ -177,7 +181,9 @@ class FunnelWalk:
             for rq, outcomes in verdict.outcomes.items()
             for o in outcomes.values()
         ]
-        self._stores.evaluations.replace_matching(lambda item: item.repo_id == repo, rows)
+        self._stores.evaluations.replace_matching(
+            lambda item: item.repo_id == repo and item.criterion_version == CRITERION_VERSION, rows
+        )
         # a decisão vai por último: é ela que o percurso relê ao retomar
         self._stores.decisions.replace_matching(lambda item: item.repo_id == repo, [record])
 

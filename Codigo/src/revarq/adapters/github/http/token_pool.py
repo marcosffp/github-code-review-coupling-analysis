@@ -1,7 +1,8 @@
 """Pool de tokens com o orçamento de rate limit de cada token e recurso."""
 
 import threading
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from contextlib import AbstractContextManager, nullcontext
 from datetime import datetime
 from typing import Final, NamedTuple
 
@@ -40,17 +41,30 @@ class TokenPool:
     da trava).
     """
 
-    def __init__(self, tokens: Sequence[str]) -> None:
+    def __init__(self, tokens: Sequence[str], accounts: Mapping[str, str] | None = None) -> None:
         _validate_tokens(tokens)
         self._tokens: tuple[str, ...] = tuple(tokens)
+        self._accounts = None if accounts is None else dict(accounts)
         self._budgets: dict[tuple[str, str], _Budget] = {}
         self._lock = threading.Lock()
+        self._gates: dict[str, threading.Lock] = {}
 
     def __len__(self) -> int:
         return len(self._tokens)
 
     def __repr__(self) -> str:
         return f"TokenPool(size={len(self._tokens)})"
+
+    def _key(self, token: str) -> str:
+        """A cota é da conta (decisão 8): tokens da mesma conta dividem um orçamento."""
+        return token if self._accounts is None else self._accounts.get(token, token)
+
+    def gate(self, token: str) -> AbstractContextManager[object]:
+        """Uma requisição em voo por conta. Sem mapa de contas, não serializa nada."""
+        if self._accounts is None:
+            return nullcontext()
+        with self._lock:
+            return self._gates.setdefault(self._key(token), threading.Lock())
 
     def usable(self, floor: int, now: datetime, resource: str) -> str | None:
         if floor < 0:
@@ -72,7 +86,7 @@ class TokenPool:
         if token not in self._tokens:
             raise ContractViolation("cannot record a budget for a token outside the pool")
         with self._lock:
-            self._budgets[(token, resource)] = _Budget(remaining, reset_at, limit)
+            self._budgets[(self._key(token), resource)] = _Budget(remaining, reset_at, limit)
 
     def earliest_reset(self, resource: str) -> datetime | None:
         with self._lock:
@@ -80,7 +94,7 @@ class TokenPool:
         return min(resets) if resets else None
 
     def _is_usable(self, token: str, resource: str, floor: int, now: datetime) -> bool:
-        budget = self._budgets.get((token, resource))
+        budget = self._budgets.get((self._key(token), resource))
         if budget is None:
             return True
         return budget.remaining > _effective_floor(floor, budget.limit) or budget.reset_at <= now

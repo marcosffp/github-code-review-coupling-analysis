@@ -25,6 +25,7 @@ from revarq.adapters.modules.checkout_snapshot_tree import CheckoutSnapshotTree
 from revarq.adapters.modules.json_modules_file_store import JsonModulesFileStore
 from revarq.adapters.modules.storage_frozen_layout_source import StorageFrozenLayoutSource
 from revarq.adapters.modules.storage_snapshot_index import StorageSnapshotIndex
+from revarq.adapters.preflight.github_account_probe import GitHubAccountProbe
 from revarq.adapters.progress.record_progress_store import RecordProgressStore
 from revarq.adapters.qc.csv_collection_qc_store import CsvCollectionQcStore
 from revarq.adapters.qc.json_run_metadata_store import JsonRunMetadataStore
@@ -42,6 +43,7 @@ from revarq.adapters.storage.schemas.candidates import CANDIDATES_SCHEMA
 from revarq.adapters.storage.schemas.candidates_decision import (
     CANDIDATE_DECISION_SCHEMA,
     CANDIDATE_EVALUATION_SCHEMA,
+    RAW_EVIDENCE_SCHEMA,
 )
 from revarq.adapters.storage.schemas.candidates_list import CANDIDATE_LIST_SCHEMA
 from revarq.adapters.storage.schemas.coupling import COUPLING_SCHEMA
@@ -92,6 +94,7 @@ from revarq.application.funnel_v13.evidence import (
     GitHubCandidateEvidence,
     structural_from_assessment,
 )
+from revarq.application.funnel_v13.ledger import EvidenceLedger, RecordingEvidence
 from revarq.application.funnel_v13.walk import CandidateLists, Evaluate, FunnelWalk, WalkStores
 from revarq.application.release_lookup import ReleaseLookup
 from revarq.application.roster import RepositoryRoster
@@ -138,6 +141,7 @@ from revarq.config.data_paths import DataPaths
 from revarq.config.selection_config import SelectionMode
 from revarq.domain.criteria.criterion import RepositoryCriterion
 from revarq.domain.criteria.repository_evidence import RepositoryEvidence
+from revarq.domain.errors import RevarqError
 from revarq.domain.models.language import Language
 from revarq.domain.models.member import Member
 from revarq.domain.models.progress_status import ProgressStatus
@@ -251,6 +255,7 @@ class ContainerOverrides:
     snapshot_index: LastSnapshotIndex | None = None
     environment: RunEnvironmentProbe | None = None
     structure_assessor: StructureAssessor | None = None
+    accounts: Mapping[str, str] | None = None
 
 
 def _synchronized_reader[R](reader: RecordReader[R]) -> RecordReader[R]:
@@ -366,6 +371,7 @@ class Container:
             self._sleeper,
             client=self._open_http(),
             metrics=self._metrics,
+            accounts=self._token_accounts(tokens),
         )
         return GitHubSourceFactory(github, client, self.logger, self.search_tally)
 
@@ -488,6 +494,9 @@ class Container:
         thresholds = selection.thresholds
         assessor = self._structure_assessor
         window_commits = self._window_commit_source
+        ledger = EvidenceLedger(
+            self._reader(RAW_EVIDENCE_SCHEMA), self._writer(RAW_EVIDENCE_SCHEMA)
+        )
 
         def evaluate(repo: RepoId, language: Language) -> CandidateVerdict:
             measurer = StructureMeasurer(
@@ -502,7 +511,8 @@ class Container:
                 self._ai_agents,
                 lambda prs: structural_from_assessment(measurer.measure(prs)),
             )
-            return evaluate_candidate(evidence, thresholds)
+            recording = RecordingEvidence(evidence, repo, ledger, self.clock.now)
+            return evaluate_candidate(recording, thresholds)
 
         return evaluate
 
@@ -972,6 +982,23 @@ class Container:
     def _release_source(self) -> ReleaseSource:
         override = self._overrides.releases
         return override if override is not None else self.github.releases()
+
+    def _token_accounts(self, tokens: tuple[str, ...]) -> Mapping[str, str] | None:
+        """Token → conta, para dividir a cota por conta (decisão 8). Um token só não precisa."""
+        if self._overrides.accounts is not None:
+            return self._overrides.accounts
+        if len(tokens) < 2:  # noqa: PLR2004 - com um token a conta não muda nada
+            return None
+        github = self._config.github
+        probe = GitHubAccountProbe(self._open_http(), tokens, github.api_url, github.graphql_url)
+        try:
+            identities = probe.identify()
+        except RevarqError as error:
+            self.logger.failure("accounts", f"quota stays per token: {error}")
+            return None
+        return {
+            token: identity.account_id for token, identity in zip(tokens, identities, strict=True)
+        }
 
     def smoke_sources(self) -> tuple[RepositoryInfoSource, PullRequestSource]:
         """As fontes de metadados e de PRs reais, para o teste de fumaça do Preflight."""

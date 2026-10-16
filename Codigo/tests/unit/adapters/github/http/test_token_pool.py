@@ -182,3 +182,27 @@ def test_usable_never_returns_a_token_below_the_floor_under_concurrency() -> Non
 
     assert len(picked) == _THREADS * _ROUNDS
     assert set(picked) == {"b"}
+
+
+def test_tokens_of_the_same_account_share_one_budget() -> None:
+    pool = TokenPool(["a1", "a2", "b1"], {"a1": "A", "a2": "A", "b1": "B"})
+    now = datetime(2026, 10, 24, tzinfo=UTC)
+    pool.record("a1", "graphql", 0, now + timedelta(hours=1), 5000)
+
+    assert pool.usable(100, now, "graphql") == "b1"  # a2 divide o orçamento esgotado de a1
+
+
+def test_without_an_account_map_every_token_has_its_own_budget() -> None:
+    pool = TokenPool(["a1", "a2"])
+    now = datetime(2026, 10, 24, tzinfo=UTC)
+    pool.record("a1", "graphql", 0, now + timedelta(hours=1), 5000)
+
+    assert pool.usable(100, now, "graphql") == "a2"
+
+
+def test_one_request_in_flight_per_account() -> None:
+    pool = TokenPool(["a1", "a2"], {"a1": "A", "a2": "A"})
+
+    with pool.gate("a1"):
+        assert pool.gate("a2") is pool.gate("a1")  # a mesma trava
+        assert pool.gate("a1").acquire(blocking=False) is False  # type: ignore[attr-defined]
