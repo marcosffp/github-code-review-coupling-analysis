@@ -72,7 +72,8 @@ before=$(decided)
 while true; do
     say "starting revarq-select-repos (restarts without progress: $restarts of $max_restarts)"
     set +e
-    "${keep_awake[@]}" uv run revarq-select-repos --config "$config_path" "${jobs_args[@]}"
+    ${keep_awake[@]+"${keep_awake[@]}"} uv run revarq-select-repos --config "$config_path" \
+        ${jobs_args[@]+"${jobs_args[@]}"}
     status=$?
     set -e
     case $status in
