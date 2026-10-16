@@ -9,6 +9,7 @@ from revarq.domain.funnel.states import CriterionState, Decision, Rq
 from revarq.domain.models.invariants import require_non_blank
 from revarq.domain.models.language import Language
 from revarq.domain.models.repo_id import RepoId
+from revarq.domain.models.run_stamp import UNKNOWN_STAMP
 
 __all__ = [
     "CRITERION_VERSION",
@@ -41,6 +42,11 @@ class FunnelDecisionRecord:
     rq4: Decision
     failed_criterion: str | None
     attempts: int = 1
+    execution_id: str = UNKNOWN_STAMP.execution_id
+    run_id: str = UNKNOWN_STAMP.run_id
+    commit_revarq: str = UNKNOWN_STAMP.commit_revarq
+    tree_clean: bool = UNKNOWN_STAMP.tree_clean
+    config_hash: str = UNKNOWN_STAMP.config_hash
 
     def __post_init__(self) -> None:
         if self.position < 1:
@@ -89,6 +95,11 @@ class CriterionEvaluationRecord:
     value: str | None = None
     threshold: str | None = None
     criterion_version: str = CRITERION_VERSION
+    execution_id: str = UNKNOWN_STAMP.execution_id
+    run_id: str = UNKNOWN_STAMP.run_id
+    commit_revarq: str = UNKNOWN_STAMP.commit_revarq
+    tree_clean: bool = UNKNOWN_STAMP.tree_clean
+    config_hash: str = UNKNOWN_STAMP.config_hash
 
     def __post_init__(self) -> None:
         require_non_blank(self.criterion, "criterion")
@@ -111,6 +122,11 @@ class RawEvidenceRecord:
     format: str
     observed_at: datetime
     payload: str
+    execution_id: str = UNKNOWN_STAMP.execution_id
+    run_id: str = UNKNOWN_STAMP.run_id
+    commit_revarq: str = UNKNOWN_STAMP.commit_revarq
+    tree_clean: bool = UNKNOWN_STAMP.tree_clean
+    config_hash: str = UNKNOWN_STAMP.config_hash
 
     def __post_init__(self) -> None:
         for name in ("resource", "scope", "request_hash", "format", "payload"):

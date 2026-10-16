@@ -22,6 +22,7 @@ from revarq.domain.errors import ContractViolation
 from revarq.domain.funnel.records import RawEvidenceRecord
 from revarq.domain.models.repo_id import RepoId
 from revarq.domain.models.repository_metadata import RepositoryMetadata
+from revarq.domain.models.run_stamp import UNKNOWN_STAMP, RunStamp
 from revarq.ports.storage import RecordReader, RecordWriter
 
 __all__ = ["EvidenceLedger", "RecordingEvidence", "request_hash"]
@@ -77,7 +78,9 @@ class RecordingEvidence:
         repo: RepoId,
         ledger: EvidenceLedger,
         now: Callable[[], datetime],
+        stamp: RunStamp = UNKNOWN_STAMP,
     ) -> None:
+        self._stamp = stamp
         self._inner = inner
         self._repo = repo
         self._ledger = ledger
@@ -143,6 +146,7 @@ class RecordingEvidence:
                     codec.FORMAT,
                     self._now(),
                     encode(value),
+                    **self._stamp.fields(),
                 )
             )
         return value

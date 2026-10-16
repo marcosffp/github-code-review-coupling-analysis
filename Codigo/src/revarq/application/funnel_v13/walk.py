@@ -24,6 +24,7 @@ from revarq.domain.models.member import Member
 from revarq.domain.models.repo_id import RepoId
 from revarq.domain.models.repository_record import RepositoryRecord
 from revarq.domain.models.repository_status import RepositoryStatus
+from revarq.domain.models.run_stamp import UNKNOWN_STAMP, RunStamp
 from revarq.domain.rules.round_robin import split_round_robin
 from revarq.ports.progress_store import ProgressStore
 from revarq.ports.run_logger import RunLogger
@@ -121,9 +122,9 @@ class FunnelWalk:
         seed: int,
         target: int,
         members: Sequence[Member],
-        run_id: str,
         now: Callable[[], datetime],
         guard: FailFastGuard | None = None,
+        stamp: RunStamp = UNKNOWN_STAMP,
     ) -> None:
         if target < 1:
             raise ContractViolation(f"target must be at least 1, got {target}")
@@ -135,7 +136,7 @@ class FunnelWalk:
         self._seed = seed
         self._target = target
         self._members = tuple(members)
-        self._run_id = run_id
+        self._stamp = stamp
         self._guard = guard or FailFastGuard()
         self._now = now
         self._rounds: dict[RepoId, int] = {}
@@ -222,9 +223,12 @@ class FunnelWalk:
             verdict.decisions[Rq.RQ4][0],
             failed,
             attempts,
+            **self._stamp.fields(),
         )
         rows = [
-            CriterionEvaluationRecord(repo, rq, o.code, o.state, o.detail, o.value, o.threshold)
+            CriterionEvaluationRecord(
+                repo, rq, o.code, o.state, o.detail, o.value, o.threshold, **self._stamp.fields()
+            )
             for rq, outcomes in verdict.outcomes.items()
             for o in outcomes.values()
         ]
@@ -266,7 +270,11 @@ class FunnelWalk:
                     rest_requests=cost.rest_requests,
                     search_requests=cost.search_requests,
                     cpu_seconds=cost.cpu_seconds,
-                    run_id=self._run_id,
+                    run_id=self._stamp.run_id,
+                    execution_id=self._stamp.execution_id,
+                    commit_revarq=self._stamp.commit_revarq,
+                    tree_clean=self._stamp.tree_clean,
+                    config_hash=self._stamp.config_hash,
                 )
             )
         self._stores.events.replace_matching(

@@ -6,6 +6,7 @@ from revarq.adapters.storage.codecs.language_codec import LanguageCodec
 from revarq.adapters.storage.codecs.shared import HOURS, INTEGER, REPO_ID, TEXT, UTC_DATETIME
 from revarq.adapters.storage.column import Column
 from revarq.adapters.storage.schema import Schema
+from revarq.adapters.storage.schemas.run_stamp_columns import RUN_STAMP_COLUMNS_WITHOUT_RUN_ID
 from revarq.domain.funnel.events import FunnelEventRecord
 
 __all__ = ["FUNNEL_EVENT_SCHEMA"]
@@ -33,6 +34,7 @@ FUNNEL_EVENT_SCHEMA: Final = Schema(
         Column("req_search", "search_requests", INTEGER),
         Column("cpu_s", "cpu_seconds", HOURS),
         Column("run_id", "run_id", TEXT),
+        *RUN_STAMP_COLUMNS_WITHOUT_RUN_ID,
     ),
     key=("repo_id", "etapa", "tentativa"),
 )

@@ -3,6 +3,7 @@ from collections.abc import Collection
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -10,6 +11,7 @@ from revarq.adapters.github.http.thread_activity import ThreadActivity
 from revarq.adapters.storage.schemas.candidates_decision import (
     CANDIDATE_DECISION_SCHEMA,
     CANDIDATE_EVALUATION_SCHEMA,
+    RAW_EVIDENCE_SCHEMA,
 )
 from revarq.adapters.storage.schemas.funnel_event import FUNNEL_EVENT_SCHEMA
 from revarq.adapters.storage.schemas.repos import REPOS_SCHEMA
@@ -314,3 +316,35 @@ def test_more_than_five_percent_of_pull_requests_discarded_fails_the_unit(tmp_pa
 
     assert summary.has_failures
     assert not any("approved" in unit for unit in summary.completed)
+
+
+def test_every_row_the_walk_writes_carries_the_run_stamp(tmp_path: Path) -> None:
+    config = _config(tmp_path, "target_approved = 2")
+
+    with Container(config, {}, _overrides(_Search(6))) as container:
+        container.select_repositories().run(StageOptions())
+        stamp = container.stamp
+        rows: list[Any] = [
+            *container.storage.reader(CANDIDATE_DECISION_SCHEMA, "P1").read_all(),
+            *container.storage.reader(CANDIDATE_EVALUATION_SCHEMA, "P1").read_all(),
+            *container.storage.reader(RAW_EVIDENCE_SCHEMA, "P1").read_all(),
+            *container.storage.reader(FUNNEL_EVENT_SCHEMA, "P1").read_all(),
+        ]
+
+    assert rows
+    assert {row.execution_id for row in rows} == {stamp.execution_id}
+    assert {row.config_hash for row in rows} == {config.config_hash}
+    assert {row.commit_revarq for row in rows} == {stamp.commit_revarq}
+    assert stamp.execution_id != "desconhecida"
+    assert len(config.config_hash) == 64
+
+
+def test_the_execution_id_survives_a_restart(tmp_path: Path) -> None:
+    config = _config(tmp_path, "target_approved = 2")
+
+    with Container(config, {}, _overrides(_Search(6))) as first:
+        first_id = first.stamp.execution_id
+        first_run = first.run_id
+    with Container(config, {}, _overrides(_Search(6))) as second:
+        assert second.stamp.execution_id == first_id  # a mesma coleta
+        assert second.run_id != first_run  # outro processo

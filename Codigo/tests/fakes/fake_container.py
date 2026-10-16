@@ -1,5 +1,6 @@
 """Container falso para os testes dos comandos: devolve uma etapa falsa e registra o pedido."""
 
+import tempfile
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from types import SimpleNamespace, TracebackType
@@ -116,17 +117,20 @@ def install_fake_container(  # noqa: PLR0913 - opções só por nome, todas opci
     config_error: Exception | None = None,
     jobs: int = 1,
     metrics: HttpMetricsSnapshot | None = None,
+    data_dir: Path | None = None,
 ) -> FakeContainer:
     """Troca ``load_config`` e ``Container`` de ``revarq.cli.common`` pelos falsos.
 
-    ``jobs`` é o valor de ``[run] jobs`` que a configuração falsa devolve.
+    ``jobs`` é o valor de ``[run] jobs`` que a configuração falsa devolve e ``data_dir``, a pasta
+    de dados (a trava das etapas da coleta usa uma pasta temporária nova se faltar).
     """
     container = FakeContainer(stage, reasons, metrics=metrics)
+    folder = data_dir if data_dir is not None else Path(tempfile.mkdtemp(prefix="revarq-fake-"))
 
     def load(path: Path) -> SimpleNamespace:
         if config_error is not None:
             raise config_error
-        return SimpleNamespace(path=path, run=SimpleNamespace(jobs=jobs))
+        return SimpleNamespace(path=path, run=SimpleNamespace(jobs=jobs, data_dir=folder))
 
     monkeypatch.setattr("revarq.cli.common.load_config", load)
     monkeypatch.setattr("revarq.cli.common.Container", lambda _config: container)

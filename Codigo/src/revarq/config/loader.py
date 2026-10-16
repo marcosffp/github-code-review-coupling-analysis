@@ -1,6 +1,7 @@
 """Carrega ``revarq.toml`` para ``AppConfig``."""
 
-from dataclasses import Field, fields
+import hashlib
+from dataclasses import Field, fields, replace
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -38,9 +39,14 @@ _FLOAT_FIELDS = frozenset({"min_reviewed_ratio", "max_bot_ratio", "min_merged_at
 
 def load_config(path: Path) -> AppConfig:
     root = TomlSection.load(path)
-    config = _parse_root(root, path)
+    config = replace(_parse_root(root, path), config_hash=_file_hash(path))
     _require_consistent(config.selection, config.criteria)
     return config
+
+
+def _file_hash(path: Path) -> str:
+    """SHA-256 do arquivo de configuração, que carimba cada linha gravada."""
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def _parse_root(root: TomlSection, path: Path) -> AppConfig:

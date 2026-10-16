@@ -10,6 +10,7 @@ from revarq.domain.funnel.states import CriterionOutcome, CriterionState, Rq
 from revarq.domain.models.invariants import require_non_blank, require_non_negative
 from revarq.domain.models.language import Language
 from revarq.domain.models.repo_id import RepoId
+from revarq.domain.models.run_stamp import UNKNOWN_STAMP
 from revarq.domain.models.timestamps import require_aware
 
 __all__ = [
@@ -109,6 +110,10 @@ class FunnelEventRecord:
     search_requests: int
     cpu_seconds: float
     run_id: str
+    execution_id: str = UNKNOWN_STAMP.execution_id
+    commit_revarq: str = UNKNOWN_STAMP.commit_revarq
+    tree_clean: bool = UNKNOWN_STAMP.tree_clean
+    config_hash: str = UNKNOWN_STAMP.config_hash
 
     def __post_init__(self) -> None:
         if self.stage not in STAGES:

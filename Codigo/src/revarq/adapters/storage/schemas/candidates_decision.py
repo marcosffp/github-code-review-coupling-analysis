@@ -7,6 +7,7 @@ from revarq.adapters.storage.codecs.language_codec import LanguageCodec
 from revarq.adapters.storage.codecs.shared import INTEGER, REPO_ID, TEXT, UTC_DATETIME
 from revarq.adapters.storage.column import Column
 from revarq.adapters.storage.schema import Schema
+from revarq.adapters.storage.schemas.run_stamp_columns import RUN_STAMP_COLUMNS
 from revarq.domain.funnel.records import (
     CriterionEvaluationRecord,
     FunnelDecisionRecord,
@@ -36,6 +37,7 @@ CANDIDATE_DECISION_SCHEMA: Final = Schema(
         Column("decisao_rq4", "rq4", _DECISION),
         Column("criterio_reprovado_rq1", "failed_criterion", TEXT, optional=True),
         Column("tentativas", "attempts", INTEGER),
+        *RUN_STAMP_COLUMNS,
     ),
     key=("repo_id",),
 )
@@ -53,6 +55,7 @@ CANDIDATE_EVALUATION_SCHEMA: Final = Schema(
         Column("valor", "value", TEXT, optional=True),
         Column("limiar", "threshold", TEXT, optional=True),
         Column("versao_criterio", "criterion_version", TEXT),
+        *RUN_STAMP_COLUMNS,
     ),
     key=("repo_id", "rq", "criterio", "versao_criterio"),
 )
@@ -69,6 +72,7 @@ RAW_EVIDENCE_SCHEMA: Final = Schema(
         Column("formato", "format", TEXT),
         Column("observado_em", "observed_at", UTC_DATETIME),
         Column("conteudo", "payload", TEXT),
+        *RUN_STAMP_COLUMNS,
     ),
     key=("repo_id", "recurso", "escopo", "hash_requisicao", "formato"),
 )

@@ -10,3 +10,7 @@ revarq.toml
 # Temporários da execução
 depends.log
 .revarq-status.*
+
+# trava da pasta de dados
+.lock
+.lock

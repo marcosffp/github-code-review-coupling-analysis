@@ -14,4 +14,5 @@ def main(argv: Sequence[str] | None = None) -> int:
         "collect the default-branch commit at the end of each fixed window",
         lambda container: container.collect_snapshots(),
         STAGE,
+        exclusive=True,
     )

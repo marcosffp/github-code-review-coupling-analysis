@@ -2,13 +2,16 @@
 
 import argparse
 import sys
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Final, Protocol
 
+from revarq.adapters.preflight.pid_lock import PidFileLock
 from revarq.application.stage_options import StageOptions
 from revarq.application.unit_of_work import RunSummary
+from revarq.config.app_config import AppConfig
 from revarq.config.loader import load_config
 from revarq.domain.errors import ConfigurationError, ContractViolation, RevarqError
 from revarq.domain.models.invariants import MAX_JOBS, MIN_JOBS, require_jobs
@@ -141,6 +144,8 @@ def run_stage(
     description: str,
     pick: Callable[[Container], Stage],
     stage: str,
+    *,
+    exclusive: bool = False,
 ) -> int:
     """Carrega a configuração, roda a etapa escolhida, imprime o resumo e dá o código de saída.
 
@@ -148,13 +153,15 @@ def run_stage(
     falhas. Códigos: 0 sem falhas, 1 com unidades que falharam ou etapa abortada, 2 para
     configuração inválida.
     """
-    return run_parsed(parse_options(argv, description), pick, stage)
+    return run_parsed(parse_options(argv, description), pick, stage, exclusive=exclusive)
 
 
-def run_parsed(args: CliArgs, pick: Callable[[Container], Stage], stage: str) -> int:
+def run_parsed(
+    args: CliArgs, pick: Callable[[Container], Stage], stage: str, *, exclusive: bool = False
+) -> int:
     """Como ``run_stage``, para um comando que lê os próprios argumentos (veja ``export_csv``)."""
     try:
-        return _run(args, pick, stage)
+        return _run(args, pick, stage, exclusive=exclusive)
     except ConfigurationError as error:
         print(f"configuration error: {error}", file=sys.stderr)
         return EXIT_CONFIGURATION
@@ -168,9 +175,9 @@ def _effective_options(args: CliArgs, configured_jobs: int) -> StageOptions:
     return args.options if args.jobs_given else replace(args.options, jobs=configured_jobs)
 
 
-def _run(args: CliArgs, pick: Callable[[Container], Stage], stage: str) -> int:
+def _run(args: CliArgs, pick: Callable[[Container], Stage], stage: str, *, exclusive: bool) -> int:
     config = load_config(args.config_path)
-    with Container(config) as container:
+    with _exclusive(config, exclusive), Container(config) as container:
         summary = pick(container).run(_effective_options(args, config.run.jobs))
         container.record_run_metadata(stage, summary)
         reasons = container.failure_reasons(stage) if summary.has_failures else {}
@@ -179,3 +186,21 @@ def _run(args: CliArgs, pick: Callable[[Container], Stage], stage: str) -> int:
     if metrics is not None:
         print(metrics.render())
     return EXIT_FAILURE if summary.has_failures else EXIT_OK
+
+
+@contextmanager
+def _exclusive(config: AppConfig, wanted: bool) -> Iterator[None]:
+    """Trava exclusiva da pasta de dados nas etapas da coleta (documento v1.3, seção 9.1).
+
+    Uma segunda instância viva sobre a mesma pasta não começa: recebe o código 2. A trava de um
+    processo que morreu é refeita, então uma queda não bloqueia a retomada.
+    """
+    if not wanted:
+        yield
+        return
+    lock = PidFileLock(config.run.data_dir)
+    lock.acquire()
+    try:
+        yield
+    finally:
+        lock.release()

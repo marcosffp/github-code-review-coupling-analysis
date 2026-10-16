@@ -113,6 +113,7 @@ from revarq.application.funnel_v13.walk import (
 from revarq.application.release_lookup import ReleaseLookup
 from revarq.application.roster import RepositoryRoster
 from revarq.application.run_metadata_recorder import RunMetadataRecorder
+from revarq.application.run_stamp_builder import build_run_stamp, execution_id_in
 from revarq.application.selection.candidate_list import CandidateListBuilder, candidate_query
 from revarq.application.selection.candidate_structure import CandidateStructureAssessor
 from revarq.application.selection.draw import DrawRepositories
@@ -161,6 +162,7 @@ from revarq.domain.models.member import Member
 from revarq.domain.models.progress_status import ProgressStatus
 from revarq.domain.models.repo_id import RepoId
 from revarq.domain.models.run_metadata import HttpActivity
+from revarq.domain.models.run_stamp import RunStamp
 from revarq.domain.rules.ai_agent_detector import AiAgentDetector
 from revarq.domain.rules.bot_detector import BotDetector
 from revarq.domain.rules.fixed_window_grid import FixedWindowGrid
@@ -209,6 +211,7 @@ from revarq.ports.storage import RecordReader, RecordWriter
 
 __all__ = ["CONSOLIDATED_SUFFIX", "FINAL_SUFFIX", "Container", "ContainerOverrides"]
 
+_CODE_ROOT: Final = Path(__file__).resolve().parents[3]
 CONSOLIDATED_SUFFIX: Final = "consolidado"
 FINAL_SUFFIX: Final = "final"
 
@@ -484,9 +487,9 @@ class Container:
             seed=config.run.seed,
             target=config.selection.target_approved,
             members=config.run.members,
-            run_id=self.run_id,
             now=self.clock.now,
             guard=self._guard,
+            stamp=self.stamp,
         )
 
     def _candidate_lists(self) -> CandidateLists:
@@ -537,7 +540,7 @@ class Container:
                 lambda prs: structural_from_assessment(measurer.measure(prs)),
             )
             guarded = DiscardGuardEvidence(evidence, repo, self.activity, self._guard)
-            recording = RecordingEvidence(guarded, repo, ledger, self.clock.now)
+            recording = RecordingEvidence(guarded, repo, ledger, self.clock.now, self.stamp)
             measured = InstrumentedEvidence(recording, self.activity, self.clock.now)
             verdict = evaluate_candidate(measured, thresholds)
             return replace(verdict, costs=measured.costs)
@@ -1032,6 +1035,19 @@ class Container:
     def run_id(self) -> str:
         """Identifica esta execução em cada evento do funil."""
         return uuid.uuid4().hex
+
+    @cached_property
+    def stamp(self) -> RunStamp:
+        """O carimbo de cada linha que o funil grava: coleta, execução, código e configuração."""
+        config = self._config
+        return build_run_stamp(
+            self._runner,
+            _CODE_ROOT,
+            config.extractors.git_executable,
+            config.config_hash,
+            execution_id_in(self.paths.logs / "execucao_id.txt"),
+            self.run_id,
+        )
 
     @cached_property
     def _guard(self) -> FailFastGuard:

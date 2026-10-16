@@ -68,3 +68,4 @@ class AppConfig:
     study: StudyConfig = field(default_factory=StudyConfig)
     analysis: AnalysisSettings = field(default_factory=AnalysisSettings)
     preflight: PreflightConfig = field(default_factory=PreflightConfig)
+    config_hash: str = field(default="desconhecida", compare=False)
