@@ -355,6 +355,7 @@ Codigo/
 - [Etapas](docs/etapas.md): o que cada uma das 11 etapas e as seis da medição nova lê, escreve e decide, e a ordem de execução.
 - [Resiliência](docs/resiliencia.md): cadeia HTTP, checkpoint por unidade e por PR, controle de qualidade, `--force`, `--only` e o que fazer quando algo cai.
 - [Coleta em grupo](docs/coleta_em_grupo.md): o que o funil grava de cada PR, uma pista por token, `jobs = 0`, partição entre máquinas (`own_partition`), `scripts/coletar.sh` e espera por queda de rede.
+- [Pendências da próxima etapa](docs/pendencias_proxima_etapa.md): o que ficou para o teste do fluxo inteiro (lote maior, congelamento, TypeScript, máquinas reais, métricas v1.3).
 - [Auditoria do funil](docs/auditoria_funil.md): a revisão completa do funil v1.3, o que foi conferido contra a API real, os defeitos achados e corrigidos e as pendências que dependem de decisão.
 - [Análise](docs/analise.md): como rodar e ler as tabelas e os gráficos das análises do protocolo (população, `classe`, `status`, poder, atenuação, bootstrap e a escala do efeito) e as do piloto, exploratórias.
 - [Extratores](docs/extratores.md): instalação e uso do dependency-cruiser e do grimp, a extração local ao diff e a resolução de imports do TypeScript.
