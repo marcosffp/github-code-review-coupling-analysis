@@ -135,6 +135,14 @@ uv run revarq-select-repos --config revarq.toml --force
 
 > **Consumo:** até 3.000 candidatos (1.000 por linguagem). Quem passa por C1 a C5 ainda exige as tags e todos os PRs integrados nas janelas, com reviews, comentários, commits e arquivos, em várias páginas. É a etapa mais cara em rate limit. Veja a [resiliência](resiliencia.md).
 
+### Preflight (`revarq-preflight`)
+
+Roda uma vez, antes da coleta (documento v1.3, seção 9.1), na hora 0 de cada máquina. Verifica, sem parar na primeira falha: o hash do `revarq.toml` (contra `[preflight] expected_config_hash`, se houver), a árvore git limpa e o commit, as versões de git, Node (principal `required_node_major`, 22), uv e Python 3.12, a conta de cada token (`viewer { login databaseId }`; o `account_id` vem da API e o token nunca é impresso, só o `token_id`), os limites de `GET /rate_limit`, a lista de bots (hash contra `expected_bots_hash`), núcleos e disco (`min_cpu_count`, `min_free_disk_gb`), a persistência (escrita, leitura de volta, WAL, `integrity_check` e uma escrita interrompida que não pode deixar rastro), a trava `.lock` com PID da pasta de dados e o teste de fumaça (o repositório de `smoke_repo` e seus PRs reais, gravados em SQLite temporário: `persistidos > 0` e zero descartes). Tokens de uma mesma conta passam, mas o relatório avisa que dividem uma cota; uma conta listada para outro integrante em `accounts_registry` aborta. As capacidades opcionais (T6 em lote, snapshots por API, L1) não estão implementadas, e o relatório diz que roda o caminho básico. Código de saída 0 se tudo passou e 2 se algo falhou.
+
+```bash
+uv run revarq-preflight --config revarq.toml
+```
+
 ### Modo `protocol` (Plano 12): a seleção do protocolo
 
 `[selection] mode` escolhe o procedimento: `"protocol"` (a seção 5 do protocolo; padrão quando `[study]` está configurado) ou `"pilot"` (tudo o que está descrito acima, que continua valendo sem mudança). Todo o resto desta seção é o modo `protocol`; as opções e os limiares estão no `revarq.example.toml` e a lista dos que continuam **[calibrar]** está em [mudanças da coleta](mudancas_da_coleta.md#seleção-do-protocolo-plano-12).

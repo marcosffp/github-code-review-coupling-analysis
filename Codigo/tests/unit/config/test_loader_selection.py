@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 
 from revarq.config.loader import load_config
+from revarq.config.preflight_config import PreflightConfig
 from revarq.config.selection_config import SelectionConfig, SelectionMode
 from revarq.domain.criteria.structure_thresholds import StructureThresholds
 from revarq.domain.errors import ConfigurationError
@@ -111,3 +112,21 @@ def test_structure_thresholds_and_pilot_size_are_loaded(tmp_path: Path) -> None:
 def test_invalid_structure_keys_name_the_key(tmp_path: Path, line: str, message: str) -> None:
     with pytest.raises(ConfigurationError, match=message):
         load_config(_write(tmp_path, line))
+
+
+def test_preflight_section_is_optional_and_loaded(tmp_path: Path) -> None:
+    assert load_config(_write(tmp_path)).preflight == PreflightConfig()
+    text = EXAMPLE_CONFIG.read_text(encoding="utf-8") + (
+        '\n[preflight]\nmin_cpu_count = 8\nmin_free_disk_gb = 50\nsmoke_repo = "acme__tiny"\n'
+        'accounts_registry = "contas.csv"\nexpected_config_hash = "abc"\n'
+    )
+    path = tmp_path / "other.toml"
+    path.write_text(text, encoding="utf-8")
+
+    preflight = load_config(path).preflight
+
+    assert (preflight.min_cpu_count, preflight.min_free_disk_gb) == (8, 50.0)
+    assert preflight.smoke_repo == "acme__tiny"
+    assert preflight.expected_config_hash == "abc"
+    assert preflight.expected_bots_hash is None
+    assert preflight.accounts_registry == (tmp_path / "contas.csv").resolve()

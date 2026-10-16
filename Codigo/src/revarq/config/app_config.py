@@ -6,6 +6,7 @@ from pathlib import Path
 from revarq.config.bots_config import BotsConfig
 from revarq.config.extractors_config import ExtractorsConfig
 from revarq.config.github_config import GitHubConfig
+from revarq.config.preflight_config import PreflightConfig
 from revarq.config.selection_config import SelectionConfig
 from revarq.config.study_config import StudyConfig
 from revarq.domain.criteria.acceptance_thresholds import AcceptanceThresholds
@@ -66,3 +67,4 @@ class AppConfig:
     pr_type_table: PullRequestTypeTable
     study: StudyConfig = field(default_factory=StudyConfig)
     analysis: AnalysisSettings = field(default_factory=AnalysisSettings)
+    preflight: PreflightConfig = field(default_factory=PreflightConfig)

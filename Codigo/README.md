@@ -72,6 +72,8 @@ Se o arquivo não existe, tem chave faltando ou valor inválido, o comando termi
 
 `Pn` é o sufixo do integrante (`P1` a `P6`). Todas as etapas aceitam `--config`, `--only`, `--force` e `--jobs`. O comando `revarq-export-csv` (fora das etapas) aceita `--config` e `--only ESQUEMA`. As etapas 8 a 11 aceitam as opções mas as ignoram; `--only` e `--force` avisam em stderr, e `--jobs` é ignorado em silêncio. Os detalhes de cada uma estão na página de etapas.
 
+Antes da coleta, rode **`revarq-preflight`** (aceita só `--config`): a verificação única da seção 9.1 do documento v1.3. Confere a configuração (hash), o código (árvore git limpa e commit), as ferramentas (git, Node 22, uv, Python 3.12), a conta e os limites de cota de cada token (uma conta em dois integrantes aborta), a lista de bots (hash), núcleos e disco, a persistência do SQLite em WAL com uma queda simulada, a trava exclusiva da pasta de dados e um teste de fumaça com um repositório pequeno e real (`[preflight] smoke_repo`). Roda tudo, imprime um relatório e sai com código 0 se passou e **2** se qualquer verificação falhou; não grava nada no conjunto de dados (o teste de fumaça e a persistência usam pastas temporárias).
+
 As 11 etapas do piloto:
 
 | # | Script | Lê | Escreve |

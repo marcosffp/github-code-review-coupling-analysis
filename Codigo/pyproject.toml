@@ -23,6 +23,7 @@ dev = [
 ]
 
 [project.scripts]
+revarq-preflight = "revarq.cli.preflight:main"
 revarq-select-repos = "revarq.cli.select_repos:main"
 revarq-collect-releases = "revarq.cli.collect_releases:main"
 revarq-collect-snapshots = "revarq.cli.collect_snapshots:main"

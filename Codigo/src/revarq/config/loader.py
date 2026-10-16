@@ -14,6 +14,7 @@ from revarq.config.extractors_config import (
 )
 from revarq.config.github_config import GitHubConfig, GitHubStrategies, GitHubStrategy
 from revarq.config.pr_type_table_loader import load_pr_type_table
+from revarq.config.preflight_config import PreflightConfig
 from revarq.config.selection_config import SelectionConfig, SelectionMode
 from revarq.config.study_config import StudyConfig
 from revarq.config.toml_section import TomlSection
@@ -54,6 +55,7 @@ def _parse_root(root: TomlSection, path: Path) -> AppConfig:
         pr_type_table=_parse_pr_type_table(root.section("run"), path.parent),
         study=_parse_study(root),
         analysis=_parse_analysis(root),
+        preflight=_parse_preflight(root, path.parent),
     )
 
 
@@ -273,6 +275,33 @@ def _parse_study(root: TomlSection) -> StudyConfig:
         ),
         large_pr_files=_optional_integer(section, "large_pr_files", defaults.large_pr_files),
     )
+
+
+def _parse_preflight(root: TomlSection, base_dir: Path) -> PreflightConfig:
+    """A seção ``[preflight]`` é opcional; ausente, valem os mínimos do documento v1.3."""
+    if not root.has("preflight"):
+        return PreflightConfig()
+    section = root.section("preflight")
+    defaults = PreflightConfig()
+    registry = section.string("accounts_registry") if section.has("accounts_registry") else None
+    return PreflightConfig(
+        min_cpu_count=_optional_integer(section, "min_cpu_count", defaults.min_cpu_count),
+        min_free_disk_gb=_optional_number(section, "min_free_disk_gb", defaults.min_free_disk_gb),
+        required_node_major=_optional_integer(
+            section, "required_node_major", defaults.required_node_major
+        ),
+        expected_config_hash=_optional_text(section, "expected_config_hash"),
+        expected_bots_hash=_optional_text(section, "expected_bots_hash"),
+        smoke_repo=_optional_text(section, "smoke_repo"),
+        accounts_registry=None if registry is None else (base_dir / registry).resolve(),
+    )
+
+
+def _optional_text(section: TomlSection, key: str) -> str | None:
+    if not section.has(key):
+        return None
+    value = section.string(key).strip()
+    return value or None
 
 
 def _parse_analysis(root: TomlSection) -> AnalysisSettings:

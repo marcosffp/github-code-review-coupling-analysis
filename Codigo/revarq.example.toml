@@ -91,6 +91,17 @@ stop_when_ready = false      # para quando já houver titulares e reservas por l
 # min_diff_agreement = 0.90                   # git diff --name-only pai merge igual à lista de arquivos do PR
 # pilot_prs = 20                              # PRs do piloto por candidato
 
+## Preflight (revarq-preflight; documento v1.3, seção 9.1): a verificação única antes da coleta. A seção é opcional.
+## Aborta com código 2 se qualquer verificação falhar e não grava nada no conjunto de dados.
+# [preflight]
+# min_cpu_count = 4                   # núcleos mínimos da máquina de extração (P5)
+# min_free_disk_gb = 20               # disco livre mínimo na pasta de dados
+# required_node_major = 22            # versão principal do Node
+# expected_config_hash = ""           # SHA-256 do revarq.toml congelado (o Preflight o imprime); vazio = só informa
+# expected_bots_hash = ""             # SHA-256 da lista de bots e agentes congelada; vazio = só informa
+# smoke_repo = "owner__name"          # repositório pequeno e real do teste de fumaça (obrigatório para passar)
+# accounts_registry = "contas.csv"    # CSV compartilhado "integrante,account_id"; uma conta em dois integrantes aborta
+
 [criteria]                   # limiares de C1 a C12 (padrões do plano piloto)
 min_stars = 1000             # C3
 min_merged_prs_total = 500   # C3

@@ -973,6 +973,10 @@ class Container:
         override = self._overrides.releases
         return override if override is not None else self.github.releases()
 
+    def smoke_sources(self) -> tuple[RepositoryInfoSource, PullRequestSource]:
+        """As fontes de metadados e de PRs reais, para o teste de fumaça do Preflight."""
+        return self._info_source, self._pull_request_source
+
     @cached_property
     def _pull_request_source(self) -> PullRequestSource:
         override = self._overrides.pull_requests
