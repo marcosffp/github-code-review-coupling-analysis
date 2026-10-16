@@ -5,7 +5,7 @@ Valor ``None`` significa que a medida não pôde ser feita; o chamador diz se fo
 """
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 
 from revarq.domain.funnel.states import CriterionOutcome, CriterionState, Rq
 from revarq.domain.funnel.thresholds import FunnelV13Thresholds
@@ -111,6 +111,15 @@ class ExtractionCoverage:
     unresolved_edges: int | None
 
 
+def _unresolved_ratio(coverage: ExtractionCoverage) -> float:
+    """Não resolvidos sobre arestas. Sem aresta nenhuma e com não resolvidos, a razão é infinita
+    (reprova); sem aresta e sem não resolvidos, é zero."""
+    unresolved = coverage.unresolved_edges or 0
+    if not coverage.edges:
+        return 0.0 if unresolved == 0 else float("inf")
+    return round(unresolved / coverage.edges, 4)
+
+
 def evaluate_s2(
     coverage: ExtractionCoverage, thresholds: FunnelV13Thresholds, *, failed: bool = False
 ) -> CriterionOutcome:
@@ -120,10 +129,8 @@ def evaluate_s2(
     if coverage.production_files == 0:
         return _unmeasured("S2", False, "production files")
     parsed = round(coverage.parsed_files / coverage.production_files, 4)
-    unresolved = 0.0
-    if coverage.edges and coverage.unresolved_edges is not None:
-        unresolved = round(coverage.unresolved_edges / coverage.edges, 4)
-    min_parsed, max_unresolved = thresholds.min_parsed_ratio, thresholds.max_unresolved_ratio
+    unresolved = _unresolved_ratio(coverage)
+    min_parsed, max_unresolved = thresholds.min_parsed_ratio, thresholds.max_unresolved_edge_ratio
     detail = f"parsed={parsed} (>= {min_parsed}), unresolved={unresolved} (<= {max_unresolved})"
     ok = parsed >= min_parsed and unresolved <= max_unresolved
     state = CriterionState.PASSA if ok else CriterionState.REPROVA
@@ -148,10 +155,9 @@ def evaluate_t2(primary_language: str | None) -> CriterionOutcome:
 
 def evaluate_t5(pushed_at: datetime, thresholds: FunnelV13Thresholds) -> CriterionOutcome:
     """T5: atalho derivado de T6, ``pushed_at >= 2023-07-01``."""
-    ok = pushed_at.date() >= thresholds.pushed_since
+    day = pushed_at.astimezone(UTC).date()  # a data é em UTC, qualquer que seja o fuso recebido
+    ok = day >= thresholds.pushed_since
     state = CriterionState.PASSA if ok else CriterionState.REPROVA
     sign = ">=" if ok else "<"
-    detail = f"pushed_at={pushed_at.date()} {sign} {thresholds.pushed_since}"
-    return CriterionOutcome(
-        "T5", state, detail, str(pushed_at.date()), f">= {thresholds.pushed_since}"
-    )
+    detail = f"pushed_at={day} {sign} {thresholds.pushed_since}"
+    return CriterionOutcome("T5", state, detail, str(day), f">= {thresholds.pushed_since}")

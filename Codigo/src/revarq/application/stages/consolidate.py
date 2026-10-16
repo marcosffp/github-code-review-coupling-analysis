@@ -1,7 +1,7 @@
 """Etapa 9: junta os arquivos ``_Pn`` dos integrantes nos consolidados."""
 
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from revarq.domain.errors import ContractViolation
@@ -35,6 +35,7 @@ class Consolidate:
         repositories: ConsolidationFile[RepositoryRecord],
         final_repositories: RecordWriter[RepositoryRecord],
         members: Sequence[Member] = tuple(Member),
+        guard: Callable[[], None] | None = None,
     ) -> None:
         if any(file.name == repositories.name for file in files):
             raise ContractViolation(
@@ -44,9 +45,16 @@ class Consolidate:
         self._repositories = repositories
         self._final_repositories = final_repositories
         self._members = tuple(members)
+        self._guard = guard
 
     def run(self) -> None:
-        """Junta todos os schemas; só grava se nenhum deles tiver chave repetida."""
+        """Junta todos os schemas; só grava se nenhum deles tiver chave repetida.
+
+        Com ``guard`` (a conferência do prefixo global), ele roda antes de qualquer leitura de
+        arquivo e, se recusar o conjunto, nada é gravado.
+        """
+        if self._guard is not None:
+            self._guard()
         repository_records = _merge(self._repositories, self._members)
         starters = _starters(repository_records)
         final_set = {record.repo_id for record in starters}

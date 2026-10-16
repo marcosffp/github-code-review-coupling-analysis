@@ -1,6 +1,6 @@
 """Monta a cadeia de clientes HTTP do GitHub (decorators na ordem do design)."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 import httpx
@@ -11,6 +11,7 @@ from revarq.adapters.github.http.http_client import HttpClient
 from revarq.adapters.github.http.http_metrics import HttpMetrics
 from revarq.adapters.github.http.http_transport import HttpTransport
 from revarq.adapters.github.http.metered_client import MeteredClient
+from revarq.adapters.github.http.outage_waiting_client import OutageWaitingClient
 from revarq.adapters.github.http.rate_limited_client import RateLimitedClient
 from revarq.adapters.github.http.raw_response_archive import RawResponseArchive
 from revarq.adapters.github.http.retrying_client import RetryingClient
@@ -46,8 +47,10 @@ def build_http_client(  # noqa: PLR0913, PLR0917 - assinatura definida pelo plan
     metrics: HttpMetrics | None = None,
     accounts: Mapping[str, str] | None = None,
     activity: ThreadActivity | None = None,
+    notify: Callable[[str], None] | None = None,
+    pool: TokenPool | None = None,
 ) -> HttpClient:
-    """CachingClient(RawResponseArchive(RateLimitedClient(RetryingClient(HttpTransport)))).
+    """CachingClient(RawResponseArchive(RateLimitedClient(OutageWaitingClient(RetryingClient(HttpTransport))))).
 
     Com ``client``, quem chama é o dono do ``httpx.Client`` e o fecha; ``transport`` só vale
     quando o cliente é criado aqui, e nesse caso nada o fecha.
@@ -58,6 +61,9 @@ def build_http_client(  # noqa: PLR0913, PLR0917 - assinatura definida pelo plan
 
     Com ``accounts`` (token → conta), tokens da mesma conta dividem um orçamento e uma só
     requisição fica em voo por conta.
+
+    Entre o controle de cota e as retentativas fica a espera por queda de rede
+    (``github.max_outage_seconds``): sem conexão, a coleta espera e continua sozinha.
     """
     http = (
         client
@@ -66,9 +72,10 @@ def build_http_client(  # noqa: PLR0913, PLR0917 - assinatura definida pelo plan
     )
     retry_sleeper, limit_sleeper = _sleepers(sleeper, metrics, activity)
     retrying = RetryingClient(HttpTransport(http), retry_sleeper, config.max_retries)
+    patient = OutageWaitingClient(retrying, retry_sleeper, config.max_outage_seconds, notify)
     limited = RateLimitedClient(
-        retrying,
-        TokenPool(tokens, accounts),
+        patient,
+        pool if pool is not None else TokenPool(tokens, accounts),
         clock,
         limit_sleeper,
         config.rate_limit_floor,

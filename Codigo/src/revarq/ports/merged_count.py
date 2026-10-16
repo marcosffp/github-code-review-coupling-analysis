@@ -9,6 +9,8 @@ __all__ = ["MergedCountSource"]
 
 
 class MergedCountSource(Protocol):
-    def merged_count_between(self, repo: RepoId, start: datetime, end: datetime) -> int:
-        """PRs integrados em qualquer base no intervalo ``(start, end]``."""
+    def merged_count_between(
+        self, repo: RepoId, start: datetime, end: datetime, base_branch: str | None = None
+    ) -> int:
+        """PRs integrados em ``[start, end]``, de qualquer base ou só da ``base_branch``."""
         ...

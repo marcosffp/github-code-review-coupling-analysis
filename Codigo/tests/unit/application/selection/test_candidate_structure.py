@@ -2,7 +2,10 @@ from pathlib import Path
 
 import pytest
 
-from revarq.application.selection.candidate_structure import CandidateStructureAssessor
+from revarq.application.selection.candidate_structure import (
+    CandidateStructureAssessor,
+    production_lines,
+)
 from revarq.application.selection.structure_probe import PilotPullRequest, StructureProbe
 from revarq.domain.errors import ContractViolation, PermanentError
 from revarq.domain.models.file_edge import FileEdge
@@ -153,3 +156,17 @@ def test_a_checkout_failure_becomes_a_failed_assessment(tmp_path: Path) -> None:
 def test_a_probe_needs_at_least_one_pull_request() -> None:
     with pytest.raises(ContractViolation):
         _probe(prs=0)
+
+
+def test_production_lines_counts_a_last_line_without_a_newline(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    (tmp_path / "a.py").write_bytes(b"x = 1\ny = 2\n")
+    (tmp_path / "b.py").write_bytes(b"z = 3")
+    (tmp_path / "empty.py").write_bytes(b"")
+
+    assert production_lines(tmp_path, ["a.py", "b.py", "empty.py"]) == 3
+
+
+def test_production_lines_is_unknown_when_a_file_cannot_be_read(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    (tmp_path / "a.py").write_bytes(b"x\n")
+
+    assert production_lines(tmp_path, ["a.py", "missing.py"]) is None

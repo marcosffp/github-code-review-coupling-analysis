@@ -18,6 +18,7 @@ from revarq.application.funnel_v13.evidence import (
     PullRequestHarvest,
     StructuralMeasures,
 )
+from revarq.application.funnel_v13.writes import put
 from revarq.domain.errors import ContractViolation
 from revarq.domain.funnel.records import RawEvidenceRecord
 from revarq.domain.models.repo_id import RepoId
@@ -27,7 +28,7 @@ from revarq.ports.storage import RecordReader, RecordWriter
 
 __all__ = ["EvidenceLedger", "RecordingEvidence", "request_hash"]
 
-_WINDOW = f"{STUDY_START.date()}..{STUDY_END.date()}"
+_WINDOW = f"{STUDY_START.date()}..{STUDY_END.date()}"  # [início, corte)
 
 
 def request_hash(resource: str, scope: str) -> str:
@@ -56,7 +57,7 @@ class EvidenceLedger:
         if row.format != codec.FORMAT:
             raise ContractViolation(f"unsupported raw evidence format: {row.format!r}")
         key = _key(row)
-        self._writer.replace_matching(lambda item: _key(item) == key, [row])
+        put(self._writer, [row], lambda item: _key(item) == key)
         with self._lock:
             self._rows[key] = row
 
@@ -72,14 +73,16 @@ class RecordingEvidence:
     estrutura que falhou (``failure``) também não entra, para a retentativa medir de novo.
     """
 
-    def __init__(
+    def __init__(  # noqa: PLR0913, PLR0917 - cada colaborador é uma dependência distinta
         self,
         inner: CandidateEvidence,
         repo: RepoId,
         ledger: EvidenceLedger,
         now: Callable[[], datetime],
         stamp: RunStamp = UNKNOWN_STAMP,
+        bots_digest: str = "sem-lista",
     ) -> None:
+        self._bots_digest = bots_digest
         self._stamp = stamp
         self._inner = inner
         self._repo = repo
@@ -107,7 +110,7 @@ class RecordingEvidence:
     def harvest(self) -> PullRequestHarvest:
         return self._through(
             "pull_request_harvest",
-            _WINDOW,
+            f"{_WINDOW}|bots={self._bots_digest[:12]}",
             self._inner.harvest,
             codec.encode_harvest,
             codec.decode_harvest,

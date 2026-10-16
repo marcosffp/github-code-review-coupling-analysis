@@ -10,7 +10,9 @@ from urllib.parse import urlsplit
 from revarq.domain.errors import ConfigurationError
 from revarq.domain.models.language import Language
 
-__all__ = ["GitHubConfig", "GitHubStrategies", "GitHubStrategy"]
+__all__ = ["DEFAULT_MAX_OUTAGE_SECONDS", "GitHubConfig", "GitHubStrategies", "GitHubStrategy"]
+
+DEFAULT_MAX_OUTAGE_SECONDS = 21_600  # 6 h
 
 _MAX_PAGE_SIZE = 100
 
@@ -40,6 +42,9 @@ class GitHubConfig:
     pull_request_page_size: int
     strategies: GitHubStrategies
     manifest_files: Mapping[Language, tuple[str, ...]]
+    max_outage_seconds: int = DEFAULT_MAX_OUTAGE_SECONDS
+    disabled_tokens: tuple[str, ...] = ()
+    max_lanes: int = 0
 
     def __post_init__(self) -> None:
         _require_text("github.tokens_env", self.tokens_env)
@@ -48,6 +53,9 @@ class GitHubConfig:
         _require_minimum("github.rate_limit_floor", self.rate_limit_floor, 0)
         _require_minimum("github.max_retries", self.max_retries, 0)
         _require_minimum("github.max_rate_limit_waits", self.max_rate_limit_waits, 0)
+        _require_minimum("github.max_outage_seconds", self.max_outage_seconds, 0)
+        _require_minimum("github.max_lanes", self.max_lanes, 0)
+        object.__setattr__(self, "disabled_tokens", tuple(self.disabled_tokens))
         _require_page_size(self.pull_request_page_size)
         _require_positive_timeout(self.timeout_seconds)
         _require_manifests(self.manifest_files)

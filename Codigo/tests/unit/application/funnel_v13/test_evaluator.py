@@ -86,7 +86,7 @@ def test_cheap_failures_reject_every_rq_at_that_criterion(
 def test_expensive_steps_are_skipped_after_a_cheap_failure() -> None:
     evidence = FakeEvidence(language="Go")
     evaluate_candidate(evidence, T)
-    assert evidence.calls == ["metadata"]
+    assert set(evidence.calls) == {"metadata"}  # só os metadados; nada caro foi pedido
     low_t6 = FakeEvidence(merged=5)
     evaluate_candidate(low_t6, T)
     assert "harvest" not in low_t6.calls

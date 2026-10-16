@@ -20,7 +20,7 @@ class FunnelV13Thresholds:
     min_modules_rq3_rq4: int = 3
     min_cross_edges_rq3_rq4: int = 10
     min_parsed_ratio: float = 0.90  # S2
-    max_unresolved_ratio: float = 0.50
+    max_unresolved_edge_ratio: float = 0.50
     n_min: int = 10  # A2
     k_min: int = 4
 
@@ -38,7 +38,7 @@ class FunnelV13Thresholds:
         )
         if any(isinstance(c, bool) or c < 1 for c in counts):
             raise ContractViolation("funnel counts must be positive integers")
-        for name in ("min_readable_pr_ratio", "min_parsed_ratio", "max_unresolved_ratio"):
+        for name in ("min_readable_pr_ratio", "min_parsed_ratio", "max_unresolved_edge_ratio"):
             if not 0 <= getattr(self, name) <= 1:
                 raise ContractViolation(f"{name} must be within [0, 1]")
         if self.min_human_prs_rq1 > self.min_human_prs_structural:

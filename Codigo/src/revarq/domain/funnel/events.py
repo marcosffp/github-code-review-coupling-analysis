@@ -136,14 +136,27 @@ class FunnelEventRecord:
         return self.graphql_requests + self.rest_requests + self.search_requests
 
 
+_STAGE_RQS: Final[Mapping[str, tuple[Rq, ...]]] = {
+    "universe": (Rq.RQ1,),
+    "t6": (Rq.RQ1,),
+    "harvest": (Rq.RQ1,),
+    "structure": (Rq.RQ2, Rq.RQ3, Rq.RQ4),
+}
+
+
 def stage_outcomes(
     stage: str, outcomes: Mapping[Rq, Mapping[str, CriterionOutcome]]
 ) -> list[CriterionOutcome]:
-    """Os critérios da etapa, uma vez cada, de qualquer RQ (a pior ocorrência vale)."""
+    """Os critérios da etapa, uma vez cada, na pior ocorrência entre as RQs que a etapa decide.
+
+    As três primeiras etapas são o portão geral e valem pela RQ1: A1 com 30 autores humanos é
+    exigência das RQs estruturais e não pode reprovar a etapa de um candidato aprovado. A
+    estrutura só existe para RQ2 a RQ4.
+    """
     worst: dict[str, CriterionOutcome] = {}
-    for per_rq in outcomes.values():
+    for rq in _STAGE_RQS[stage]:
         for code in STAGE_CRITERIA[stage]:
-            item = per_rq.get(code)
+            item = outcomes.get(rq, {}).get(code)
             if item is not None and (
                 code not in worst or _SEVERITY[item.state] > _SEVERITY[worst[code].state]
             ):

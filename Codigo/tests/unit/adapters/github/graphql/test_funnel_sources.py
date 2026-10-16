@@ -103,6 +103,30 @@ def test_merged_count_between_uses_an_inclusive_range() -> None:
     assert body["variables"] == {"query": expected}
 
 
+def test_merged_count_between_can_be_limited_to_the_base_branch() -> None:
+    fake = FakeHttpClient([json_response({"data": {"search": {"issueCount": 7}}})])
+    source = GraphQLRepositoryInfoSource(GraphQLClient(fake, "https://x/graphql"), _MANIFESTS)
+
+    assert source.merged_count_between(_REPO, _START, _END, "main") == 7
+
+    body = fake.requests[0].json_body
+    assert body is not None
+    expected = (
+        'repo:acme/widgets is:pr is:merged base:"main" '
+        "merged:2024-01-01T00:00:00Z..2024-12-31T00:00:00Z"
+    )
+    assert body["variables"] == {"query": expected}
+
+
+def test_a_branch_name_with_a_quote_is_refused_before_the_query() -> None:
+    source = GraphQLRepositoryInfoSource(
+        GraphQLClient(FakeHttpClient([]), "https://x/graphql"), _MANIFESTS
+    )
+
+    with pytest.raises(ContractViolation):
+        source.merged_count_between(_REPO, _START, _END, 'ma"in')
+
+
 def _fixture() -> dict[str, object]:
     loaded: dict[str, object] = json.loads(_FIXTURE.read_text(encoding="utf-8"))
     return loaded
@@ -165,3 +189,47 @@ def test_the_query_selects_the_universe_fields() -> None:
     query = str(body["query"])
     for needle in ("createdAt", "licenseInfo { spdxId }", "totalSize", "HEAD:.gitmodules"):
         assert needle in query
+
+
+def _ci_node(root: list[str], workflows: list[str] | None) -> dict[str, object]:
+    return _fixture() | {
+        "rootTree": {"entries": [{"name": name} for name in root]},
+        "workflowsTree": None
+        if workflows is None
+        else {"entries": [{"name": n} for n in workflows]},
+    }
+
+
+def test_a_github_actions_workflow_counts_as_continuous_integration() -> None:
+    node = _ci_node(["src", ".github"], ["test.yml"])
+
+    assert repository_metadata_from_json(_REPO, JsonReader(node), _MANIFESTS).has_ci is True
+
+
+@pytest.mark.parametrize("name", [".travis.yml", ".circleci", "Jenkinsfile", ".gitlab-ci.yml"])
+def test_a_known_ci_file_in_the_root_counts_as_continuous_integration(name: str) -> None:
+    node = _ci_node(["src", name], None)
+
+    assert repository_metadata_from_json(_REPO, JsonReader(node), _MANIFESTS).has_ci is True
+
+
+def test_a_repository_without_ci_files_has_no_ci() -> None:
+    node = _ci_node(["src", "README.md", ".github"], [])
+
+    assert repository_metadata_from_json(_REPO, JsonReader(node), _MANIFESTS).has_ci is False
+
+
+def test_without_the_root_tree_the_ci_presence_is_unknown() -> None:
+    node = _fixture() | {"rootTree": None}
+
+    assert repository_metadata_from_json(_REPO, JsonReader(node), _MANIFESTS).has_ci is None
+
+
+def test_the_query_also_looks_at_the_workflows_folder() -> None:
+    fake = FakeHttpClient([json_response({"data": {"repository": _fixture()}})])
+    source = GraphQLRepositoryInfoSource(GraphQLClient(fake, "https://x/graphql"), _MANIFESTS)
+
+    source.metadata(_REPO)
+
+    assert fake.requests[0].json_body is not None
+    assert "HEAD:.github/workflows" in str(fake.requests[0].json_body["query"])

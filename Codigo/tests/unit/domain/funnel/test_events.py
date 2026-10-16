@@ -39,20 +39,21 @@ def test_a_failure_on_the_last_attempt_is_persistent() -> None:
     assert event_result([], persistent=False) == ("PASSA", None)
 
 
-def test_stage_outcomes_collects_a_criterion_once_from_the_worst_rq() -> None:
+def test_the_general_stages_follow_rq1_and_the_structure_follows_the_structural_rqs() -> None:
     outcomes = {
         Rq.RQ1: {"A1": _outcome("A1", CriterionState.PASSA)},
         Rq.RQ3: {
-            "A1": _outcome("A1", CriterionState.REPROVA),
+            "A1": _outcome("A1", CriterionState.REPROVA),  # 30 humanos: exigência estrutural
             "S1": _outcome("S1", CriterionState.PASSA),
         },
+        Rq.RQ4: {"S1": _outcome("S1", CriterionState.REPROVA)},
     }
 
     harvest = stage_outcomes("harvest", outcomes)
     structure = stage_outcomes("structure", outcomes)
 
-    assert [(o.code, o.state) for o in harvest] == [("A1", CriterionState.REPROVA)]
-    assert [o.code for o in structure] == ["S1"]
+    assert [(o.code, o.state) for o in harvest] == [("A1", CriterionState.PASSA)]
+    assert [(o.code, o.state) for o in structure] == [("S1", CriterionState.REPROVA)]
 
 
 def test_stage_cost_rejects_negative_and_backwards_values() -> None:

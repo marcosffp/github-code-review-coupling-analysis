@@ -11,7 +11,7 @@ from typing import Final, Protocol
 from revarq.adapters.preflight.pid_lock import PidFileLock
 from revarq.application.stage_options import StageOptions
 from revarq.application.unit_of_work import RunSummary
-from revarq.config.app_config import AppConfig
+from revarq.config.app_config import AUTO, AppConfig
 from revarq.config.loader import load_config
 from revarq.domain.errors import ConfigurationError, ContractViolation, RevarqError
 from revarq.domain.models.invariants import MAX_JOBS, MIN_JOBS, require_jobs
@@ -170,15 +170,12 @@ def run_parsed(
         return EXIT_FAILURE
 
 
-def _effective_options(args: CliArgs, configured_jobs: int) -> StageOptions:
-    """``--jobs`` vence o ``[run] jobs`` do arquivo de configuração."""
-    return args.options if args.jobs_given else replace(args.options, jobs=configured_jobs)
-
-
 def _run(args: CliArgs, pick: Callable[[Container], Stage], stage: str, *, exclusive: bool) -> int:
     config = load_config(args.config_path)
     with _exclusive(config, exclusive), Container(config) as container:
-        summary = pick(container).run(_effective_options(args, config.run.jobs))
+        jobs = args.options.jobs if args.jobs_given else config.run.jobs
+        options = replace(args.options, jobs=container.auto_jobs() if jobs == AUTO else jobs)
+        summary = pick(container).run(options)
         container.record_run_metadata(stage, summary)
         reasons = container.failure_reasons(stage) if summary.has_failures else {}
         metrics = container.http_metrics()

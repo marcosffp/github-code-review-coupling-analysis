@@ -6,14 +6,19 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from revarq.config.app_config import AppConfig, RunConfig, StorageConfig
+from revarq.config.app_config import AUTO, AppConfig, RunConfig, StorageConfig
 from revarq.config.bots_config import BotsConfig
 from revarq.config.extractors_config import (
     DEFAULT_GIT_CONCURRENCY,
     DEFAULT_GIT_RETRIES,
     ExtractorsConfig,
 )
-from revarq.config.github_config import GitHubConfig, GitHubStrategies, GitHubStrategy
+from revarq.config.github_config import (
+    DEFAULT_MAX_OUTAGE_SECONDS,
+    GitHubConfig,
+    GitHubStrategies,
+    GitHubStrategy,
+)
 from revarq.config.pr_type_table_loader import load_pr_type_table
 from revarq.config.preflight_config import PreflightConfig
 from revarq.config.selection_config import SelectionConfig, SelectionMode
@@ -72,6 +77,10 @@ def _parse_run(section: TomlSection, base_dir: Path) -> RunConfig:
         data_dir=(base_dir / section.string("data_dir")).resolve(),
         seed=section.integer("seed"),
         jobs=section.integer("jobs") if section.has("jobs") else 1,
+        local_workers=section.integer("local_workers") if section.has("local_workers") else AUTO,
+        threads_per_token=(
+            section.integer("threads_per_token") if section.has("threads_per_token") else 2
+        ),
     )
 
 
@@ -91,6 +100,15 @@ def _parse_github(section: TomlSection) -> GitHubConfig:
         pull_request_page_size=section.integer("pull_request_page_size"),
         strategies=_parse_github_strategies(section.section("strategies")),
         manifest_files=_parse_manifest_files(section.section("manifest_files")),
+        max_outage_seconds=(
+            section.integer("max_outage_seconds")
+            if section.has("max_outage_seconds")
+            else DEFAULT_MAX_OUTAGE_SECONDS
+        ),
+        disabled_tokens=(
+            section.string_list("disabled_tokens") if section.has("disabled_tokens") else ()
+        ),
+        max_lanes=section.integer("max_lanes") if section.has("max_lanes") else 0,
     )
 
 
@@ -146,6 +164,17 @@ def _parse_selection(section: TomlSection, base_dir: Path) -> SelectionConfig:
         mode=section.choice("mode", SelectionMode) if section.has("mode") else None,
         target_approved=_optional_integer(section, "target_approved", defaults.target_approved),
         split=section.string("split") if section.has("split") else defaults.split,
+        partition_salt=(
+            section.string("partition_salt")
+            if section.has("partition_salt")
+            else defaults.partition_salt
+        ),
+        own_partition=(section.boolean("own_partition") if section.has("own_partition") else False),
+        partition_margin=(
+            section.number("partition_margin")
+            if section.has("partition_margin")
+            else defaults.partition_margin
+        ),
         list_min_stars=_optional_integer(section, "list_min_stars", defaults.list_min_stars),
         list_max_stars=(
             section.integer("list_max_stars") if section.has("list_max_stars") else None

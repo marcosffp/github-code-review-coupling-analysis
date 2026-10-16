@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
 
-from revarq.application.funnel_v13.evidence import STUDY_END, STUDY_START
+from revarq.application.funnel_v13.evidence import COLLECT_AFTER, COLLECT_UNTIL
 from revarq.config.app_config import AppConfig
 from revarq.domain.errors import ConfigurationError
 from revarq.domain.models.repo_id import RepoId
@@ -43,7 +43,7 @@ class ContainerSmokeTest:
             with Container(config, self._environ, self._overrides) as container:
                 info, pull_requests = container.smoke_sources()
                 branch = info.metadata(repo).default_branch
-                found = pull_requests.merged_between(repo, branch, STUDY_START, STUDY_END)
+                found = pull_requests.merged_between(repo, branch, COLLECT_AFTER, COLLECT_UNTIL)
                 persisted = _persist(root / "smoke.sqlite", [(pr.number, pr.title) for pr in found])
                 discarded = _failures(container.paths.log_file(config.run.member))
         return SmokeResult(persisted, discarded)

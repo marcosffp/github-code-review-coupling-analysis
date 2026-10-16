@@ -12,6 +12,7 @@ from collections.abc import Callable, Collection
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from revarq.adapters.extractors.npx_prefix import npx_prefix
 from revarq.adapters.extractors.workspace_imports import WorkspaceImports
 from revarq.adapters.modules.ts_workspace_packages import WorkspacePackage, workspace_packages
 from revarq.domain.errors import PermanentError
@@ -110,6 +111,8 @@ class DependencyCruiserExtractor:
         return [
             self._npx,
             "--yes",
+            "--prefix",
+            npx_prefix(),
             "-p",
             f"typescript@{self._typescript_version}",
             "-p",

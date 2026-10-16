@@ -2,15 +2,19 @@
 
 import threading
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Final
 
 from revarq.application.funnel_v13.evaluator import CandidateVerdict
 from revarq.application.funnel_v13.fail_fast import FailFastGuard, error_class
 from revarq.application.funnel_v13.monitoring import build_report
+from revarq.application.funnel_v13.writes import put
+from revarq.application.lane_scheduler import LaneScheduler
 from revarq.application.stage_options import StageOptions
 from revarq.application.unit_of_work import RunSummary, UnitOfWorkRunner
-from revarq.domain.errors import ContractViolation, PermanentError, TransientError
+from revarq.domain.errors import ContractViolation
+from revarq.domain.funnel.eligibility import REQUIRED_CRITERIA
 from revarq.domain.funnel.events import STAGES, FunnelEventRecord, event_result, stage_outcomes
 from revarq.domain.funnel.global_order import global_order, prefix_stop
 from revarq.domain.funnel.records import (
@@ -18,7 +22,7 @@ from revarq.domain.funnel.records import (
     CriterionEvaluationRecord,
     FunnelDecisionRecord,
 )
-from revarq.domain.funnel.states import CriterionState, Rq
+from revarq.domain.funnel.states import CriterionState, Decision, Rq
 from revarq.domain.models.language import Language
 from revarq.domain.models.member import Member
 from revarq.domain.models.repo_id import RepoId
@@ -34,9 +38,11 @@ __all__ = [
     "CandidateLists",
     "Evaluate",
     "FunnelWalk",
+    "Split",
     "WalkStores",
     "walk_order",
     "walk_plan",
+    "without_duplicates",
 ]
 
 _REPORT_EVERY: Final = 50
@@ -45,6 +51,9 @@ _REPORT_INTERVAL: Final = timedelta(hours=1)
 
 type CandidateLists = Callable[[], Sequence[Mapping[Language, tuple[RepoId, ...]]]]
 type Evaluate = Callable[[RepoId, Language], CandidateVerdict]
+type Split = Callable[
+    [Sequence[FunnelDecisionRecord], Sequence[Member]], dict[Member, list[FunnelDecisionRecord]]
+]
 
 _ELIGIBLE: Final = "ELEGIVEL"
 _NOT_ELIGIBLE: Final = "NAO_ELEGIVEL"
@@ -125,6 +134,10 @@ class FunnelWalk:
         now: Callable[[], datetime],
         guard: FailFastGuard | None = None,
         stamp: RunStamp = UNKNOWN_STAMP,
+        split: Split = split_round_robin,
+        owns: Callable[[RepoId], bool] | None = None,
+        lane_scheduler: Callable[[int], LaneScheduler | None] | None = None,
+        token_report: Callable[[], str] | None = None,
     ) -> None:
         if target < 1:
             raise ContractViolation(f"target must be at least 1, got {target}")
@@ -136,6 +149,10 @@ class FunnelWalk:
         self._seed = seed
         self._target = target
         self._members = tuple(members)
+        self._split = split
+        self._owns = owns
+        self._lane_scheduler = lane_scheduler
+        self._token_report = token_report
         self._stamp = stamp
         self._guard = guard or FailFastGuard()
         self._now = now
@@ -147,10 +164,17 @@ class FunnelWalk:
 
     def run(self, options: StageOptions) -> RunSummary:
         plan = walk_plan(self._seed, self._lists())
-        order = tuple((repo, language) for repo, language, _ in plan)
+        everyone = tuple((repo, language) for repo, language, _ in plan)
+        # a posição é a da ordem global: a mesma em todas as máquinas, tenham ou não a fatia
+        positions = {repo: index for index, (repo, _) in enumerate(everyone, start=1)}
+        order = tuple(item for item in everyone if self._owns is None or self._owns(item[0]))
         self._rounds = {repo: number for repo, _, number in plan}
-        self._discovered = len(plan)
-        positions = {repo: index for index, (repo, _) in enumerate(order, start=1)}
+        self._discovered = len(order)
+        if self._owns is not None:
+            self._logger.info(
+                f"partition: this member evaluates {len(order)} of {len(everyone)} candidates "
+                f"(target {self._target} approved)"
+            )
         if options.only:
             self._logger.info("roster skipped (--only)")
             return self._evaluate_units(
@@ -171,21 +195,27 @@ class FunnelWalk:
                 self._write_roster([RepoId.parse(value) for value in closed], decisions, positions)
                 return summary
             if self._eligible(order[:index], decisions) >= self._target:
-                self._final_pass(order[:index], decisions, positions)
+                self._final_pass(
+                    self._minimal_prefix(order[:index], decisions), decisions, positions
+                )
                 continue
             if index >= len(order):
+                if any(d.retryable for d in decisions.values()):
+                    self._final_pass(list(order), decisions, positions)  # última chance
+                    decisions = self._decisions()
                 self._logger.info(
                     f"list exhausted: {self._eligible(order, decisions)} approved of {self._target}"
                 )
-                self._write_roster(tuple(r for r, _ in order), decisions, positions)
+                self._write_roster([repo for repo, _ in order], decisions, positions)
                 return summary
             size = self._target - self._eligible(order[:index], decisions)
             batch = order[index : index + size]
             walked = self._evaluate_units(list(batch), positions, options)
             summary = _merged(summary, walked)
+            index += len(batch)
+            self._write_resolved_roster(order[:index], positions)
             if walked.has_failures:
                 return summary
-            index += len(batch)
 
     def _evaluate_units(
         self,
@@ -200,17 +230,14 @@ class FunnelWalk:
             options.skip_policy(self._progress),
             self._logger,
             max_workers=options.jobs,
+            lanes=None if self._lane_scheduler is None else self._lane_scheduler(options.jobs),
         )
         return runner.run(
             units, lambda name: self._work(*units[name], positions[units[name][0]], attempts=1)
         )
 
     def _work(self, repo: RepoId, language: Language, position: int, *, attempts: int) -> None:
-        try:
-            verdict = self._evaluate(repo, language)
-        except (TransientError, PermanentError) as error:
-            self._guard.observe(error_class(type(error).__name__, str(error)))
-            raise
+        verdict = self._evaluate(repo, language)
         self._guard.observe(_technical_class(verdict))
         rq1, failed = verdict.decisions[Rq.RQ1]
         record = FunnelDecisionRecord(
@@ -223,6 +250,7 @@ class FunnelWalk:
             verdict.decisions[Rq.RQ4][0],
             failed,
             attempts,
+            verdict.database_id,
             **self._stamp.fields(),
         )
         rows = [
@@ -231,12 +259,15 @@ class FunnelWalk:
             )
             for rq, outcomes in verdict.outcomes.items()
             for o in outcomes.values()
+            if o.code in REQUIRED_CRITERIA[rq]  # só o que decide a RQ: o resto seria linha órfã
         ]
-        self._stores.evaluations.replace_matching(
-            lambda item: item.repo_id == repo and item.criterion_version == CRITERION_VERSION, rows
+        put(
+            self._stores.evaluations,
+            rows,
+            lambda item: item.repo_id == repo and item.criterion_version == CRITERION_VERSION,
         )
         # a decisão vai por último: é ela que o percurso relê ao retomar
-        self._stores.decisions.replace_matching(lambda item: item.repo_id == repo, [record])
+        put(self._stores.decisions, [record], lambda item: item.repo_id == repo)
         self._record_events(repo, language, verdict, attempts)
         self._report_progress()
 
@@ -277,8 +308,10 @@ class FunnelWalk:
                     config_hash=self._stamp.config_hash,
                 )
             )
-        self._stores.events.replace_matching(
-            lambda item: item.repo_id == repo and item.attempt == attempt, events
+        put(
+            self._stores.events,
+            events,
+            lambda item: item.repo_id == repo and item.attempt == attempt,
         )
 
     def _report_progress(self) -> None:
@@ -300,7 +333,8 @@ class FunnelWalk:
             self._target,
             moment,
         )
-        self._logger.info("monitoring:\n" + report.render())
+        extra = "" if self._token_report is None else "\n" + self._token_report()
+        self._logger.info("monitoring:\n" + report.render() + extra)
 
     def _final_pass(
         self,
@@ -313,8 +347,41 @@ class FunnelWalk:
             if record is not None and record.retryable:
                 self._work(repo, language, positions[repo], attempts=record.attempts + 1)
 
+    def _minimal_prefix(
+        self,
+        walked: Sequence[tuple[RepoId, Language]],
+        decisions: Mapping[RepoId, FunnelDecisionRecord],
+    ) -> list[tuple[RepoId, Language]]:
+        """Do início até o aprovado de número ``target``: só ali o passe final tem efeito."""
+        count = 0
+        for position, (repo, _) in enumerate(walked, start=1):
+            if repo in decisions and decisions[repo].approved:
+                count += 1
+                if count == self._target:
+                    return list(walked[:position])
+        return list(walked)
+
+    def _write_resolved_roster(
+        self, walked: Sequence[tuple[RepoId, Language]], positions: Mapping[RepoId, int]
+    ) -> None:
+        """Grava o roster do prefixo já resolvido, para que uma parada antes da meta (prazo,
+        falha, Ctrl+C) deixe o que foi aprovado até ali (seção 4.5: "fecha o prefixo resolvido").
+
+        O prefixo resolvido termina no primeiro candidato sem decisão final. O roster definitivo
+        sobrescreve este quando a meta é atingida.
+        """
+        decisions = self._decisions()
+        resolved: list[RepoId] = []
+        for repo, _ in walked:
+            record = decisions.get(repo)
+            if record is None or not record.resolved:
+                break
+            resolved.append(repo)
+        self._write_roster(resolved, decisions, positions)
+
     def _decisions(self) -> dict[RepoId, FunnelDecisionRecord]:
-        return {record.repo_id: record for record in self._stores.decision_reader.read_all()}
+        """As decisões gravadas, com os repetidos por ID numérico já descartados."""
+        return without_duplicates(self._stores.decision_reader.read_all())
 
     def _eligible(
         self,
@@ -332,15 +399,49 @@ class FunnelWalk:
         approved = [
             decisions[repo] for repo in prefix if repo in decisions and decisions[repo].approved
         ]
-        shares = split_round_robin(approved, self._members)
+        shares = self._split(approved, self._members)
         for member in self._members:
             self._stores.repositories[member].overwrite(
                 _roster_record(item, member, positions[item.repo_id]) for item in shares[member]
             )
+        covered = max((positions[repo] for repo in prefix), default=0)
         self._logger.info(
-            f"roster: {len(approved)} approved; "
+            f"roster: {len(approved)} approved, resolved up to global position {covered}; "
             + ", ".join(f"{m.value}={len(shares[m])}" for m in self._members)
         )
+
+
+def without_duplicates(
+    records: Sequence[FunnelDecisionRecord],
+) -> dict[RepoId, FunnelDecisionRecord]:
+    """Um repositório renomeado ou transferido aparece com dois nomes e o mesmo ``databaseId``.
+
+    Vale o de menor posição na ordem global, qualquer que seja a ordem em que terminaram de ser
+    avaliados; os outros viram ``NAO_ELEGIVEL`` em ``T1`` (duplicado). O que está gravado não muda:
+    a regra é aplicada na leitura, então não depende de quem chegou primeiro.
+    """
+    first: dict[int, FunnelDecisionRecord] = {}
+    for record in records:
+        key = record.database_id
+        if key is not None and (key not in first or record.position < first[key].position):
+            first[key] = record
+    result: dict[RepoId, FunnelDecisionRecord] = {}
+    for record in records:
+        key = record.database_id
+        duplicate = key is not None and first[key] is not record
+        result[record.repo_id] = _as_duplicate(record) if duplicate else record
+    return result
+
+
+def _as_duplicate(record: FunnelDecisionRecord) -> FunnelDecisionRecord:
+    return replace(
+        record,
+        rq1=Decision.NAO_ELEGIVEL,
+        rq2=Decision.NAO_ELEGIVEL,
+        rq3=Decision.NAO_ELEGIVEL,
+        rq4=Decision.NAO_ELEGIVEL,
+        failed_criterion="T1",
+    )
 
 
 def _technical_class(verdict: CandidateVerdict) -> str | None:

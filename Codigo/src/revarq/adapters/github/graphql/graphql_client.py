@@ -5,7 +5,12 @@ from typing import Final
 
 from revarq.adapters.github.http.http_client import HttpClient
 from revarq.adapters.github.http.http_types import HttpRequest, HttpResponse
-from revarq.domain.errors import ConfigurationError, PermanentError, TransientError
+from revarq.domain.errors import (
+    ConfigurationError,
+    PermanentError,
+    RepositoryUnavailable,
+    TransientError,
+)
 
 __all__ = ["GraphQLClient"]
 
@@ -47,15 +52,29 @@ def _is_transient(entry: Mapping[str, object], data_is_null: bool) -> bool:
         # Alguns erros transitórios do GraphQL chegam sem `type` e sem `data`.
         message = _message(entry).lower()
         return data_is_null and any(
-            marker in message for marker in ("timeout", "timed out", "internal", "502", "503", "504")
+            marker in message
+            for marker in ("timeout", "timed out", "internal", "502", "503", "504")
         )
     return error_type in _TRANSIENT_TYPES
+
+
+def _is_missing_repository(entry: Mapping[str, object]) -> bool:
+    """Repositório removido, sem acesso ou renomeado sem redirecionamento: ``NOT_FOUND`` nele."""
+    path = entry.get("path")
+    return (
+        entry.get("type") == "NOT_FOUND"
+        and isinstance(path, list)
+        and bool(path)
+        and path[0] == "repository"
+    )
 
 
 def _raise_for_errors(entries: list[Mapping[str, object]], data_is_null: bool) -> None:
     if not entries:
         return
     messages = "; ".join(_message(entry) for entry in entries)
+    if all(_is_missing_repository(entry) for entry in entries):
+        raise RepositoryUnavailable(f"GitHub GraphQL error: {messages}")
     if all(_is_transient(entry, data_is_null) for entry in entries):
         raise TransientError(f"GitHub GraphQL transient error: {messages}")
     raise PermanentError(f"GitHub GraphQL error: {messages}")

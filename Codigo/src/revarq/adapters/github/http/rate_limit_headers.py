@@ -11,6 +11,7 @@ from revarq.domain.errors import PermanentError
 
 __all__ = [
     "RateLimitStatus",
+    "has_rate_limited_error",
     "is_rate_limited",
     "is_secondary_message",
     "is_secondary_rate_limit",
@@ -99,7 +100,7 @@ def is_secondary_rate_limit(response: HttpResponse) -> bool:
     return isinstance(message, str) and _SECONDARY_MARKER in message.lower()
 
 
-def _has_rate_limited_error(response: HttpResponse) -> bool:
+def has_rate_limited_error(response: HttpResponse) -> bool:
     body = _json_object_or_none(response)
     errors = None if body is None else body.get("errors")
     if not isinstance(errors, list):
@@ -125,6 +126,6 @@ def is_rate_limited(response: HttpResponse) -> bool:
         )
     if response.status == _HTTP_OK:
         return (
-            _budget_exhausted(response) and _has_rate_limited_error(response)
+            _budget_exhausted(response) and has_rate_limited_error(response)
         ) or is_secondary_message(response)
     return False

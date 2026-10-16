@@ -1,6 +1,8 @@
 """Raiz de composição: monta cada etapa do pipeline a partir da configuração."""
 
+import math
 import os
+import threading
 import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
@@ -23,6 +25,8 @@ from revarq.adapters.extractors.ts_import_lister import NodeTsImportLister, npx_
 from revarq.adapters.github.graphql.in_memory_search_tally import InMemorySearchTally
 from revarq.adapters.github.http.http_metrics import HttpMetrics, HttpMetricsSnapshot
 from revarq.adapters.github.http.thread_activity import ThreadActivity
+from revarq.adapters.github.http.token_pool import PoolLanes, TokenPool, token_id
+from revarq.adapters.github.http.token_report import render_token_report, write_token_report_file
 from revarq.adapters.modules.checkout_snapshot_tree import CheckoutSnapshotTree
 from revarq.adapters.modules.json_modules_file_store import JsonModulesFileStore
 from revarq.adapters.modules.storage_frozen_layout_source import StorageFrozenLayoutSource
@@ -96,6 +100,7 @@ from revarq.application.eligibility_chain import eligibility_chain
 from revarq.application.funnel_v13.evaluator import CandidateVerdict, evaluate_candidate
 from revarq.application.funnel_v13.evidence import (
     GitHubCandidateEvidence,
+    StructuralMeasures,
     structural_from_assessment,
 )
 from revarq.application.funnel_v13.fail_fast import FailFastGuard
@@ -107,9 +112,13 @@ from revarq.application.funnel_v13.walk import (
     CandidateLists,
     Evaluate,
     FunnelWalk,
+    Split,
     WalkStores,
     walk_plan,
 )
+from revarq.application.lane_scheduler import LaneScheduler
+from revarq.application.preflight.preflight import bots_hash
+from revarq.application.pull_request_archive import ArchivingPullRequestSource
 from revarq.application.release_lookup import ReleaseLookup
 from revarq.application.roster import RepositoryRoster
 from revarq.application.run_metadata_recorder import RunMetadataRecorder
@@ -128,6 +137,7 @@ from revarq.application.stages.aggregate_module_windows import (
 )
 from revarq.application.stages.analyze import Analyze, StudySetup
 from revarq.application.stages.check_candidate_structure import StructureAssessor
+from revarq.application.stages.check_prefix import CheckPrefix
 from revarq.application.stages.check_repository import CheckRepository
 from revarq.application.stages.collect_pull_requests import CollectPullRequests
 from revarq.application.stages.collect_releases import CollectReleases
@@ -151,26 +161,31 @@ from revarq.application.stages.select_repositories import EvaluateCandidates, Se
 from revarq.application.stages.validate_data import ExtractabilityOutput, ValidateData
 from revarq.application.stages.validate_diff_local import ValidateDiffLocal
 from revarq.application.unit_of_work import RunSummary
-from revarq.config.app_config import AppConfig
+from revarq.config.app_config import AUTO, AppConfig
 from revarq.config.data_paths import DataPaths
 from revarq.config.selection_config import SelectionMode
 from revarq.domain.criteria.criterion import RepositoryCriterion
 from revarq.domain.criteria.repository_evidence import RepositoryEvidence
-from revarq.domain.errors import RevarqError
+from revarq.domain.errors import ConfigurationError, RevarqError
+from revarq.domain.models.invariants import MAX_JOBS, MIN_JOBS
 from revarq.domain.models.language import Language
 from revarq.domain.models.member import Member
 from revarq.domain.models.progress_status import ProgressStatus
+from revarq.domain.models.pull_request import PullRequest
 from revarq.domain.models.repo_id import RepoId
 from revarq.domain.models.run_metadata import HttpActivity
 from revarq.domain.models.run_stamp import RunStamp
 from revarq.domain.rules.ai_agent_detector import AiAgentDetector
 from revarq.domain.rules.bot_detector import BotDetector
 from revarq.domain.rules.fixed_window_grid import FixedWindowGrid
+from revarq.domain.rules.hash_partition import hash_slot, split_by_hash
 from revarq.domain.rules.production_files import production_files_for
 from revarq.domain.rules.pull_request_type_classifier import PullRequestTypeClassifier
 from revarq.domain.rules.release_selector import ReleaseSelector
+from revarq.domain.rules.round_robin import split_round_robin
 from revarq.domain.rules.stable_tag_policy import StableTagPolicy
 from revarq.domain.sampling.seeded_sampler import SeededSampler
+from revarq.domain.study.calendar import STUDY_CALENDAR
 from revarq.domain.validation.default_rules import default_validation_rules
 from revarq.factories.export_files import export_files
 from revarq.factories.extractor_factory import ExtractorFactory
@@ -211,6 +226,8 @@ from revarq.ports.storage import RecordReader, RecordWriter
 
 __all__ = ["CONSOLIDATED_SUFFIX", "FINAL_SUFFIX", "Container", "ContainerOverrides"]
 
+_MAX_LOCAL_WORKERS: Final = 4
+_RESERVED_CORES: Final = 2
 _CODE_ROOT: Final = Path(__file__).resolve().parents[3]
 CONSOLIDATED_SUFFIX: Final = "consolidado"
 FINAL_SUFFIX: Final = "final"
@@ -312,6 +329,7 @@ class Container:
         self._overrides = overrides or ContainerOverrides()
         self._http: httpx.Client | None = None
         self._metrics: HttpMetrics | None = None
+        self._pool: TokenPool | None = None
 
     def __enter__(self) -> Self:
         return self
@@ -325,13 +343,25 @@ class Container:
         Tudo é fechado mesmo que uma etapa falhe; o primeiro erro é relançado no fim.
         """
         errors: list[Exception] = []
-        for closer in (self._close_progress, self._close_http, self._close_storage):
+        for closer in (
+            self._write_token_report,
+            self._close_progress,
+            self._close_http,
+            self._close_storage,
+        ):
             try:
                 closer()
             except Exception as error:
                 errors.append(error)
         if errors:
             raise errors[0]
+
+    def _write_token_report(self) -> None:
+        """Grava ``logs/tokens_<Pn>.json`` (sem tokens) para a retomada e a auditoria."""
+        if self._pool is None:
+            return
+        path = self.paths.logs / f"tokens_{self._config.run.member.value}.json"
+        write_token_report_file(path, self._pool.snapshots(self.clock.now()), self.clock.now())
 
     def _close_progress(self) -> None:
         progress = self.__dict__.get("progress")
@@ -380,6 +410,14 @@ class Container:
         github = self._config.github
         tokens = read_tokens(self._environ, github.tokens_env)
         self._metrics = HttpMetrics()
+        self._pool = TokenPool(
+            tokens,
+            self._token_accounts(tokens),
+            disabled_ids=github.disabled_tokens,
+            notify=self.logger.info,
+        )
+        if not self._pool.any_live():
+            raise ConfigurationError("every token in the environment is disabled by configuration")
         client = build_http_client(
             github,
             tokens,
@@ -388,8 +426,10 @@ class Container:
             self._sleeper,
             client=self._open_http(),
             metrics=self._metrics,
-            accounts=self._token_accounts(tokens),
+            accounts=None,
             activity=self.activity,
+            notify=self.logger.info,
+            pool=self._pool,
         )
         return GitHubSourceFactory(
             github,
@@ -460,6 +500,58 @@ class Container:
             self._evaluate_candidates(), self.draw_repositories(), self.progress, self.logger
         )
 
+    def auto_jobs(self) -> int:
+        """Threads quando ``[run] jobs = 0``: ``threads_per_token`` por token habilitado.
+
+        Cada token tem a sua thread dedicada (veja ``LaneScheduler``); a CPU local é limitada à
+        parte por ``local_workers``. Sem tokens no ambiente (etapas que não usam a API), vale só
+        o trabalho local. Tokens da mesma conta contam aqui, mas o coordenador usa uma pista por
+        conta, porque eles dividem a cota.
+        """
+        try:
+            tokens = read_tokens(self._environ, self._config.github.tokens_env)
+        except ConfigurationError:
+            return max(MIN_JOBS, min(MAX_JOBS, self.local_workers))
+        disabled = set(self._config.github.disabled_tokens)
+        enabled = sum(1 for token in tokens if token_id(token) not in disabled)
+        return max(MIN_JOBS, min(MAX_JOBS, enabled * self._config.run.threads_per_token))
+
+    def _lane_scheduler(self, jobs: int) -> LaneScheduler | None:
+        """O coordenador de pistas, ou ``None`` (um só trabalhador, ou sem tokens reais)."""
+        pool = self._pool
+        if jobs == 1 or pool is None:
+            return None
+        per = self._config.run.threads_per_token
+        cap = max(1, jobs // per)
+        if self._config.github.max_lanes:
+            cap = min(cap, self._config.github.max_lanes)
+        return LaneScheduler(
+            PoolLanes(pool),
+            self.clock,
+            self._sleeper,
+            self.logger,
+            max_lanes=cap,
+            threads_per_lane=per,
+        )
+
+    def token_report(self) -> str:
+        """Uma linha por token (sem o token): estado, pedidos, cota conhecida, erros e trabalho."""
+        if self._pool is None:
+            return ""
+        return render_token_report(self._pool.snapshots(self.clock.now()))
+
+    @property
+    def local_workers(self) -> int:
+        """Quantas extrações locais (clone, parse) rodam ao mesmo tempo: ``min(núcleos - 2, 4)``."""
+        configured = self._config.run.local_workers
+        if configured != AUTO:
+            return configured
+        return max(1, min(_MAX_LOCAL_WORKERS, (os.cpu_count() or 1) - _RESERVED_CORES))
+
+    @cached_property
+    def _structure_slots(self) -> threading.BoundedSemaphore:
+        return threading.BoundedSemaphore(self.local_workers)
+
     def _selection_mode(self) -> SelectionMode:
         study_configured = self._config.study.window_end is not None
         return self._config.selection.resolved_mode(study_configured)
@@ -485,12 +577,44 @@ class Container:
             self.progress,
             self.logger,
             seed=config.run.seed,
-            target=config.selection.target_approved,
+            target=self._walk_target(),
             members=config.run.members,
             now=self.clock.now,
             guard=self._guard,
             stamp=self.stamp,
+            split=self._split(),
+            owns=self._own_partition(),
+            lane_scheduler=self._lane_scheduler,
+            token_report=self.token_report,
         )
+
+    def _own_partition(self) -> Callable[[RepoId], bool] | None:
+        """Só os candidatos da fatia deste integrante, se ``own_partition``; senão todos."""
+        selection = self._config.selection
+        members = self._config.run.members
+        if not selection.own_partition:
+            return None
+        # a configuração já exige que ``run.member`` esteja em ``run.members``
+        index = members.index(self._config.run.member)
+        salt, count = selection.partition_salt, len(members)
+        return lambda repo: hash_slot(salt, repo.value, count) == index
+
+    def _walk_target(self) -> int:
+        """A meta do percurso: a global, ou a fatia dela com margem se a lista é particionada."""
+        selection = self._config.selection
+        if not selection.own_partition:
+            return selection.target_approved
+        share = selection.target_approved / len(self._config.run.members)
+        return max(1, math.ceil(share * (1 + selection.partition_margin)))
+
+    def _split(self) -> Split:
+        selection = self._config.selection
+        if selection.split == "hash":
+            salt = selection.partition_salt
+            return lambda items, members: split_by_hash(
+                items, members, salt, lambda record: record.repo_id.value
+            )
+        return split_round_robin
 
     def _candidate_lists(self) -> CandidateLists:
         selection = self._config.selection
@@ -514,17 +638,31 @@ class Container:
 
         return lists
 
+    def funnel_evaluator(self) -> Evaluate:
+        """O avaliador do funil de um candidato, o mesmo que o percurso usa (para validar à mão)."""
+        return self._funnel_evaluator(self._config.study.grid())
+
     def _funnel_evaluator(self, grid: FixedWindowGrid) -> Evaluate:
         """Avalia um candidato pelo funil; as fontes são resolvidas aqui, antes das threads."""
         selection = self._config.selection
         info, counts = self._info_source, self._merged_counts
-        pull_requests = self._pull_request_source
+        pull_requests = self._archiving_pull_requests(info)
         thresholds = selection.thresholds
         assessor = self._structure_assessor
         window_commits = self._window_commit_source
+        bots_digest = bots_hash([*self._ai_agents.logins, *self._config.bots.extra_logins])
         ledger = EvidenceLedger(
             self._reader(RAW_EVIDENCE_SCHEMA), self._writer(RAW_EVIDENCE_SCHEMA)
         )
+
+        slots = self._structure_slots
+
+        def measure_locally(
+            measurer: StructureMeasurer, prs: tuple[PullRequest, ...]
+        ) -> StructuralMeasures:
+            # clone e parse gastam disco e CPU: poucos por vez, qualquer que seja o nº de threads
+            with slots:
+                return structural_from_assessment(measurer.measure(prs))
 
         def evaluate(repo: RepoId, language: Language) -> CandidateVerdict:
             measurer = StructureMeasurer(
@@ -537,15 +675,35 @@ class Container:
                 pull_requests,
                 self._bots,
                 self._ai_agents,
-                lambda prs: structural_from_assessment(measurer.measure(prs)),
+                lambda prs: measure_locally(measurer, prs),
             )
             guarded = DiscardGuardEvidence(evidence, repo, self.activity, self._guard)
-            recording = RecordingEvidence(guarded, repo, ledger, self.clock.now, self.stamp)
+            recording = RecordingEvidence(
+                guarded, repo, ledger, self.clock.now, self.stamp, bots_digest
+            )
             measured = InstrumentedEvidence(recording, self.activity, self.clock.now)
             verdict = evaluate_candidate(measured, thresholds)
             return replace(verdict, costs=measured.costs)
 
         return evaluate
+
+    def _archiving_pull_requests(self, info: RepositoryInfoSource) -> PullRequestSource:
+        """A fonte de PRs do funil, que também grava cada PR buscado (uma só passagem pela API)."""
+        study = self._config.study
+        return ArchivingPullRequestSource(
+            self._pull_request_source,
+            store=StoragePullRequestStore(self.storage, self._config.run.member.value),
+            info=info,
+            member=self._config.run.member,
+            bots=self._bots,
+            ai_agents=self._ai_agents,
+            type_classifier=PullRequestTypeClassifier(self._config.pr_type_table),
+            logger=ActivityRunLogger(self.logger, self.activity.count_discard),
+            tally=self.search_tally,
+            qc_store=self._qc_store,
+            window_of=STUDY_CALENDAR.window_of,
+            large_pr_files=study.large_pr_files,
+        )
 
     @property
     def _structure_assessor(self) -> StructureAssessor:
@@ -763,6 +921,31 @@ class Container:
             self._consolidation(REPOS_SCHEMA),
             self.storage.writer(REPOS_SCHEMA, FINAL_SUFFIX),
             self._config.run.members,
+            guard=self.check_prefix().run,
+        )
+
+    def check_prefix(self) -> CheckPrefix:
+        """A conferência do prefixo global (4.5): cada máquina tem de cobrir até o aprovado K."""
+        return CheckPrefix(
+            self._config.run.members,
+            lambda member: self.storage.reader(CANDIDATE_DECISION_SCHEMA, member.value),
+            self._config.selection.target_approved,
+            self.logger,
+            self._slice_size,
+        )
+
+    def _slice_size(self, member: Member) -> int | None:
+        """Candidatos da fatia do integrante nas listas gravadas; ``None`` sem partição própria."""
+        selection = self._config.selection
+        if not selection.own_partition:
+            return None
+        members = self._config.run.members
+        index = members.index(member)
+        plan = walk_plan(self._config.run.seed, self._saved_lists())
+        return sum(
+            1
+            for repo, _, _ in plan
+            if hash_slot(selection.partition_salt, repo.value, len(members)) == index
         )
 
     def compute_metrics(self) -> ComputeMetrics:

@@ -1,0 +1,35 @@
+# Regra de módulo (H-2)
+
+Este arquivo é a regra de módulo que o documento v1.3 (seção 3, S1; H-2 e P2) pede versionada. Ela **descreve o que o código faz hoje** (`define-modules`, `domain/rules/structure_measurement.py`); não cria regra nova. A decisão H-2 (aprovar ou trocar esta regra) é do responsável pelo estudo e precisa ser registrada antes do primeiro pedido, porque o ramo local congela com ela.
+
+## Definição
+
+Módulo é o conjunto de arquivos de **produção** sob um prefixo de caminho, no layout **congelado no snapshot final** (2026-10-24T00:00Z). Cada arquivo de produção tem um único dono: o módulo de prefixo mais específico. Teste, documentação, exemplo, CI, script, vendorizado e gerado não têm módulo e ficam fora das arestas. Módulo sem arquivo de produção num snapshot é `NA`, nunca 0.
+
+| Linguagem | Módulo | Regra gravada |
+|---|---|---|
+| Python | cada subpacote direto do pacote raiz (`pacote.sub`) | `python_subpacote` |
+| Python | `core`: arquivos do pacote raiz fora dos subpacotes (com vários pacotes raiz, o nome do pacote) | `python_core` |
+| TypeScript, com workspace | cada pacote de workspace de primeiro nível (`package.json`, `pnpm-workspace.yaml`, `lerna.json`) | `ts_pacote_workspace` |
+| TypeScript, pacote único | cada pasta de primeiro nível sob `src/` | `ts_diretorio_src` |
+| TypeScript, pacote único | `core`: arquivos soltos de `src/` | `ts_src_core` |
+
+Não existe módulo `<root>`. TypeScript de pacote único sem workspace e sem `src/` tem **zero módulos**.
+
+Um PR toca o módulo se altera pelo menos um arquivo de produção sob o prefixo (renomeação usa o caminho novo). Os detalhes de gravação (`modules.json`, `modulos_Pn`) estão em [etapas](etapas.md#definir-os-módulos-define-modules).
+
+## Consequência para o funil
+
+- **S1 da RQ2:** pelo menos 8 módulos com `I` definido. **S1 da RQ3 e da RQ4:** pelo menos 3 módulos e 10 arestas entre módulos.
+- Com zero arquivos de produção no layout, S1 é `INDETERMINADO` (não reprova), e RQ2 a RQ4 ficam `INDETERMINADO`.
+- Casos reais conferidos: `vuejs/pinia` (workspace) tem 4 módulos e 6 arestas entre módulos e reprova S1; `sindresorhus/ky` (pacote único sem `src/` aproveitável) fica `INDETERMINADO`.
+
+## Aproximações conhecidas
+
+- `I` por módulo: o S1 da RQ2 usa o total de módulos do layout, não o de módulos com `I` calculado.
+- Cobertura de parse do Python: razão de arquivos com import interno que têm ao menos uma aresta de saída.
+- A2 (pares válidos) só existe depois dos 14 snapshots; no funil é `INDETERMINADO` até lá.
+
+## Decisão que continua em aberto
+
+Se o responsável quiser que um pacote Python plano ou um pacote TypeScript único tenha mais de um módulo, a regra muda aqui e em `define-modules` **antes** do congelamento. Não foi alterada nesta revisão.

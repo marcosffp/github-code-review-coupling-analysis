@@ -6,7 +6,9 @@ member = "P1"            # P1 a P6 (ou um nome de members)
 data_dir = "../dados_coleta"  # relativo a este arquivo; a coleta nova usa uma pasta nova (../dados é do piloto)
 seed = 42                # semente de todos os sorteios
 # members = ["P1", "P2", "P3", "P4", "P5", "P6"]  # integrantes do grupo, na ordem do rodízio da seleção; "member" deve estar na lista
-jobs = 1                 # threads por etapa (1 a 32); --jobs N na linha de comando sobrepõe
+jobs = 1                 # threads por etapa (1 a 32); 0 = automático: uma por token + local_workers; --jobs N na linha de comando sobrepõe
+# threads_per_token = 2   # threads por conta, cada uma presa ao token da sua pista; 2 sobrepõe clone/extração à API (1 = estrito)
+# local_workers = 0      # clones/extrações simultâneos (0 = min(núcleos - 2, 4)); vale para qualquer número de threads
 # pr_type_table = "tipo_pr.toml"  # opcional: tabela de tipos de PR (ver tipo_pr.example.toml)
 
 [storage]
@@ -21,6 +23,9 @@ max_retries = 5
 max_rate_limit_waits = 10
 timeout_seconds = 30
 pull_request_page_size = 25
+disabled_tokens = []                 # token_id (8 hex, impresso pelo Preflight) de tokens a deixar de fora, sem mexer em GITHUB_TOKENS
+max_lanes = 0                        # contas trabalhando ao mesmo tempo (0 = todas); as demais ficam de reserva e substituem uma conta que cair
+max_outage_seconds = 21600           # rede fora do ar: espera até 6 h a conexão voltar (0 = falha na hora)
 
 [github.strategies]                   # hoje só existe: repository_search = "rest"; as demais = "graphql"
 repository_search = "rest"
@@ -59,7 +64,10 @@ stop_when_ready = false      # para quando já houver titulares e reservas por l
 ## Saídas: dados/candidatos_decisao_<integrante>.csv (decisão por RQ) e dados/candidatos_avaliacao_<integrante>.csv (cada critério).
 # mode = "protocol"          # "protocol" (padrão com [study]) ou "pilot" (sorteio do piloto, C1 a C12)
 # target_approved = 1000     # meta: decisões finais ELEGIVEL para a RQ1 (as duas linguagens juntas)
-# split = "round_robin"      # divisão dos aprovados entre os integrantes de [run] members
+# split = "round_robin"      # divisão dos aprovados entre os integrantes de [run] members; "hash" = SHA-256(sal | repo_id) mod nº de integrantes
+# partition_salt = ""        # sal da partição por hash (obrigatório com split = "hash"; diferente do sal da ordem e da atribuição de pista)
+# own_partition = false      # várias máquinas: true = este processo avalia só a fatia do seu "member" (exige split = "hash" e o MESMO partition_salt, members e seed em todas)
+# partition_margin = 0.25    # sobra da meta de cada máquina (meta própria = ceil(target_approved / nº de integrantes x (1 + margem)))
 # list_min_stars = 50        # rodada R1; para R2 use 20 (com list_max_stars = 49) e R3 use 10 (list_max_stars = 19)
 # list_max_stars = 49        # limite superior das rodadas de reserva (vazio na R1)
 # list_dates = ["2026-10-24"] # versões datadas da lista, em ordem; abrir R2/R3 = acrescentar uma data nova
@@ -74,12 +82,12 @@ stop_when_ready = false      # para quando já houver titulares e reservas por l
 # min_modules_rq3_rq4 = 3             # S1 da RQ3/RQ4: módulos
 # min_cross_edges_rq3_rq4 = 10        # S1 da RQ3/RQ4: arestas entre módulos
 # min_parsed_ratio = 0.90             # S2: arquivos de produção parseados
-# max_unresolved_ratio = 0.50         # S2: arestas não resolvidas (a chave de mesmo nome da estrutura, abaixo, é outra)
+# max_unresolved_edge_ratio = 0.50    # S2: arestas não resolvidas sobre arestas medidas
 # n_min = 10                          # A2 (RQ4): PRs revisados mínimos por janela
 # k_min = 4                           # A2 (RQ4): pares válidos mínimos
 ## Estrutura (medição do snapshot final, usada por S1/S2; mesmas chaves de [selection]):
 ## Piloto por candidato: o primeiro e o último snapshot da grade de [study] e até pilot_prs PRs (com pai, merge e lista de arquivos).
-## O resultado de cada candidato medido fica em dados/candidatos_estrutura_<integrante>.csv; a decisão por RQ fica em candidatos_decisao_<integrante>.csv.
+## A medição de cada candidato fica na evidência bruta (recurso structure) e a decisão por RQ em candidatos_decisao_<integrante>.csv.
 # min_modules = 8                             # módulos no último snapshot: mínimo
 # max_modules = 60                            # e máximo
 # max_module_share = 0.40                     # nenhum módulo com mais desta fração dos arquivos de produção

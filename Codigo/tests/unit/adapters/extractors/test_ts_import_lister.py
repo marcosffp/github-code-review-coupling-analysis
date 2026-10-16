@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from revarq.adapters.extractors.npx_prefix import npx_prefix
 from revarq.adapters.extractors.ts_import_lister import (
     DEFAULT_SCRIPT,
     NodeTsImportLister,
@@ -58,6 +59,8 @@ def test_the_command_pins_typescript_through_npx() -> None:
     assert npx_node_command("npx", "5.9.3") == [
         "npx",
         "--yes",
+        "--prefix",
+        npx_prefix(),
         "-p",
         "typescript@5.9.3",
         "--",

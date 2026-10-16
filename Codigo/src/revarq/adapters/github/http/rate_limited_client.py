@@ -1,6 +1,6 @@
 """Decorator que autentica, controla o orçamento por token e recurso e espera o reset."""
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Final
 from urllib.parse import urlsplit
 
@@ -8,14 +8,20 @@ from revarq.adapters.github.http.http_client import HttpClient
 from revarq.adapters.github.http.http_types import HttpRequest, HttpResponse
 from revarq.adapters.github.http.rate_limit_headers import (
     RateLimitStatus,
+    has_rate_limited_error,
     is_rate_limited,
     is_secondary_message,
     is_secondary_rate_limit,
     rate_limit_status,
     retry_after_seconds,
 )
-from revarq.adapters.github.http.token_pool import TokenPool
-from revarq.domain.errors import ContractViolation, TransientError
+from revarq.adapters.github.http.token_pool import MAX_FORBIDDEN_STRIKES, TokenPool, token_id
+from revarq.domain.errors import (
+    ConfigurationError,
+    ContractViolation,
+    TokenUnavailable,
+    TransientError,
+)
 from revarq.ports.clock import Clock, Sleeper
 
 __all__ = ["RateLimitedClient", "resource_for"]
@@ -24,8 +30,12 @@ _RESET_MARGIN: Final = timedelta(seconds=1)
 _MIN_WAIT_SECONDS: Final = 1.0
 _MAX_WAIT: Final = 3660.0  # 1 h + 1 min: a janela de reset mais longa do GitHub
 _STALE_RESET_WAIT: Final = 60.0
+_SERVER_ERROR_FLOOR: Final = 500
 _SECONDARY_BASE_WAIT: Final = 60.0
 _SECONDARY_MAX_WAIT: Final = 900.0
+_UNAUTHORIZED: Final = 401
+_FORBIDDEN: Final = 403
+_HTTP_OK: Final = 200
 _SEARCH_PREFIX: Final = "/search/"
 _GRAPHQL_PATH: Final = "/graphql"
 
@@ -80,6 +90,8 @@ class RateLimitedClient:
         self._max_waits = max_waits
 
     def send(self, request: HttpRequest) -> HttpResponse:
+        if self._pool.is_bound():
+            return self._send_on_lane(request)
         waits = _WaitBudget(self._max_waits)
         resource = resource_for(request)
         consecutive_secondary = 0
@@ -88,6 +100,11 @@ class RateLimitedClient:
             with self._pool.gate(token):
                 response = self._inner.send(request.with_header("authorization", f"Bearer {token}"))
             status = self._record_budget(token, resource, response)
+            if response.status == _UNAUTHORIZED:
+                self._pool.disable(token, "credentials rejected (401)")
+                if self._pool.any_live():
+                    continue
+                return response
             if not is_rate_limited(response):
                 return response
             secondary = is_secondary_rate_limit(response) or is_secondary_message(response)
@@ -96,8 +113,74 @@ class RateLimitedClient:
             if delay is not None:
                 self._wait(delay, waits)
 
+    def _send_on_lane(self, request: HttpRequest) -> HttpResponse:
+        """Thread dedicada a uma pista: usa só o token dela e nunca espera nem troca por conta.
+
+        Sem condição de atender, **não faz o pedido**: levanta ``TokenUnavailable`` e o
+        coordenador devolve a unidade à fila. Quem decide o que fazer com o token (esfriar,
+        desabilitar) é este método, olhando só o que a resposta realmente diz.
+        """
+        resource = resource_for(request)
+        now = self._clock.now()
+        token = self._pool.bound_token()
+        if token is None:
+            raise TokenUnavailable("none", "every token of this lane is disabled", permanent=True)
+        ready = self._pool.ready_at(token, resource, self._floor, now)
+        if ready is not None:
+            raise TokenUnavailable(token_id(token), f"{resource} budget not available", ready)
+        with self._pool.gate(token):
+            response = self._inner.send(request.with_header("authorization", f"Bearer {token}"))
+        self._pool.count_request(token)
+        status = self._record_budget(token, resource, response)
+        self._classify_on_lane(token, resource, response, status)
+        return response
+
+    def _classify_on_lane(
+        self, token: str, resource: str, response: HttpResponse, status: RateLimitStatus | None
+    ) -> None:
+        """Distingue credencial, permissão, limite primário e secundário; o resto não é do token."""
+        tid = token_id(token)
+        if response.status == _UNAUTHORIZED:
+            self._pool.disable(token, "credentials rejected (401)")
+            raise TokenUnavailable(tid, "credentials rejected (401)", permanent=True)
+        limited = is_rate_limited(response) or (
+            response.status == _HTTP_OK and has_rate_limited_error(response)
+        )
+        if limited:
+            self._pool.forbidden(token, hit=False)
+            until, reason = self._cooldown(token, resource, response, status)
+            self._pool.cool(token, until, reason)
+            raise TokenUnavailable(tid, reason, until)
+        if response.status == _FORBIDDEN:
+            # sem cabeçalho de limite: é permissão, não cota. Não troca de conta para contornar
+            if self._pool.forbidden(token, hit=True) >= MAX_FORBIDDEN_STRIKES:
+                self._pool.disable(token, "insufficient permissions (repeated 403)")
+                raise TokenUnavailable(tid, "insufficient permissions", permanent=True)
+            return
+        if response.status < _SERVER_ERROR_FLOOR:
+            self._pool.forbidden(token, hit=False)
+            self._pool.secondary_streak(token, hit=False)
+
+    def _cooldown(
+        self, token: str, resource: str, response: HttpResponse, status: RateLimitStatus | None
+    ) -> tuple[datetime, str]:
+        now = self._clock.now()
+        retry_after = retry_after_seconds(response)
+        if is_secondary_rate_limit(response) or is_secondary_message(response):
+            streak = self._pool.secondary_streak(token, hit=True)
+            delay = retry_after if retry_after is not None else _secondary_wait(streak)
+            return now + timedelta(seconds=delay), "secondary rate limit"
+        kind = "points" if resource == "graphql" else "requests"
+        if retry_after is not None:
+            return now + timedelta(seconds=retry_after), f"{resource} {kind} limit (retry-after)"
+        if status is not None and status.reset_at > now:
+            return status.reset_at + _RESET_MARGIN, f"{resource} {kind} limit exhausted"
+        return now + timedelta(seconds=_STALE_RESET_WAIT), f"{resource} limit (reset unknown)"
+
     def _acquire_token(self, resource: str, waits: _WaitBudget) -> str:
         while True:
+            if not self._pool.any_live():
+                raise ConfigurationError("every GitHub token was rejected or disabled")
             token = self._pool.usable(self._floor, self._clock.now(), resource)
             if token is not None:
                 return token

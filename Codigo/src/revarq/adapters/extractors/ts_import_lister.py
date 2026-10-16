@@ -12,6 +12,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Protocol
 
+from revarq.adapters.extractors.npx_prefix import npx_prefix
 from revarq.domain.errors import PermanentError
 from revarq.ports.command_runner import CommandRunner
 
@@ -35,7 +36,16 @@ class ImportLister(Protocol):
 
 def npx_node_command(npx: str, typescript_version: str) -> list[str]:
     """Prefixo do comando: ``node`` com o TypeScript fixado, como o dependency-cruiser."""
-    return [npx, "--yes", "-p", f"typescript@{typescript_version}", "--", "node"]
+    return [
+        npx,
+        "--yes",
+        "--prefix",
+        npx_prefix(),
+        "-p",
+        f"typescript@{typescript_version}",
+        "--",
+        "node",
+    ]
 
 
 class NodeTsImportLister:

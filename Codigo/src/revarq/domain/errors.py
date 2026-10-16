@@ -1,12 +1,16 @@
 """Erros do pipeline, classificados pelo tratamento que recebem."""
 
+from datetime import datetime
+
 __all__ = [
     "ConfigurationError",
     "ContractViolation",
     "FailFastAbort",
+    "NetworkUnreachable",
     "PermanentError",
     "RepositoryUnavailable",
     "RevarqError",
+    "TokenUnavailable",
     "TransientError",
 ]
 
@@ -17,6 +21,14 @@ class RevarqError(Exception):
 
 class TransientError(RevarqError):
     """Falha temporária que pode dar certo se repetida (rede, rate limit)."""
+
+
+class NetworkUnreachable(TransientError):
+    """Não há conexão com o servidor (DNS, recusa, rede fora do ar, computador dormindo).
+
+    Diferente de um erro do servidor: enquanto a máquina estiver sem rede nenhum pedido pode dar
+    certo, então o cliente espera a rede voltar em vez de falhar unidade após unidade.
+    """
 
 
 class PermanentError(RevarqError):
@@ -41,3 +53,27 @@ class FailFastAbort(RevarqError):
     Não é transitório nem permanente de uma unidade: derruba a etapa inteira, para que o
     defeito de código seja corrigido antes de gastar mais cota. A retomada é idempotente.
     """
+
+
+class TokenUnavailable(RevarqError):
+    """O token da pista desta thread não pode atender agora; o pedido NÃO foi feito.
+
+    Não é erro do candidato nem transitório de rede: o trabalhador devolve a unidade à fila (outro
+    trabalhador a assume, sem repetir o que já foi gravado) e fica parado até ``ready_at``. Com
+    ``permanent``, o token foi desabilitado (credencial recusada) e não volta. ``ready_at`` é um
+    instante UTC, ou ``None`` se a API não informou quando a cota volta.
+    """
+
+    def __init__(
+        self,
+        token_id: str,
+        reason: str,
+        ready_at: datetime | None = None,
+        *,
+        permanent: bool = False,
+    ) -> None:
+        super().__init__(f"token {token_id} unavailable: {reason}")
+        self.token_id = token_id
+        self.reason = reason
+        self.ready_at = ready_at
+        self.permanent = permanent

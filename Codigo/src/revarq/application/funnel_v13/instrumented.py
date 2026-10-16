@@ -2,7 +2,7 @@
 
 import time
 from collections.abc import Callable
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from revarq.application.funnel_v13.evidence import (
     CandidateEvidence,
@@ -81,10 +81,16 @@ class InstrumentedEvidence:
 
 
 def _joined(first: StageCost, second: StageCost) -> StageCost:
-    """Uma etapa pode ser consultada mais de uma vez (a segunda vem do livro): soma as duas."""
+    """Uma etapa pode ser consultada mais de uma vez (a segunda vem do livro): soma as duas.
+
+    A duração é a soma das durações, não o intervalo entre o primeiro início e o último fim:
+    entre as duas consultas o funil pode ter feito outra etapa inteira (a segunda consulta do T6,
+    para o portão do clone, vem depois da coleta de PRs).
+    """
+    started = min(first.started_at, second.started_at)
     return StageCost(
-        min(first.started_at, second.started_at),
-        max(first.finished_at, second.finished_at),
+        started,
+        started + timedelta(seconds=first.seconds + second.seconds),
         first.cpu_seconds + second.cpu_seconds,
         first.graphql_requests + second.graphql_requests,
         first.rest_requests + second.rest_requests,

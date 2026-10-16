@@ -76,6 +76,10 @@ class FakeContainer:
         self.closed = False
         self.metrics = metrics
         self.recorded: list[tuple[str, RunSummary]] = []
+        self.automatic_jobs = 5
+
+    def auto_jobs(self) -> int:
+        return self.automatic_jobs
 
     def __enter__(self) -> Self:
         return self

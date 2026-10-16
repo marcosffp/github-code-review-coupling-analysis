@@ -227,7 +227,7 @@ O Plano 12 refaz a etapa 1 (`revarq-select-repos`) e a checagem por candidato (`
 | Linguagens | TypeScript, Python e Java | TypeScript e Python (sem Java) |
 | Rejeições | Só `criterio_reprovado` em `selecao_candidatos_Pn.csv` | `candidatos_decisao_<Pn>.csv` (decisão por RQ) e `candidatos_avaliacao_<Pn>.csv` (cada critério, com estado, valor e limiar); U1–U6, A1–A4, R1–R4 e M1 do protocolo antigo foram removidos |
 | Os 46 do piloto | Não se aplica | Excluídos pela lista em `[selection] excluded_repos_file` (`Artefatos/repos_antigos.csv`) |
-| Estrutura e extratibilidade | C11 e C12 em `check-repo`, com promoção de reserva | Por candidato, no percurso, depois de T1 a T6, A1 e A3 e só com o gate de clone (S2 e S1 por RQ, a partir da medição em até `pilot_prs` = 20 PRs); as medidas ficam em `candidatos_estrutura_<Pn>.csv` e a reprovação estrutural só afeta as RQs estruturais |
+| Estrutura e extratibilidade | C11 e C12 em `check-repo`, com promoção de reserva | Por candidato, no percurso, depois de T1 a T6, A1 e A3 e só com o gate de clone (S2 e S1 por RQ, a partir da medição em até `pilot_prs` = 20 PRs); a medição fica na evidência bruta (recurso `structure`) e a reprovação estrutural só afeta as RQs estruturais |
 | Lista que acaba | Aborta com a contagem | Não é erro: a etapa registra quantos aprovados obteve; abrir as rodadas R2/R3 (nova data em `list_dates`) continua em ordem, **sem substituir à mão** e sem reordenar o que já foi avaliado |
 
 ### Divisão entre os integrantes

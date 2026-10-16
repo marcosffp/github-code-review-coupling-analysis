@@ -2,7 +2,7 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from functools import cached_property
 from typing import Protocol
 
@@ -18,6 +18,10 @@ from revarq.ports.pull_request_source import PullRequestSource
 from revarq.ports.repository_info import RepositoryInfoSource
 
 __all__ = [
+    "COLLECT_AFTER",
+    "COLLECT_UNTIL",
+    "COUNT_FIRST",
+    "COUNT_LAST",
     "STUDY_END",
     "STUDY_START",
     "CandidateEvidence",
@@ -30,6 +34,15 @@ __all__ = [
 
 STUDY_START = datetime(2023, 7, 1, tzinfo=UTC)
 STUDY_END = datetime(2026, 10, 24, tzinfo=UTC)  # exclusivo: fim da janela 2026-10-23 inclusive
+
+# O período é [STUDY_START, STUDY_END). O qualificador ``merged:`` do GitHub tem resolução de
+# segundo e é inclusivo nas duas pontas; a contagem usa ``[início, corte - 1 s]``. A coleta de PRs
+# filtra ``(início, fim]``, então começa 1 s antes do início para incluir quem fechou no instante
+# exato do início.
+COUNT_FIRST = STUDY_START
+COUNT_LAST = STUDY_END - timedelta(seconds=1)
+COLLECT_AFTER = STUDY_START - timedelta(seconds=1)
+COLLECT_UNTIL = COUNT_LAST
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,6 +67,7 @@ class StructuralMeasures:
     unresolved_edges: int | None
     valid_pairs: int | None
     failure: str | None = None
+    production_loc: int | None = None
 
 
 type StructureFn = Callable[[tuple[PullRequest, ...]], StructuralMeasures]
@@ -65,7 +79,7 @@ class CandidateEvidence(Protocol):
     def metadata(self) -> RepositoryMetadata: ...
 
     def merged_pr_count(self) -> int:
-        """T6: PRs mesclados na janela (de qualquer autor)."""
+        """T6: PRs mesclados na janela, na branch padrão e de qualquer autor."""
         ...
 
     def harvest(self) -> PullRequestHarvest:
@@ -116,12 +130,14 @@ class GitHubCandidateEvidence:
 
     @cached_property
     def _merged_pr_count(self) -> int:
-        return self._counts.merged_count_between(self._repo, STUDY_START, STUDY_END)
+        # a mesma branch da coleta de PRs: T6 nunca conta o que a coleta não traz
+        branch = self._metadata.default_branch
+        return self._counts.merged_count_between(self._repo, COUNT_FIRST, COUNT_LAST, branch)
 
     @cached_property
     def _prs(self) -> tuple[PullRequest, ...]:
         branch = self._metadata.default_branch
-        return self._pull_requests.merged_between(self._repo, branch, STUDY_START, STUDY_END)
+        return self._pull_requests.merged_between(self._repo, branch, COLLECT_AFTER, COLLECT_UNTIL)
 
     @cached_property
     def _harvest(self) -> PullRequestHarvest:
@@ -144,10 +160,8 @@ class GitHubCandidateEvidence:
 def structural_from_assessment(assessment: StructureAssessment) -> StructuralMeasures:
     """Traduz a medição do snapshot final para as entradas de S1, S2 e A2.
 
-    Aproximações: ``modules_with_instability`` é o total de módulos (limite superior; ``I``
-    por módulo só existe na etapa de acoplamento), e a cobertura de parse do Python vem da razão
-    de arquivos com import interno que têm aresta de saída. ``valid_pairs`` só existe depois
-    dos 14 snapshots intermediários, então fica vazio aqui (A2 `INDETERMINADO`).
+    ``valid_pairs`` só existe depois dos 14 snapshots intermediários, então fica vazio aqui
+    (A2 ``INDETERMINADO``).
     """
     measures = assessment.measures
     if measures is None:
@@ -155,14 +169,21 @@ def structural_from_assessment(assessment: StructureAssessment) -> StructuralMea
             None, None, None, None, None, None, None, None, assessment.failure
         )
     is_python = measures.language is Language.PYTHON
-    parsed = round(measures.production_files * measures.edge_coverage) if is_python else None
+    # Python: o extrator lê cada arquivo e informa os que não pôde ler. TypeScript: o
+    # dependency-cruiser não informa leitura por arquivo, então a cobertura conta como total.
+    parsed = measures.production_files - measures.unparsed_files
     return StructuralMeasures(
         modules=measures.module_count,
-        modules_with_instability=measures.module_count,
+        modules_with_instability=(
+            measures.module_count
+            if measures.modules_with_cross_edge is None
+            else measures.modules_with_cross_edge
+        ),
         cross_edges=measures.cross_edges,
         production_files=measures.production_files,
-        parsed_files=measures.production_files if parsed is None else parsed,
+        parsed_files=parsed,
         edges=measures.measured_edges,
         unresolved_edges=0 if is_python else measures.unresolved_imports,
         valid_pairs=None,
+        production_loc=measures.production_loc,
     )

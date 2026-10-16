@@ -16,7 +16,10 @@ from revarq.domain.models.invariants import require_jobs
 from revarq.domain.models.member import Member
 from revarq.domain.rules.pull_request_type_table import PullRequestTypeTable
 
-__all__ = ["AppConfig", "RunConfig", "StorageConfig"]
+__all__ = ["AUTO", "AppConfig", "RunConfig", "StorageConfig"]
+
+AUTO = 0
+"""Valor de ``jobs`` e de ``local_workers`` que pede o cálculo pela máquina e pelos tokens."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,10 +32,16 @@ class RunConfig:
     seed: int
     jobs: int = 1
     members: tuple[Member, ...] = tuple(Member)
+    local_workers: int = AUTO
+    threads_per_token: int = 2
 
     def __post_init__(self) -> None:
         try:
-            require_jobs(self.jobs, "run.jobs")
+            if self.jobs != AUTO:
+                require_jobs(self.jobs, "run.jobs")
+            require_jobs(self.threads_per_token, "run.threads_per_token")
+            if self.local_workers != AUTO:
+                require_jobs(self.local_workers, "run.local_workers")
         except ContractViolation as error:
             raise ConfigurationError(str(error)) from error
         object.__setattr__(self, "members", tuple(self.members))

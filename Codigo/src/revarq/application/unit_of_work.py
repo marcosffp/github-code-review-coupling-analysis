@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from time import perf_counter
 
+from revarq.application.lane_scheduler import LaneScheduler
 from revarq.application.skip_policy import SkipPolicy
 from revarq.domain.errors import ContractViolation, PermanentError, TransientError
 from revarq.domain.models.progress_status import ProgressStatus
@@ -55,7 +56,7 @@ class UnitOfWorkRunner:
     grupos diferentes. O resumo sai sempre na ordem de entrada.
     """
 
-    def __init__(
+    def __init__(  # noqa: PLR0913 - o coordenador de pistas é opcional
         self,
         stage: str,
         progress: ProgressStore,
@@ -63,6 +64,7 @@ class UnitOfWorkRunner:
         logger: RunLogger,
         *,
         max_workers: int = 1,
+        lanes: LaneScheduler | None = None,
     ) -> None:
         if max_workers < 1:
             raise ContractViolation(f"max_workers must be >= 1, got {max_workers}")
@@ -71,6 +73,7 @@ class UnitOfWorkRunner:
         self._skip_policy = skip_policy
         self._logger = logger
         self._max_workers = max_workers
+        self._lanes = lanes
 
     def run(
         self,
@@ -80,9 +83,24 @@ class UnitOfWorkRunner:
         group_of: Callable[[str], str] | None = None,
     ) -> RunSummary:
         ordered = tuple(dict.fromkeys(units))
+        if self._lanes is not None:
+            return self._run_on_lanes(ordered, work, self._lanes)
         if self._max_workers == 1:
             return self._run_serial(ordered, work)
         return self._run_parallel(ordered, work, group_of)
+
+    def _run_on_lanes(
+        self, ordered: tuple[str, ...], work: Callable[[str], None], lanes: LaneScheduler
+    ) -> RunSummary:
+        """Uma thread dedicada por token: o coordenador entrega cada unidade a um só trabalhador."""
+        skipped = {unit for unit in ordered if self._skip_policy.should_skip(self._stage, unit)}
+        pending = [unit for unit in ordered if unit not in skipped]
+        results = lanes.run(pending, lambda unit: self._execute(unit, work))
+        return RunSummary(
+            completed=tuple(unit for unit in ordered if results.get(unit) is True),
+            skipped=tuple(unit for unit in ordered if unit in skipped),
+            failed=tuple(unit for unit in ordered if results.get(unit) is False),
+        )
 
     def _run_serial(self, ordered: tuple[str, ...], work: Callable[[str], None]) -> RunSummary:
         completed: list[str] = []

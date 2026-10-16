@@ -58,6 +58,11 @@ def encode_metadata(meta: RepositoryMetadata) -> str:
             "primary_language_share": meta.primary_language_share,
             "has_gitmodules": meta.has_gitmodules,
             "vendored_ratio": meta.vendored_ratio,
+            "pushed_at": None if meta.pushed_at is None else meta.pushed_at.isoformat(),
+            "database_id": meta.database_id,
+            "is_template": meta.is_template,
+            "disk_usage_kb": meta.disk_usage_kb,
+            "has_ci": meta.has_ci,
         }
     )
 
@@ -83,6 +88,11 @@ def decode_metadata(payload: str) -> RepositoryMetadata:
         primary_language_share=v["primary_language_share"],
         has_gitmodules=v["has_gitmodules"],
         vendored_ratio=v["vendored_ratio"],
+        pushed_at=None if v.get("pushed_at") is None else datetime.fromisoformat(v["pushed_at"]),
+        database_id=v.get("database_id"),
+        is_template=v.get("is_template", False),
+        disk_usage_kb=v.get("disk_usage_kb"),
+        has_ci=v.get("has_ci"),
     )
 
 
@@ -119,12 +129,21 @@ _STRUCTURE_FIELDS: Final = (
     "unresolved_edges",
     "valid_pairs",
 )
+_OPTIONAL_STRUCTURE_FIELDS: Final = ("production_loc",)
 
 
 def encode_structure(measures: StructuralMeasures) -> str:
-    return _dump({name: getattr(measures, name) for name in _STRUCTURE_FIELDS})
+    return _dump(
+        {
+            name: getattr(measures, name)
+            for name in (*_STRUCTURE_FIELDS, *_OPTIONAL_STRUCTURE_FIELDS)
+        }
+    )
 
 
 def decode_structure(payload: str) -> StructuralMeasures:
     v = _load(payload)
-    return StructuralMeasures(**{name: v[name] for name in _STRUCTURE_FIELDS})
+    return StructuralMeasures(
+        **{name: v[name] for name in _STRUCTURE_FIELDS},
+        **{name: v.get(name) for name in _OPTIONAL_STRUCTURE_FIELDS},
+    )

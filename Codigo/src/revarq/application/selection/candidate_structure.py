@@ -16,7 +16,22 @@ from revarq.ports.frozen_layout_builder import FrozenLayoutBuilder
 from revarq.ports.repository_checkout import RepositoryCheckout
 from revarq.ports.snapshot_extractor import SnapshotExtractor
 
-__all__ = ["CandidateStructureAssessor"]
+__all__ = ["CandidateStructureAssessor", "production_lines"]
+
+
+def production_lines(root: Path, paths: list[str]) -> int | None:
+    """Linhas físicas dos arquivos (contagem de ``\\n`` mais a última linha sem quebra).
+
+    ``None`` se algum arquivo não pôde ser lido: um total parcial passaria por completo.
+    """
+    total = 0
+    for path in paths:
+        try:
+            data = (root / path).read_bytes()
+        except OSError:
+            return None
+        total += data.count(b"\n") + (1 if data and not data.endswith(b"\n") else 0)
+    return total
 
 
 class CandidateStructureAssessor:
@@ -64,7 +79,10 @@ class CandidateStructureAssessor:
         first_seconds, _ = self._timed(extractor, first_root, first_files)
         matches = sum(self._diff_matches(root, probe.repo, pr) for pr in probe.pull_requests)
         pilot = PilotTimings(max(last_seconds, first_seconds), len(probe.pull_requests), matches)
-        measures = measure_structure(probe.repo, layout, last_files, first_files, last, pilot)
+        loc = production_lines(root, [path for path in last_files if layout.module_of(path)])
+        measures = measure_structure(
+            probe.repo, layout, last_files, first_files, last, pilot, production_loc=loc
+        )
         return StructureAssessment(measures)
 
     def _timed(

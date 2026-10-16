@@ -2,7 +2,12 @@ import pytest
 
 from revarq.adapters.github.graphql.graphql_client import GraphQLClient
 from revarq.adapters.github.http.http_types import HttpResponse
-from revarq.domain.errors import ConfigurationError, PermanentError, TransientError
+from revarq.domain.errors import (
+    ConfigurationError,
+    PermanentError,
+    RepositoryUnavailable,
+    TransientError,
+)
 from tests.fakes.fake_http_client import FakeHttpClient, json_response
 
 _ENDPOINT = "https://api.github.com/graphql"
@@ -85,6 +90,34 @@ def test_not_found_is_permanent_error_with_github_message() -> None:
 
     with pytest.raises(PermanentError, match="gone"):
         _execute(json_response(body))
+
+
+def test_a_missing_repository_is_unavailable_so_the_funnel_rejects_it_in_t1() -> None:
+    body = {
+        "data": {"repository": None},
+        "errors": [
+            {
+                "type": "NOT_FOUND",
+                "path": ["repository"],
+                "message": "Could not resolve to a Repository with the name 'a/b'.",
+            }
+        ],
+    }
+
+    with pytest.raises(RepositoryUnavailable, match="Could not resolve"):
+        _execute(json_response(body))
+
+
+def test_a_not_found_outside_the_repository_stays_a_permanent_error() -> None:
+    body = {
+        "data": None,
+        "errors": [{"type": "NOT_FOUND", "path": ["node"], "message": "no node"}],
+    }
+
+    with pytest.raises(PermanentError) as raised:
+        _execute(json_response(body))
+
+    assert not isinstance(raised.value, RepositoryUnavailable)
 
 
 @pytest.mark.parametrize("error", [{"message": "no type"}, {"type": "WEIRD", "message": "odd"}])

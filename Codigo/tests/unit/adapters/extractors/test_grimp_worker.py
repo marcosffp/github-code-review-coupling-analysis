@@ -84,6 +84,8 @@ def test_main_prints_the_edges_as_json(tmp_path: Path, capsys: pytest.CaptureFix
         "edges": [list(edge) for edge in _EXPECTED],
         "grimp_version": grimp.__version__,
         "skipped": 0,
+        "unparsed": [],
+        "scanned": 4,
     }
 
 
@@ -135,20 +137,29 @@ def test_root_package_shadowed_by_a_loaded_module_is_an_error(tmp_path: Path) ->
         _collect(tmp_path, PythonPackage("json", "json"))
 
 
-def test_syntax_error_names_the_file(tmp_path: Path) -> None:
-    _write(tmp_path, "pkg/__init__.py")
+def test_a_syntax_error_does_not_stop_the_extraction_and_names_the_file(tmp_path: Path) -> None:
+    _minimal_package(tmp_path)
+    _write(tmp_path, "pkg/bad.py", "def (:\n")
+    sys.path.insert(0, str(tmp_path))
+
+    collected = grimp_worker._collect_isolated(tmp_path, [PythonPackage("pkg", "pkg")])
+
+    assert collected.unparsed == ("pkg/bad.py",)
+    assert collected.scanned == 5
+    assert collected.edges == _EXPECTED
+
+
+def test_main_reports_the_unparsed_files_as_json(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _minimal_package(tmp_path)
     _write(tmp_path, "pkg/bad.py", "def (:\n")
 
-    with pytest.raises(PermanentError, match=r"syntax error in pkg/bad\.py"):
-        _collect(tmp_path, PythonPackage("pkg", "pkg"))
+    assert main([str(tmp_path), "pkg=pkg"]) == 0
 
-
-def test_main_reports_errors_on_stderr(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    _write(tmp_path, "pkg/__init__.py")
-    _write(tmp_path, "pkg/bad.py", "def (:\n")
-
-    assert main([str(tmp_path), "pkg=pkg"]) == 1
-    assert "syntax error in pkg/bad.py" in capsys.readouterr().err
+    document = json.loads(capsys.readouterr().out)
+    assert document["unparsed"] == ["pkg/bad.py"]
+    assert document["edges"] == [list(edge) for edge in _EXPECTED]
 
 
 def test_main_exposes_only_the_requested_packages_on_sys_path(
@@ -159,11 +170,13 @@ def test_main_exposes_only_the_requested_packages_on_sys_path(
     seen: dict[str, object] = {}
     real = grimp_worker.collect_edges
 
-    def spy(root: Path, packages: Sequence[PythonPackage]) -> grimp_worker.Collected:
+    def spy(
+        root: Path, packages: Sequence[PythonPackage], locations: object = None
+    ) -> grimp_worker.Collected:
         seen["path"] = list(sys.path)
         seen["link"] = Path(sys.path[0], "pkg").resolve()
         seen["names"] = sorted(entry.name for entry in Path(sys.path[0]).iterdir())
-        return real(root, packages)
+        return real(root, packages, locations)  # type: ignore[arg-type]
 
     monkeypatch.setattr(grimp_worker, "collect_edges", spy)
 

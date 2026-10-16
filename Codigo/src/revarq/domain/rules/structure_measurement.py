@@ -12,7 +12,7 @@ from typing import Final
 from revarq.domain.models.frozen_layout import FrozenLayout
 from revarq.domain.models.import_edges import UnresolvedKind
 from revarq.domain.models.repo_id import RepoId
-from revarq.domain.models.snapshot_edge_record import SnapshotEdgeKind
+from revarq.domain.models.snapshot_edge_record import SnapshotEdgeKind, SnapshotEdgeRecord
 from revarq.domain.models.snapshot_extraction import SnapshotExtraction
 from revarq.domain.models.structure_measures import StructureMeasures
 from revarq.domain.rules.snapshot_graph_builder import build_snapshot_graph
@@ -39,9 +39,11 @@ def measure_structure(  # noqa: PLR0913, PLR0917 - um insumo por fonte de medida
     first_files: Collection[str],
     extraction: SnapshotExtraction,
     pilot: PilotTimings,
+    production_loc: int | None = None,
 ) -> StructureMeasures:
     """Medidas do candidato: ``layout`` é o do último snapshot, ``extraction`` a desse snapshot.
 
+    ``production_loc`` vem de quem leu os arquivos (este módulo não toca disco).
     ``first_files`` são os arquivos rastreados do primeiro snapshot; o layout congelado é
     aplicado a eles por caminho, sem recalcular módulos.
     """
@@ -66,6 +68,28 @@ def measure_structure(  # noqa: PLR0913, PLR0917 - um insumo por fonte de medida
         extraction_seconds=pilot.extraction_seconds,
         diff_checked=pilot.diff_checked,
         diff_matches=pilot.diff_matches,
+        unparsed_files=_unparsed_production(extraction, last_files, layout),
+        modules_with_cross_edge=len(_modules_with_cross_edge(graph.edges)),
+        production_loc=production_loc,
+    )
+
+
+def _modules_with_cross_edge(edges: Iterable[SnapshotEdgeRecord]) -> set[str]:
+    """Módulos que aparecem numa aresta ``entre``: neles ``Ca + Ce > 0`` e ``I`` está definido."""
+    modules: set[str] = set()
+    for edge in edges:
+        if edge.kind is SnapshotEdgeKind.BETWEEN:
+            modules.update(m for m in (edge.source_module, edge.target_module) if m is not None)
+    return modules
+
+
+def _unparsed_production(
+    extraction: SnapshotExtraction, files: Collection[str], layout: FrozenLayout
+) -> int:
+    """Arquivos de produção (com módulo) que o extrator não conseguiu ler."""
+    tracked = frozenset(files)
+    return sum(
+        path in tracked and layout.module_of(path) is not None for path in extraction.unparsed
     )
 
 

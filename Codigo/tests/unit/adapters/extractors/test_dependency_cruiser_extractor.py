@@ -16,6 +16,7 @@ from revarq.adapters.extractors.dependency_cruiser_extractor import (
     DEFAULT_TYPESCRIPT_VERSION,
     DependencyCruiserExtractor,
 )
+from revarq.adapters.extractors.npx_prefix import npx_prefix
 from revarq.domain.errors import PermanentError
 from revarq.domain.models.file_edge import FileEdge
 from revarq.ports.command_runner import CommandResult
@@ -26,6 +27,8 @@ _ROOT = Path("/work/repo")
 _BASE_ARGS = (
     "npx",
     "--yes",
+    "--prefix",
+    npx_prefix(),
     "-p",
     "typescript@5.9.3",
     "-p",
@@ -107,7 +110,7 @@ def test_typescript_version_is_configurable() -> None:
 
     extraction = extractor.extract(_ROOT, ())
 
-    assert runner.calls[0][0][3] == "typescript@5.8.2"
+    assert "typescript@5.8.2" in runner.calls[0][0]
     assert extraction.tool == "dependency-cruiser 18.5.0 (typescript 5.8.2)"
 
 

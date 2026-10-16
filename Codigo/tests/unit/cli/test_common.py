@@ -219,3 +219,22 @@ def test_single_step_is_silent_without_options(capsys: pytest.CaptureFixture[str
     single_step("consolidate", lambda: None).run(StageOptions())
 
     assert capsys.readouterr().err == ""
+
+
+def test_jobs_zero_in_the_toml_asks_the_container_for_the_automatic_count(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stage = FakeStage()
+    container = install_fake_container(monkeypatch, stage, jobs=0)
+    container.automatic_jobs = 7
+
+    assert _run([]) == 0
+    assert stage.options.jobs == 7
+
+
+def test_the_jobs_option_beats_the_automatic_count(monkeypatch: pytest.MonkeyPatch) -> None:
+    stage = FakeStage()
+    install_fake_container(monkeypatch, stage, jobs=0)
+
+    assert _run(["--jobs", "2"]) == 0
+    assert stage.options.jobs == 2

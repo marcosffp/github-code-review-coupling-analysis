@@ -14,6 +14,7 @@ from revarq.adapters.storage.schemas.candidates_decision import (
     RAW_EVIDENCE_SCHEMA,
 )
 from revarq.adapters.storage.schemas.funnel_event import FUNNEL_EVENT_SCHEMA
+from revarq.adapters.storage.schemas.pull_requests import PULL_REQUESTS_SCHEMA
 from revarq.adapters.storage.schemas.repos import REPOS_SCHEMA
 from revarq.application.funnel_v13.walk import FunnelWalk
 from revarq.application.selection.structure_probe import StructureProbe
@@ -34,6 +35,7 @@ from revarq.domain.models.repo_id import RepoId
 from revarq.domain.models.repository_metadata import RepositoryMetadata
 from revarq.domain.models.sha import Sha
 from revarq.domain.models.structure_measures import StructureAssessment
+from revarq.domain.rules.hash_partition import hash_slot
 from revarq.factories.container import Container, ContainerOverrides
 from tests.fakes.app_config_builders import EXAMPLE_CONFIG
 from tests.fakes.builders import pull_request
@@ -85,7 +87,9 @@ class _Info:
 
 
 class _Counts:
-    def merged_count_between(self, repo: RepoId, start: datetime, end: datetime) -> int:
+    def merged_count_between(
+        self, repo: RepoId, start: datetime, end: datetime, base_branch: str | None = None
+    ) -> int:
         return 2000
 
 
@@ -285,10 +289,11 @@ def test_the_same_defect_in_every_unit_aborts_the_walk_instead_of_burning_the_li
 
 
 class _Discarding:
-    """Descarta 10 PRs de cada 40, como uma fonte que registrou anomalias com ``failure``."""
+    """Descarta 10 de cada 30 PRs, mas só de um repositório (``bad``)."""
 
-    def __init__(self) -> None:
+    def __init__(self, bad: str) -> None:
         self.activity: ThreadActivity | None = None
+        self._bad = bad
 
     def merged_between(
         self,
@@ -300,22 +305,53 @@ class _Discarding:
         known: Collection[int] = (),
     ) -> tuple[PullRequest, ...]:
         assert self.activity is not None
-        for _ in range(10):
-            self.activity.count_discard()
+        if repo.value == self._bad:
+            for _ in range(10):
+                self.activity.count_discard()
         return _PullRequests().merged_between(repo, base_branch, start, end)
 
 
-def test_more_than_five_percent_of_pull_requests_discarded_fails_the_unit(tmp_path: Path) -> None:
-    config = _config(tmp_path, "target_approved = 2")
-    discarding = _Discarding()
+def test_a_repository_with_too_many_discards_fails_alone_and_does_not_stop_the_walk(
+    tmp_path: Path,
+) -> None:
+    config = _config(tmp_path, "target_approved = 3")
+    discarding = _Discarding("acme__py-00")
     overrides = replace(_overrides(_Search(6)), pull_requests=discarding)
 
     with Container(config, {}, overrides) as container:
         discarding.activity = container.activity
         summary = container.select_repositories().run(StageOptions())
+        decisions = {
+            d.repo_id.value: d
+            for d in container.storage.reader(CANDIDATE_DECISION_SCHEMA, "P1").read_all()
+        }
 
-    assert summary.has_failures
-    assert not any("approved" in unit for unit in summary.completed)
+    assert not summary.has_failures
+    bad = decisions.get("acme__py-00")
+    if bad is not None:  # a ordem por hash decide se ele entrou no prefixo
+        assert bad.rq1 is Decision.NAO_DETERMINADO
+        assert bad.attempts == 2  # o passe final tentou de novo
+        assert bad.persistent_failure
+    assert sum(d.approved for d in decisions.values()) == 3
+
+
+def test_every_unit_discarding_too_much_is_a_systematic_defect_and_aborts(tmp_path: Path) -> None:
+    config = _config(tmp_path, "target_approved = 30")
+
+    class _AlwaysDiscarding(_Discarding):
+        def merged_between(self, repo: RepoId, *args: object, **kwargs: object):  # type: ignore[no-untyped-def]
+            assert self.activity is not None
+            for _ in range(10):
+                self.activity.count_discard()
+            return _PullRequests().merged_between(repo, *args, **kwargs)  # type: ignore[arg-type]
+
+    discarding = _AlwaysDiscarding("")
+    overrides = replace(_overrides(_Search(30)), pull_requests=discarding)
+
+    with Container(config, {}, overrides) as container:
+        discarding.activity = container.activity
+        with pytest.raises(FailFastAbort):
+            container.select_repositories().run(StageOptions())
 
 
 def test_every_row_the_walk_writes_carries_the_run_stamp(tmp_path: Path) -> None:
@@ -348,3 +384,78 @@ def test_the_execution_id_survives_a_restart(tmp_path: Path) -> None:
     with Container(config, {}, _overrides(_Search(6))) as second:
         assert second.stamp.execution_id == first_id  # a mesma coleta
         assert second.run_id != first_run  # outro processo
+
+
+def test_a_stop_before_the_target_leaves_the_resolved_prefix_in_the_roster(
+    tmp_path: Path,
+) -> None:
+    config = _config(tmp_path, "target_approved = 30")
+    overrides = replace(_overrides(_Search(6)), pull_requests=_PullRequests())
+
+    with Container(config, {}, overrides) as container:
+        container.select_repositories().run(StageOptions())
+        stored = [
+            record
+            for member in config.run.members
+            for record in container.storage.reader(REPOS_SCHEMA, member.value).read_all()
+        ]
+
+    assert len(stored) == 12  # a lista acabou antes da meta: todos os aprovados ficam
+
+
+def test_the_walk_archives_every_pull_request_it_harvests(tmp_path: Path) -> None:
+    config = _config(tmp_path, "target_approved = 2")
+
+    with Container(config, {}, _overrides(_Search(4))) as container:
+        container.select_repositories().run(StageOptions())
+        rows = container.storage.reader(PULL_REQUESTS_SCHEMA, "P1").read_all()
+        decisions = container.storage.reader(CANDIDATE_DECISION_SCHEMA, "P1").read_all()
+
+    approved = {d.repo_id for d in decisions if d.rq1 is Decision.ELEGIVEL}
+    assert len(approved) == 2
+    assert {row.repo_id for row in rows} >= approved
+    per_repo = {repo: [r for r in rows if r.repo_id == repo] for repo in approved}
+    assert all(len(prs) == 30 for prs in per_repo.values())  # os 30 PRs do falso, sem repetição
+
+
+_PARTITION = (
+    'split = "hash"\npartition_salt = "sal-de-teste"\nown_partition = true\ntarget_approved = 8'
+)
+_MEMBERS = 'members = ["P1", "P2"]'
+
+
+def test_a_partitioned_walk_evaluates_only_the_slice_of_its_member(tmp_path: Path) -> None:
+    config = _config(tmp_path, _PARTITION, run=_MEMBERS)
+    search = _Search(20)
+
+    with Container(config, {}, _overrides(search)) as container:
+        container.select_repositories().run(StageOptions())
+        decisions = container.storage.reader(CANDIDATE_DECISION_SCHEMA, "P1").read_all()
+
+    assert decisions
+    assert all(hash_slot("sal-de-teste", d.repo_id.value, 2) == 0 for d in decisions)
+    approved = [d for d in decisions if d.rq1 is Decision.ELEGIVEL]
+    assert len(approved) == 5  # ceil(8 / 2 x 1,25)
+
+
+def test_the_two_slices_do_not_overlap_and_positions_are_the_global_ones(tmp_path: Path) -> None:
+    seen: dict[str, dict[str, int]] = {}
+    for member in ("P1", "P2"):
+        (tmp_path / member).mkdir()
+        config = _config(tmp_path / member, _PARTITION, run=_MEMBERS)
+        config = replace(config, run=replace(config.run, member=Member(member)))
+        with Container(config, {}, _overrides(_Search(20))) as container:
+            container.select_repositories().run(StageOptions())
+            rows = container.storage.reader(CANDIDATE_DECISION_SCHEMA, member).read_all()
+        seen[member] = {d.repo_id.value: d.position for d in rows}
+
+    assert seen["P1"]
+    assert seen["P2"]
+    assert not set(seen["P1"]) & set(seen["P2"])
+    positions = [*seen["P1"].values(), *seen["P2"].values()]
+    assert len(positions) == len(set(positions))  # nenhuma posição global repetida entre máquinas
+
+
+def test_own_partition_requires_the_salt(tmp_path: Path) -> None:
+    with pytest.raises(ConfigurationError, match="partition_salt"):
+        _config(tmp_path, "own_partition = true", run=_MEMBERS)

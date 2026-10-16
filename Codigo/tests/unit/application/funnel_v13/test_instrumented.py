@@ -88,3 +88,13 @@ def test_asking_for_the_same_stage_again_adds_the_cost_instead_of_replacing_it()
     cost = evidence.costs["t6"]
     assert cost.graphql_requests == 6
     assert cost.finished_at - cost.started_at == timedelta(seconds=4)
+
+
+def test_the_joined_duration_ignores_the_time_between_the_two_calls() -> None:
+    evidence, _, clock = _setup()
+
+    evidence.merged_pr_count()  # 2 s
+    clock.advance(500)  # o funil fez outra etapa entre as duas consultas
+    evidence.merged_pr_count()  # 2 s
+
+    assert evidence.costs["t6"].seconds == 4.0

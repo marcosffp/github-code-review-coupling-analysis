@@ -42,6 +42,7 @@ class FunnelDecisionRecord:
     rq4: Decision
     failed_criterion: str | None
     attempts: int = 1
+    database_id: int | None = None
     execution_id: str = UNKNOWN_STAMP.execution_id
     run_id: str = UNKNOWN_STAMP.run_id
     commit_revarq: str = UNKNOWN_STAMP.commit_revarq

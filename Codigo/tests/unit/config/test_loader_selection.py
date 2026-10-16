@@ -64,6 +64,7 @@ def test_selection_protocol_keys_are_loaded(tmp_path: Path) -> None:
     [
         ('mode = "other"', r"selection\.mode"),
         ('split = "random"', r"selection\.split"),
+        ('split = "hash"', r"selection\.partition_salt"),
         ("min_parsed_ratio = 2.0", r"selection: min_parsed_ratio"),
         ('list_dates = ["2026-03-04", "2026-01-02"]', r"selection\.list_dates"),
         ('list_dates = ["nope"]', r"selection\.list_dates"),
@@ -130,3 +131,9 @@ def test_preflight_section_is_optional_and_loaded(tmp_path: Path) -> None:
     assert preflight.expected_config_hash == "abc"
     assert preflight.expected_bots_hash is None
     assert preflight.accounts_registry == (tmp_path / "contas.csv").resolve()
+
+
+def test_hash_split_reads_the_partition_salt(tmp_path: Path) -> None:
+    selection = load_config(_write(tmp_path, 'split = "hash"\npartition_salt = "abc"')).selection
+
+    assert (selection.split, selection.partition_salt) == ("hash", "abc")
