@@ -31,6 +31,7 @@ from revarq.adapters.preflight.github_account_probe import GitHubAccountProbe
 from revarq.adapters.progress.record_progress_store import RecordProgressStore
 from revarq.adapters.qc.csv_collection_qc_store import CsvCollectionQcStore
 from revarq.adapters.qc.json_run_metadata_store import JsonRunMetadataStore
+from revarq.adapters.run_logging.activity_run_logger import ActivityRunLogger
 from revarq.adapters.run_logging.file_run_logger import FileRunLogger
 from revarq.adapters.runner.subprocess_bytes_runner import SubprocessBytesRunner
 from revarq.adapters.runner.subprocess_runner import SubprocessRunner
@@ -97,6 +98,8 @@ from revarq.application.funnel_v13.evidence import (
     GitHubCandidateEvidence,
     structural_from_assessment,
 )
+from revarq.application.funnel_v13.fail_fast import FailFastGuard
+from revarq.application.funnel_v13.guarded import DiscardGuardEvidence
 from revarq.application.funnel_v13.instrumented import InstrumentedEvidence
 from revarq.application.funnel_v13.ledger import EvidenceLedger, RecordingEvidence
 from revarq.application.funnel_v13.monitoring import MonitoringReport, build_report
@@ -383,9 +386,14 @@ class Container:
             client=self._open_http(),
             metrics=self._metrics,
             accounts=self._token_accounts(tokens),
-            activity=self._activity,
+            activity=self.activity,
         )
-        return GitHubSourceFactory(github, client, self.logger, self.search_tally)
+        return GitHubSourceFactory(
+            github,
+            client,
+            ActivityRunLogger(self.logger, self.activity.count_discard),
+            self.search_tally,
+        )
 
     @cached_property
     def search_tally(self) -> SearchTally:
@@ -478,6 +486,7 @@ class Container:
             members=config.run.members,
             run_id=self.run_id,
             now=self.clock.now,
+            guard=self._guard,
         )
 
     def _candidate_lists(self) -> CandidateLists:
@@ -527,8 +536,9 @@ class Container:
                 self._ai_agents,
                 lambda prs: structural_from_assessment(measurer.measure(prs)),
             )
-            recording = RecordingEvidence(evidence, repo, ledger, self.clock.now)
-            measured = InstrumentedEvidence(recording, self._activity, self.clock.now)
+            guarded = DiscardGuardEvidence(evidence, repo, self.activity, self._guard)
+            recording = RecordingEvidence(guarded, repo, ledger, self.clock.now)
+            measured = InstrumentedEvidence(recording, self.activity, self.clock.now)
             verdict = evaluate_candidate(measured, thresholds)
             return replace(verdict, costs=measured.costs)
 
@@ -1024,7 +1034,12 @@ class Container:
         return uuid.uuid4().hex
 
     @cached_property
-    def _activity(self) -> ThreadActivity:
+    def _guard(self) -> FailFastGuard:
+        return FailFastGuard()
+
+    @cached_property
+    def activity(self) -> ThreadActivity:
+        """Pedidos, esperas e descartes de cada thread, que o funil atribui ao candidato."""
         return ThreadActivity()
 
     def monitoring_report(self, hours_left: float | None = None) -> MonitoringReport:

@@ -45,7 +45,11 @@ _SEVERITY: Final = {
 
 @dataclass(frozen=True, slots=True)
 class StageCost:
-    """O que uma etapa custou ao candidato, medido na thread que a executou."""
+    """O que uma etapa custou ao candidato, medido na thread que a executou.
+
+    ``discarded`` são as entidades descartadas e registradas durante a etapa e ``kept`` as que
+    ela devolveu (só a coleta de PRs preenche ``kept``).
+    """
 
     started_at: datetime
     finished_at: datetime
@@ -54,6 +58,8 @@ class StageCost:
     rest_requests: int = 0
     search_requests: int = 0
     rate_limit_wait_seconds: float = 0.0
+    discarded: int = 0
+    kept: int = 0
 
     def __post_init__(self) -> None:
         require_aware(self.started_at, "started_at")
@@ -66,6 +72,8 @@ class StageCost:
             "rest_requests",
             "search_requests",
             "rate_limit_wait_seconds",
+            "discarded",
+            "kept",
         ):
             require_non_negative(getattr(self, name), name)
 

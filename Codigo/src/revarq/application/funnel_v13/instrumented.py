@@ -49,15 +49,20 @@ class InstrumentedEvidence:
         return self._measured("t6", self._inner.merged_pr_count)
 
     def harvest(self) -> PullRequestHarvest:
-        return self._measured("harvest", self._inner.harvest)
+        return self._measured("harvest", self._inner.harvest, kept=lambda value: value.total)
 
     def structure(self) -> StructuralMeasures:
         return self._measured("structure", self._inner.structure)
 
-    def _measured[T](self, stage: str, call: Callable[[], T]) -> T:
+    def _measured[T](
+        self, stage: str, call: Callable[[], T], kept: Callable[[T], int] | None = None
+    ) -> T:
         started, cpu_before, before = self._now(), self._cpu(), self._activity.snapshot()
+        kept_items = 0
         try:
-            return call()
+            value = call()
+            kept_items = 0 if kept is None else kept(value)
+            return value
         finally:
             spent = self._activity.snapshot().minus(before)
             this = StageCost(
@@ -68,6 +73,8 @@ class InstrumentedEvidence:
                 spent.rest_requests,
                 spent.search_requests,
                 max(spent.rate_limit_wait_seconds, 0.0),
+                max(spent.discarded, 0),
+                kept_items,
             )
             before_cost = self._costs.get(stage)
             self._costs[stage] = this if before_cost is None else _joined(before_cost, this)
@@ -83,4 +90,6 @@ def _joined(first: StageCost, second: StageCost) -> StageCost:
         first.rest_requests + second.rest_requests,
         first.search_requests + second.search_requests,
         first.rate_limit_wait_seconds + second.rate_limit_wait_seconds,
+        first.discarded + second.discarded,
+        first.kept + second.kept,
     )

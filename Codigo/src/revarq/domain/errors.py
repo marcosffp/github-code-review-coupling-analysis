@@ -3,6 +3,7 @@
 __all__ = [
     "ConfigurationError",
     "ContractViolation",
+    "FailFastAbort",
     "PermanentError",
     "RepositoryUnavailable",
     "RevarqError",
@@ -33,3 +34,10 @@ class ContractViolation(RevarqError):
 class ConfigurationError(RevarqError):
     """Configuração inválida ou ausente."""
 
+
+class FailFastAbort(RevarqError):
+    """O fail-fast interrompeu a etapa: o mesmo defeito técnico se repete (seção 8.1).
+
+    Não é transitório nem permanente de uma unidade: derruba a etapa inteira, para que o
+    defeito de código seja corrigido antes de gastar mais cota. A retomada é idempotente.
+    """

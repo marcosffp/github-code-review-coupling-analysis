@@ -1,10 +1,12 @@
 import re
 from collections.abc import Collection
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
+from revarq.adapters.github.http.thread_activity import ThreadActivity
 from revarq.adapters.storage.schemas.candidates_decision import (
     CANDIDATE_DECISION_SCHEMA,
     CANDIDATE_EVALUATION_SCHEMA,
@@ -17,7 +19,7 @@ from revarq.application.stage_options import StageOptions
 from revarq.application.stages.select_repositories import SelectRepositories
 from revarq.config.app_config import AppConfig
 from revarq.config.loader import load_config
-from revarq.domain.errors import ConfigurationError
+from revarq.domain.errors import ConfigurationError, FailFastAbort, PermanentError
 from revarq.domain.funnel.states import Decision, Rq
 from revarq.domain.models.candidate_list_entry import CandidateQuery
 from revarq.domain.models.changed_file import ChangedFile
@@ -246,3 +248,69 @@ def test_the_walk_writes_one_event_per_stage_and_the_monitoring_report(tmp_path:
     assert report.target == 2
     assert report.discovered == 12
     assert "2/2 approved" in report.render()
+
+
+class _BrokenPullRequests:
+    """Reproduz a v2: toda consulta de PRs falha com o mesmo defeito de GraphQL."""
+
+    def merged_between(
+        self,
+        repo: RepoId,
+        base_branch: str,
+        start: datetime,
+        end: datetime,
+        *,
+        known: Collection[int] = (),
+    ) -> tuple[PullRequest, ...]:
+        raise PermanentError(f"{repo.value}: Expected NAME, actual: RCURLY at {len(repo.value)}")
+
+
+def _run_walk(container: Container) -> None:
+    container.select_repositories().run(StageOptions())
+
+
+def test_the_same_defect_in_every_unit_aborts_the_walk_instead_of_burning_the_list(
+    tmp_path: Path,
+) -> None:
+    config = _config(tmp_path, "target_approved = 30")  # o lote tem mais de 5 unidades
+    overrides = replace(_overrides(_Search(30)), pull_requests=_BrokenPullRequests())
+
+    with (
+        Container(config, {}, overrides) as container,
+        pytest.raises(FailFastAbort, match="same error"),
+    ):
+        _run_walk(container)
+
+
+class _Discarding:
+    """Descarta 10 PRs de cada 40, como uma fonte que registrou anomalias com ``failure``."""
+
+    def __init__(self) -> None:
+        self.activity: ThreadActivity | None = None
+
+    def merged_between(
+        self,
+        repo: RepoId,
+        base_branch: str,
+        start: datetime,
+        end: datetime,
+        *,
+        known: Collection[int] = (),
+    ) -> tuple[PullRequest, ...]:
+        assert self.activity is not None
+        for _ in range(10):
+            self.activity.count_discard()
+        return _PullRequests().merged_between(repo, base_branch, start, end)
+
+
+def test_more_than_five_percent_of_pull_requests_discarded_fails_the_unit(tmp_path: Path) -> None:
+    config = _config(tmp_path, "target_approved = 2")
+    discarding = _Discarding()
+    overrides = replace(_overrides(_Search(6)), pull_requests=discarding)
+
+    with Container(config, {}, overrides) as container:
+        discarding.activity = container.activity
+        summary = container.select_repositories().run(StageOptions())
+
+    assert summary.has_failures
+    assert not any("approved" in unit for unit in summary.completed)

@@ -6,10 +6,11 @@ from datetime import datetime, timedelta
 from typing import Final
 
 from revarq.application.funnel_v13.evaluator import CandidateVerdict
+from revarq.application.funnel_v13.fail_fast import FailFastGuard, error_class
 from revarq.application.funnel_v13.monitoring import build_report
 from revarq.application.stage_options import StageOptions
 from revarq.application.unit_of_work import RunSummary, UnitOfWorkRunner
-from revarq.domain.errors import ContractViolation
+from revarq.domain.errors import ContractViolation, PermanentError, TransientError
 from revarq.domain.funnel.events import STAGES, FunnelEventRecord, event_result, stage_outcomes
 from revarq.domain.funnel.global_order import global_order, prefix_stop
 from revarq.domain.funnel.records import (
@@ -17,7 +18,7 @@ from revarq.domain.funnel.records import (
     CriterionEvaluationRecord,
     FunnelDecisionRecord,
 )
-from revarq.domain.funnel.states import Rq
+from revarq.domain.funnel.states import CriterionState, Rq
 from revarq.domain.models.language import Language
 from revarq.domain.models.member import Member
 from revarq.domain.models.repo_id import RepoId
@@ -122,6 +123,7 @@ class FunnelWalk:
         members: Sequence[Member],
         run_id: str,
         now: Callable[[], datetime],
+        guard: FailFastGuard | None = None,
     ) -> None:
         if target < 1:
             raise ContractViolation(f"target must be at least 1, got {target}")
@@ -134,6 +136,7 @@ class FunnelWalk:
         self._target = target
         self._members = tuple(members)
         self._run_id = run_id
+        self._guard = guard or FailFastGuard()
         self._now = now
         self._rounds: dict[RepoId, int] = {}
         self._discovered = 0
@@ -202,7 +205,12 @@ class FunnelWalk:
         )
 
     def _work(self, repo: RepoId, language: Language, position: int, *, attempts: int) -> None:
-        verdict = self._evaluate(repo, language)
+        try:
+            verdict = self._evaluate(repo, language)
+        except (TransientError, PermanentError) as error:
+            self._guard.observe(error_class(type(error).__name__, str(error)))
+            raise
+        self._guard.observe(_technical_class(verdict))
         rq1, failed = verdict.decisions[Rq.RQ1]
         record = FunnelDecisionRecord(
             repo,
@@ -325,6 +333,15 @@ class FunnelWalk:
             f"roster: {len(approved)} approved; "
             + ", ".join(f"{m.value}={len(shares[m])}" for m in self._members)
         )
+
+
+def _technical_class(verdict: CandidateVerdict) -> str | None:
+    """A classe do primeiro critério com falha técnica, ou ``None`` se nenhum falhou."""
+    for outcomes in verdict.outcomes.values():
+        for outcome in outcomes.values():
+            if outcome.state in (CriterionState.FALHA, CriterionState.FALHA_PERSISTENTE):
+                return error_class("FALHA", f"{outcome.code} {outcome.detail}")
+    return None
 
 
 def _states(decisions: Mapping[RepoId, FunnelDecisionRecord]) -> dict[str, str | None]:

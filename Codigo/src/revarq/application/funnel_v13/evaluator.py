@@ -91,7 +91,9 @@ def _guarded(step: Callable[[_PerRq], None], per_rq: _PerRq, code: str) -> None:
     except RepositoryUnavailable:
         _put_all(per_rq, evaluate_t1(is_fork=False, is_mirror=False, unavailable=True))
     except TransientError as error:
-        failure = CriterionOutcome(code, CriterionState.FALHA, f"transient failure: {error}")
+        failure = CriterionOutcome(
+            code, CriterionState.FALHA, f"transient failure ({type(error).__name__}): {error}"
+        )
         _put_all(per_rq, failure)
 
 
