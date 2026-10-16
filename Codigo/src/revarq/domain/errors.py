@@ -3,7 +3,6 @@
 __all__ = [
     "ConfigurationError",
     "ContractViolation",
-    "ListExhausted",
     "PermanentError",
     "RepositoryUnavailable",
     "RevarqError",
@@ -34,6 +33,3 @@ class ContractViolation(RevarqError):
 class ConfigurationError(RevarqError):
     """Configuração inválida ou ausente."""
 
-
-class ListExhausted(PermanentError):
-    """A lista de candidatos acabou antes de a meta de aceitos por linguagem ser atingida."""

@@ -5,9 +5,9 @@ import pytest
 
 from revarq.config.loader import load_config
 from revarq.config.selection_config import SelectionConfig, SelectionMode
-from revarq.domain.criteria.funnel_thresholds import FunnelThresholds
 from revarq.domain.criteria.structure_thresholds import StructureThresholds
 from revarq.domain.errors import ConfigurationError
+from revarq.domain.funnel.thresholds import FunnelV13Thresholds
 from tests.fakes.app_config_builders import EXAMPLE_CONFIG
 
 
@@ -26,32 +26,36 @@ def test_selection_defaults_follow_the_protocol(tmp_path: Path) -> None:
     selection = load_config(_write(tmp_path)).selection
 
     assert selection.mode is None
-    assert selection.target_per_language == 25
+    assert selection.target_approved == 1000
+    assert selection.list_min_stars == 50
+    assert selection.list_max_stars is None
     assert selection.split == "round_robin"
     assert selection.list_dates == ()
     assert selection.excluded_repos_file is None
-    assert selection.thresholds == FunnelThresholds()
+    assert selection.thresholds == FunnelV13Thresholds()
     assert selection.structure == StructureThresholds()
     assert selection.pilot_prs == 20
 
 
 def test_selection_protocol_keys_are_loaded(tmp_path: Path) -> None:
     extra = (
-        'mode = "pilot"\ntarget_per_language = 5\n'
+        'mode = "pilot"\ntarget_approved = 5\n'
+        "list_max_stars = 49\n"
         'list_dates = ["2026-01-02", "2026-03-04"]\n'
         'excluded_repos_file = "../Artefatos/x.csv"\n'
-        'min_window_prs = 500\nmax_bot_ratio = 0.3\nexcluded_words = ["foo"]'
+        "min_merged_prs = 25\nmin_parsed_ratio = 0.8\npushed_since = 2023-08-01"
     )
 
     selection = load_config(_write(tmp_path, extra)).selection
 
     assert selection.mode is SelectionMode.PILOT
-    assert selection.target_per_language == 5
+    assert selection.target_approved == 5
+    assert selection.list_max_stars == 49
     assert selection.list_dates == (date(2026, 1, 2), date(2026, 3, 4))
     assert selection.excluded_repos_file == (tmp_path / "Artefatos" / "x.csv").resolve()
-    assert selection.thresholds.min_window_prs == 500
-    assert selection.thresholds.max_bot_ratio == 0.3
-    assert selection.thresholds.excluded_words == ("foo",)
+    assert selection.thresholds.min_merged_prs == 25
+    assert selection.thresholds.min_parsed_ratio == 0.8
+    assert selection.thresholds.pushed_since == date(2023, 8, 1)
 
 
 @pytest.mark.parametrize(
@@ -59,7 +63,7 @@ def test_selection_protocol_keys_are_loaded(tmp_path: Path) -> None:
     [
         ('mode = "other"', r"selection\.mode"),
         ('split = "random"', r"selection\.split"),
-        ("max_bot_ratio = 2.0", r"selection: max_bot_ratio"),
+        ("min_parsed_ratio = 2.0", r"selection: min_parsed_ratio"),
         ('list_dates = ["2026-03-04", "2026-01-02"]', r"selection\.list_dates"),
         ('list_dates = ["nope"]', r"selection\.list_dates"),
     ],

@@ -38,11 +38,12 @@ from revarq.adapters.storage.contract_loader import CsvContractLoader
 from revarq.adapters.storage.excluded_repos_loader import load_excluded_repos
 from revarq.adapters.storage.pull_request_store import StoragePullRequestStore
 from revarq.adapters.storage.schema import Schema
-from revarq.adapters.storage.schemas.candidate_structure import CANDIDATE_STRUCTURE_SCHEMA
 from revarq.adapters.storage.schemas.candidates import CANDIDATES_SCHEMA
-from revarq.adapters.storage.schemas.candidates_funnel import CANDIDATE_FUNNEL_SCHEMA
+from revarq.adapters.storage.schemas.candidates_decision import (
+    CANDIDATE_DECISION_SCHEMA,
+    CANDIDATE_EVALUATION_SCHEMA,
+)
 from revarq.adapters.storage.schemas.candidates_list import CANDIDATE_LIST_SCHEMA
-from revarq.adapters.storage.schemas.candidates_rejected import CANDIDATE_REJECTIONS_SCHEMA
 from revarq.adapters.storage.schemas.coupling import COUPLING_SCHEMA
 from revarq.adapters.storage.schemas.deltas import DELTAS_SCHEMA
 from revarq.adapters.storage.schemas.diff_local import DIFF_LOCAL_SCHEMA
@@ -86,23 +87,20 @@ from revarq.adapters.vcs.git.git_cli_checkout import GitCliCheckout
 from revarq.adapters.vcs.git.network_gate import NetworkGate
 from revarq.adapters.vcs.git.resilient_checkout import ResilientCheckout
 from revarq.application.eligibility_chain import eligibility_chain
+from revarq.application.funnel_v13.evaluator import CandidateVerdict, evaluate_candidate
+from revarq.application.funnel_v13.evidence import (
+    GitHubCandidateEvidence,
+    structural_from_assessment,
+)
+from revarq.application.funnel_v13.walk import CandidateLists, Evaluate, FunnelWalk, WalkStores
 from revarq.application.release_lookup import ReleaseLookup
 from revarq.application.roster import RepositoryRoster
 from revarq.application.run_metadata_recorder import RunMetadataRecorder
 from revarq.application.selection.candidate_list import CandidateListBuilder, candidate_query
 from revarq.application.selection.candidate_structure import CandidateStructureAssessor
 from revarq.application.selection.draw import DrawRepositories
-from revarq.application.selection.funnel_criteria import funnel_criteria
-from revarq.application.selection.funnel_evaluation import FunnelEvaluation, evaluate_funnel
-from revarq.application.selection.funnel_github_evidence import GitHubFunnelEvidence
 from revarq.application.selection.github_evidence import GitHubEvidence
 from revarq.application.selection.selection_criteria import selection_criteria
-from revarq.application.selection.shuffled_walk import (
-    CandidateLists,
-    Evaluate,
-    ShuffledWalk,
-    WalkStores,
-)
 from revarq.application.selection.structure_measurer import StructureMeasurer
 from revarq.application.snapshot_source import SnapshotSource
 from revarq.application.stages.aggregate_coupling import AggregateCoupling, CouplingInputs
@@ -425,7 +423,7 @@ class Container:
             if record.stage == stage and record.status is ProgressStatus.FAILURE
         }
 
-    def select_repositories(self) -> SelectRepositories | ShuffledWalk:
+    def select_repositories(self) -> SelectRepositories | FunnelWalk:
         """O percurso do protocolo (modo ``protocol``) ou o sorteio do piloto (modo ``pilot``)."""
         if self._selection_mode() is SelectionMode.PROTOCOL:
             return self._shuffled_walk()
@@ -437,28 +435,26 @@ class Container:
         study_configured = self._config.study.window_end is not None
         return self._config.selection.resolved_mode(study_configured)
 
-    def _shuffled_walk(self) -> ShuffledWalk:
+    def _shuffled_walk(self) -> FunnelWalk:
         config = self._config
         grid = config.study.grid()  # a configuração é conferida antes dos tokens
         stores = WalkStores(
-            candidates=self._writer(CANDIDATES_SCHEMA),
-            candidate_reader=self._reader(CANDIDATES_SCHEMA),
-            funnel=self._writer(CANDIDATE_FUNNEL_SCHEMA),
-            structure=self._writer(CANDIDATE_STRUCTURE_SCHEMA),
-            rejections=self._writer(CANDIDATE_REJECTIONS_SCHEMA),
+            decisions=self._writer(CANDIDATE_DECISION_SCHEMA),
+            decision_reader=self._reader(CANDIDATE_DECISION_SCHEMA),
+            evaluations=self._writer(CANDIDATE_EVALUATION_SCHEMA),
             repositories={
                 member: _synchronized_writer(self.storage.writer(REPOS_SCHEMA, member.value))
                 for member in config.run.members
             },
         )
-        return ShuffledWalk(
+        return FunnelWalk(
             self._candidate_lists(),
             self._funnel_evaluator(grid),
             stores,
-            SeededSampler(config.run.seed),
             self.progress,
             self.logger,
-            target=config.selection.target_per_language,
+            seed=config.run.seed,
+            target=config.selection.target_approved,
             members=config.run.members,
         )
 
@@ -471,10 +467,11 @@ class Container:
         )
 
         def lists() -> list[Mapping[Language, tuple[RepoId, ...]]]:
-            now = self.clock.now()
-            query = candidate_query(now, selection.list_min_stars, selection.thresholds)
+            query = candidate_query(
+                selection.list_min_stars, selection.list_max_stars, selection.thresholds
+            )
             versions: list[Mapping[Language, tuple[RepoId, ...]]] = []
-            for day in selection.list_dates or (now.date(),):
+            for day in selection.list_dates or (self.clock.now().date(),):
                 suffix = day.isoformat()
                 reader = self.storage.reader(CANDIDATE_LIST_SCHEMA, suffix)
                 writer = self.storage.writer(CANDIDATE_LIST_SCHEMA, suffix)
@@ -487,30 +484,25 @@ class Container:
         """Avalia um candidato pelo funil; as fontes são resolvidas aqui, antes das threads."""
         selection = self._config.selection
         info, counts = self._info_source, self._merged_counts
-        pull_requests, commits = self._pull_request_source, self._commit_activity
-        excluded = load_excluded_repos(selection.excluded_repos_file)
-        criteria = funnel_criteria(selection.thresholds, selection.structure)
+        pull_requests = self._pull_request_source
+        thresholds = selection.thresholds
         assessor = self._structure_assessor
         window_commits = self._window_commit_source
 
-        def evaluate(repo: RepoId, language: Language) -> FunnelEvaluation:
-            evidence = GitHubFunnelEvidence(
+        def evaluate(repo: RepoId, language: Language) -> CandidateVerdict:
+            measurer = StructureMeasurer(
+                repo, language, grid, window_commits, assessor.assess, selection.pilot_prs
+            )
+            evidence = GitHubCandidateEvidence(
                 repo,
                 info,
                 counts,
                 pull_requests,
-                commits,
-                self.clock,
-                grid=grid,
-                bots=self._bots,
-                ai_agents=self._ai_agents,
-                excluded=excluded,
-                low_window_prs=selection.thresholds.low_window_prs,
-                structure=StructureMeasurer(
-                    repo, language, grid, window_commits, assessor.assess, selection.pilot_prs
-                ),
+                self._bots,
+                self._ai_agents,
+                lambda prs: structural_from_assessment(measurer.measure(prs)),
             )
-            return evaluate_funnel(repo, language, evidence, criteria)
+            return evaluate_candidate(evidence, thresholds)
 
         return evaluate
 

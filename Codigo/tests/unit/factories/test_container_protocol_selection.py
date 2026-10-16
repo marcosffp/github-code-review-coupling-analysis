@@ -1,20 +1,23 @@
 import re
 from collections.abc import Collection
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
-from revarq.adapters.storage.schemas.candidate_structure import CANDIDATE_STRUCTURE_SCHEMA
-from revarq.adapters.storage.schemas.candidates_rejected import CANDIDATE_REJECTIONS_SCHEMA
+from revarq.adapters.storage.schemas.candidates_decision import (
+    CANDIDATE_DECISION_SCHEMA,
+    CANDIDATE_EVALUATION_SCHEMA,
+)
 from revarq.adapters.storage.schemas.repos import REPOS_SCHEMA
-from revarq.application.selection.shuffled_walk import ShuffledWalk
+from revarq.application.funnel_v13.walk import FunnelWalk
 from revarq.application.selection.structure_probe import StructureProbe
 from revarq.application.stage_options import StageOptions
 from revarq.application.stages.select_repositories import SelectRepositories
 from revarq.config.app_config import AppConfig
 from revarq.config.loader import load_config
-from revarq.domain.errors import ConfigurationError, ListExhausted
+from revarq.domain.errors import ConfigurationError
+from revarq.domain.funnel.states import Decision, Rq
 from revarq.domain.models.candidate_list_entry import CandidateQuery
 from revarq.domain.models.changed_file import ChangedFile
 from revarq.domain.models.commit_counts import CommitCounts
@@ -30,18 +33,19 @@ from revarq.factories.container import Container, ContainerOverrides
 from tests.fakes.app_config_builders import EXAMPLE_CONFIG
 from tests.fakes.builders import pull_request
 from tests.fakes.fake_clock import FakeClock
-from tests.fakes.fake_funnel_evidence import passing_metadata
 from tests.fakes.scenario import Scenario
 from tests.fakes.structure_builders import structure_measures
 
-_RELAXED = """
-min_window_prs = 0
-min_median_reviewed_per_window = 0
-max_low_window_fraction = 1.0
-min_human_review_ratio = 0.0
-min_inline_ratio = 0.0
-min_conforming_merge_ratio = 0.0
-"""
+
+def passing_metadata(repo_id: RepoId) -> RepositoryMetadata:
+    return RepositoryMetadata(
+        repo_id=repo_id,
+        primary_language="Python",
+        stars=500,
+        merged_pr_total=2000,
+        last_commit_at=datetime(2026, 9, 1, tzinfo=UTC),
+        default_branch="main",
+    )
 
 
 def _config(tmp_path: Path, selection: str = "", run: str = "", study: bool = True) -> AppConfig:
@@ -69,7 +73,7 @@ class _Search:
 
 class _Info:
     def metadata(self, repo: RepoId) -> RepositoryMetadata:
-        return passing_metadata(repo_id=repo)
+        return passing_metadata(repo)
 
     def merged_pull_request_count(self, repo: RepoId, since: datetime) -> int:
         return 0
@@ -95,7 +99,8 @@ class _PullRequests:
         *,
         known: Collection[int] = (),
     ) -> tuple[PullRequest, ...]:
-        return (pull_request(files=(ChangedFile("pkg/a.py", 1, 0),)),)
+        files = (ChangedFile("pkg/a.py", 1, 0),)
+        return tuple(pull_request(number=n, files=files) for n in range(1, 31))
 
 
 class _WindowCommits:
@@ -133,7 +138,7 @@ def _overrides(search: _Search, assessor: _Assessor | None = None) -> ContainerO
 
 def test_a_configured_study_selects_the_protocol_walk(tmp_path: Path) -> None:
     with Container(_config(tmp_path), {}, _overrides(_Search(1))) as container:
-        assert isinstance(container.select_repositories(), ShuffledWalk)
+        assert isinstance(container.select_repositories(), FunnelWalk)
 
 
 def test_without_a_study_the_pilot_draw_stays_the_default(tmp_path: Path) -> None:
@@ -157,8 +162,7 @@ def test_the_protocol_mode_needs_the_study_window_end(tmp_path: Path) -> None:
 
 
 def test_the_walk_selects_a_roster_for_the_configured_members(tmp_path: Path) -> None:
-    selection = f"target_per_language = 2\n{_RELAXED}"
-    config = _config(tmp_path, selection, run='members = ["P1", "ana", "bia"]')
+    config = _config(tmp_path, "target_approved = 4", run='members = ["P1", "ana", "bia"]')
     search = _Search(6)
 
     with Container(config, {}, _overrides(search)) as container:
@@ -167,49 +171,57 @@ def test_the_walk_selects_a_roster_for_the_configured_members(tmp_path: Path) ->
             member: container.storage.reader(REPOS_SCHEMA, member.value).read_all()
             for member in config.run.members
         }
+        decisions = container.storage.reader(CANDIDATE_DECISION_SCHEMA, "P1").read_all()
 
     assert not summary.has_failures
     assert config.run.members == (Member.P1, Member("ana"), Member("bia"))
-    assert sorted(len(records) for records in stored.values()) == [0, 2, 2]
-    assert [len(stored[Member.P1]), len(stored[Member("ana")])] == [2, 2]
+    assert sorted(len(records) for records in stored.values()) == [1, 1, 2]
+    assert len(decisions) == 4
+    assert {d.rq1 for d in decisions} == {Decision.ELEGIVEL}
     assert search.queries == 2  # uma consulta por linguagem
 
 
-def test_the_walk_reports_a_list_that_ends_early(tmp_path: Path) -> None:
-    config = _config(tmp_path, f"target_per_language = 5\n{_RELAXED}")
+def test_the_walk_stops_when_the_list_ends_before_the_target(tmp_path: Path) -> None:
+    config = _config(tmp_path, "target_approved = 50")
 
-    with (
-        Container(config, {}, _overrides(_Search(3))) as container,
-        pytest.raises(ListExhausted, match="list_dates"),
-    ):
-        container.select_repositories().run(StageOptions())
+    with Container(config, {}, _overrides(_Search(3))) as container:
+        summary = container.select_repositories().run(StageOptions())
+        stored = [
+            record
+            for member in config.run.members
+            for record in container.storage.reader(REPOS_SCHEMA, member.value).read_all()
+        ]
+
+    assert not summary.has_failures
+    assert len(stored) == 6  # a lista esgotou: não é erro, só menos aprovados
 
 
 def test_the_used_repositories_are_dropped_from_the_list(tmp_path: Path) -> None:
     used = tmp_path / "old.csv"
     used.write_text("repo_id\nacme__py-00\nacme__ty-00\n", encoding="utf-8")
-    selection = f'target_per_language = 3\nexcluded_repos_file = "old.csv"\n{_RELAXED}'
-    config = _config(tmp_path, selection)
+    config = _config(tmp_path, 'target_approved = 50\nexcluded_repos_file = "old.csv"')
     assert config.selection.excluded_repos_file == used.resolve()
 
-    with (
-        Container(config, {}, _overrides(_Search(3))) as container,
-        pytest.raises(ListExhausted, match="2 accepted of 3"),  # restam 2 por linguagem
-    ):
+    with Container(config, {}, _overrides(_Search(3))) as container:
         container.select_repositories().run(StageOptions())
+        decisions = container.storage.reader(CANDIDATE_DECISION_SCHEMA, "P1").read_all()
+
+    assert len(decisions) == 4  # restam 2 por linguagem
+    assert all(
+        d.repo_id not in {RepoId("acme", "py-00"), RepoId("acme", "ty-00")} for d in decisions
+    )
 
 
-def test_the_structure_gate_is_the_last_criterion_of_the_walk(tmp_path: Path) -> None:
-    config = _config(tmp_path, f"target_per_language = 2\n{_RELAXED}")
-    names = [f"{prefix}-{number:02d}" for prefix in ("py", "ty") for number in range(6)]
-    assessor = _Assessor(frozenset(RepoId("acme", name) for name in names))
+def test_a_weak_structure_keeps_rq1_but_rejects_the_structural_rqs(tmp_path: Path) -> None:
+    config = _config(tmp_path, "target_approved = 2")
+    weak = frozenset({RepoId("acme", f"{p}-{n:02d}") for p in ("py", "ty") for n in range(6)})
 
-    with Container(config, {}, _overrides(_Search(6), assessor)) as container:
-        with pytest.raises(ListExhausted, match="0 accepted of 2"):
-            container.select_repositories().run(StageOptions())
-        rejected = container.storage.reader(CANDIDATE_REJECTIONS_SCHEMA, "P1").read_all()
-        measured = container.storage.reader(CANDIDATE_STRUCTURE_SCHEMA, "P1").read_all()
+    with Container(config, {}, _overrides(_Search(6), _Assessor(weak))) as container:
+        container.select_repositories().run(StageOptions())
+        decisions = container.storage.reader(CANDIDATE_DECISION_SCHEMA, "P1").read_all()
+        evaluations = container.storage.reader(CANDIDATE_EVALUATION_SCHEMA, "P1").read_all()
 
-    assert {r.criterion for r in rejected} == {"estrutura"}
-    assert len(rejected) == len(measured) == 12
-    assert {row.passed for row in measured} == {False}
+    assert {d.rq1 for d in decisions} == {Decision.ELEGIVEL}  # RQ1 não exige estrutura
+    assert {d.rq3 for d in decisions} == {Decision.NAO_DETERMINADO}  # extração falhou: FALHA
+    assert {d.attempts for d in decisions} == {2}  # reavaliados no passe final
+    assert {e.criterion for e in evaluations if e.rq is Rq.RQ3} >= {"S2", "S1"}

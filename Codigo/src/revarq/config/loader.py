@@ -18,9 +18,9 @@ from revarq.config.selection_config import SelectionConfig, SelectionMode
 from revarq.config.study_config import StudyConfig
 from revarq.config.toml_section import TomlSection
 from revarq.domain.criteria.acceptance_thresholds import AcceptanceThresholds
-from revarq.domain.criteria.funnel_thresholds import FunnelThresholds
 from revarq.domain.criteria.structure_thresholds import StructureThresholds
 from revarq.domain.errors import ConfigurationError, ContractViolation
+from revarq.domain.funnel.thresholds import FunnelV13Thresholds
 from revarq.domain.inference.analysis_settings import AnalysisSettings
 from revarq.domain.models.language import Language
 from revarq.domain.models.member import Member
@@ -136,11 +136,12 @@ def _parse_selection(section: TomlSection, base_dir: Path) -> SelectionConfig:
             section.boolean("stop_when_ready") if section.has("stop_when_ready") else False
         ),
         mode=section.choice("mode", SelectionMode) if section.has("mode") else None,
-        target_per_language=_optional_integer(
-            section, "target_per_language", defaults.target_per_language
-        ),
+        target_approved=_optional_integer(section, "target_approved", defaults.target_approved),
         split=section.string("split") if section.has("split") else defaults.split,
         list_min_stars=_optional_integer(section, "list_min_stars", defaults.list_min_stars),
+        list_max_stars=(
+            section.integer("list_max_stars") if section.has("list_max_stars") else None
+        ),
         list_dates=_list_dates(section),
         excluded_repos_file=_excluded_file(section, base_dir),
         thresholds=_parse_funnel_thresholds(section),
@@ -167,20 +168,21 @@ def _excluded_file(section: TomlSection, base_dir: Path) -> Path | None:
     return (base_dir / raw).resolve()
 
 
-def _parse_funnel_thresholds(section: TomlSection) -> FunnelThresholds:
-    defaults = FunnelThresholds()
+def _parse_funnel_thresholds(section: TomlSection) -> FunnelV13Thresholds:
+    defaults = FunnelV13Thresholds()
     values: dict[str, Any] = {}
-    for field in fields(FunnelThresholds):
+    for field in fields(FunnelV13Thresholds):
         if not section.has(field.name):
             continue
-        if field.name == "excluded_words":
-            values[field.name] = section.string_list(field.name)
-        elif isinstance(getattr(defaults, field.name), int):
+        default = getattr(defaults, field.name)
+        if isinstance(default, date):
+            values[field.name] = section.iso_date(field.name)
+        elif isinstance(default, int):
             values[field.name] = section.integer(field.name)
         else:
             values[field.name] = section.number(field.name)
     try:
-        return FunnelThresholds(**values)
+        return FunnelV13Thresholds(**values)
     except ContractViolation as error:
         raise ConfigurationError(f"selection: {error}") from error
 

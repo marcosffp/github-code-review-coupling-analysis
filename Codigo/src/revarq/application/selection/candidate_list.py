@@ -1,10 +1,10 @@
 """Lista de candidatos datada do protocolo (5.7, passo 1): consulta à API e arquivo salvo."""
 
 from collections.abc import Collection, Mapping
-from datetime import datetime, timedelta
-from typing import Final
+from datetime import UTC, datetime
 
-from revarq.domain.criteria.funnel_thresholds import FunnelThresholds
+from revarq.application.funnel_v13.evidence import STUDY_END
+from revarq.domain.funnel.thresholds import FunnelV13Thresholds
 from revarq.domain.models.candidate_list_entry import (
     CandidateListEntry,
     CandidateQuery,
@@ -18,15 +18,17 @@ from revarq.ports.storage import RecordReader, RecordWriter
 
 __all__ = ["CandidateListBuilder", "candidate_query"]
 
-_DAYS_PER_MONTH: Final = 30.4375
 
-
-def candidate_query(now: datetime, min_stars: int, thresholds: FunnelThresholds) -> CandidateQuery:
-    """Os filtros de histórico (5.2) e de atividade recente (5.2) como limites de data."""
+def candidate_query(
+    min_stars: int, max_stars: int | None, thresholds: FunnelV13Thresholds
+) -> CandidateQuery:
+    """A rodada de descoberta: estrelas só delimitam a população; T5 vira ``pushed:>=``."""
+    since = thresholds.pushed_since
     return CandidateQuery(
         min_stars=min_stars,
-        created_before=now - timedelta(days=thresholds.min_history_months * _DAYS_PER_MONTH),
-        pushed_after=now - timedelta(days=thresholds.max_inactive_months * _DAYS_PER_MONTH),
+        max_stars=max_stars,
+        created_before=STUDY_END,
+        pushed_after=datetime(since.year, since.month, since.day, tzinfo=UTC),
     )
 
 

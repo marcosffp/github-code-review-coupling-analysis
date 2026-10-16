@@ -223,16 +223,16 @@ O Plano 12 refaz a etapa 1 (`revarq-select-repos`) e a checagem por candidato (`
 
 | Assunto | Piloto (`mode = "pilot"`) | Protocolo (`mode = "protocol"`) |
 |---|---|---|
-| Como escolhe | Mais estrelados por linguagem, sorteio de 24 (20 titulares e 4 reservas) | Lista de candidatos pela API (universo e atividade), salva com data em `candidatos_lista_<data>.csv`, **embaralhada com a semente 42** e percorrida em ordem até **25 TypeScript e 25 Python** |
+| Como escolhe | Mais estrelados por linguagem, sorteio de 24 (20 titulares e 4 reservas) | Lista de candidatos pela API (universo e atividade), salva com data em `candidatos_lista_<data>.csv`, **ordenada pelo hash da semente 42** (as duas linguagens juntas) e percorrida em ordem até **1.000 aprovados**, por prefixo (funil v1.3) |
 | Linguagens | TypeScript, Python e Java | TypeScript e Python (sem Java) |
-| Rejeições | Só `criterio_reprovado` em `selecao_candidatos_Pn.csv` | `candidatos_rejeitados_<Pn>.csv` com o critério, o valor, o limiar e a posição no percurso; todas as contagens do funil em `candidatos_funil_<Pn>.csv` |
+| Rejeições | Só `criterio_reprovado` em `selecao_candidatos_Pn.csv` | `candidatos_decisao_<Pn>.csv` (decisão por RQ) e `candidatos_avaliacao_<Pn>.csv` (cada critério, com estado, valor e limiar); U1–U6, A1–A4, R1–R4 e M1 do protocolo antigo foram removidos |
 | Os 46 do piloto | Não se aplica | Excluídos pela lista em `[selection] excluded_repos_file` (`Artefatos/repos_antigos.csv`) |
-| Estrutura e extratibilidade | C11 e C12 em `check-repo`, com promoção de reserva | Por candidato, no percurso, como último critério (`estrutura`: módulos, arestas, tempo e `git diff` em até `pilot_prs` = 20 PRs, limiares em `[selection]`); as medidas ficam em `candidatos_estrutura_<Pn>.csv`, quem reprova vai para as rejeições e o percurso segue |
-| Lista que acaba | Aborta com a contagem | `exit 1` com orientação: ampliar a consulta (nova versão, com data) e continuar em ordem, **sem substituir à mão** e sem reembaralhar o que já foi avaliado |
+| Estrutura e extratibilidade | C11 e C12 em `check-repo`, com promoção de reserva | Por candidato, no percurso, depois de T1 a T6, A1 e A3 e só com o gate de clone (S2 e S1 por RQ, a partir da medição em até `pilot_prs` = 20 PRs); as medidas ficam em `candidatos_estrutura_<Pn>.csv` e a reprovação estrutural só afeta as RQs estruturais |
+| Lista que acaba | Aborta com a contagem | Não é erro: a etapa registra quantos aprovados obteve; abrir as rodadas R2/R3 (nova data em `list_dates`) continua em ordem, **sem substituir à mão** e sem reordenar o que já foi avaliado |
 
 ### Divisão entre os integrantes
 
-No piloto, a posição no sorteio decidia (ímpares para o primeiro da dupla, pares para o segundo) entre seis integrantes fixos, P1 a P6, e sem Java o P1 e o P2 ficaram sem repositórios. Agora `[run] members` lista os integrantes (padrão `["P1", "P2", "P3", "P4", "P5", "P6"]`) e `[selection] split = "round_robin"` distribui os aceitos, na ordem do percurso, um a um, separadamente por linguagem. Titular e reserva deixam de existir: a meta é 50 repositórios e o mínimo aceitável é 40. O resto do pipeline lê o roster de cada integrante como antes. Com `mode = "pilot"` valem a paridade e os seis integrantes fixos.
+No piloto, a posição no sorteio decidia (ímpares para o primeiro da dupla, pares para o segundo) entre seis integrantes fixos, P1 a P6, e sem Java o P1 e o P2 ficaram sem repositórios. Agora `[run] members` lista os integrantes (padrão `["P1", "P2", "P3", "P4", "P5", "P6"]`) e `[selection] split = "round_robin"` distribui os aprovados, na ordem do percurso, um a um. Titular e reserva deixam de existir: a meta é 1.000 aprovados. O resto do pipeline lê o roster de cada integrante como antes. Com `mode = "pilot"` valem a paridade e os seis integrantes fixos.
 
 ### O que continua [calibrar]
 

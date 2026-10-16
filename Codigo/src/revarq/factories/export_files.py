@@ -10,8 +10,10 @@ from revarq.adapters.storage.csv.csv_table_exporter import CsvTableExporter
 from revarq.adapters.storage.schema import Schema
 from revarq.adapters.storage.schemas.candidate_structure import CANDIDATE_STRUCTURE_SCHEMA
 from revarq.adapters.storage.schemas.candidates import CANDIDATES_SCHEMA
-from revarq.adapters.storage.schemas.candidates_funnel import CANDIDATE_FUNNEL_SCHEMA
-from revarq.adapters.storage.schemas.candidates_rejected import CANDIDATE_REJECTIONS_SCHEMA
+from revarq.adapters.storage.schemas.candidates_decision import (
+    CANDIDATE_DECISION_SCHEMA,
+    CANDIDATE_EVALUATION_SCHEMA,
+)
 from revarq.adapters.storage.schemas.coupling import COUPLING_SCHEMA
 from revarq.adapters.storage.schemas.deltas import DELTAS_SCHEMA
 from revarq.adapters.storage.schemas.diff_local import DIFF_LOCAL_SCHEMA
@@ -46,9 +48,9 @@ __all__ = ["EXPORTED_SCHEMAS", "export_files"]
 
 _MEMBER_SCHEMAS: Final[tuple[Schema[Any], ...]] = (
     CANDIDATES_SCHEMA,
-    CANDIDATE_FUNNEL_SCHEMA,
+    CANDIDATE_DECISION_SCHEMA,
     CANDIDATE_STRUCTURE_SCHEMA,
-    CANDIDATE_REJECTIONS_SCHEMA,
+    CANDIDATE_EVALUATION_SCHEMA,
     REPOS_SCHEMA,
     RELEASES_SCHEMA,
     SNAPSHOTS_SCHEMA,

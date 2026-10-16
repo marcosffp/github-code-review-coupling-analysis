@@ -5,9 +5,9 @@ from datetime import date
 from enum import StrEnum
 from pathlib import Path
 
-from revarq.domain.criteria.funnel_thresholds import FunnelThresholds
 from revarq.domain.criteria.structure_thresholds import StructureThresholds
 from revarq.domain.errors import ConfigurationError
+from revarq.domain.funnel.thresholds import FunnelV13Thresholds
 
 __all__ = ["SelectionConfig", "SelectionMode"]
 
@@ -36,12 +36,13 @@ class SelectionConfig:
     delta_sample_size: int = 3
     stop_when_ready: bool = False
     mode: SelectionMode | None = None
-    target_per_language: int = 25
+    target_approved: int = 1000
     split: str = "round_robin"
-    list_min_stars: int = 100
+    list_min_stars: int = 50
+    list_max_stars: int | None = None
     list_dates: tuple[date, ...] = ()
     excluded_repos_file: Path | None = None
-    thresholds: FunnelThresholds = field(default_factory=FunnelThresholds)
+    thresholds: FunnelV13Thresholds = field(default_factory=FunnelV13Thresholds)
     structure: StructureThresholds = field(default_factory=StructureThresholds)
     pilot_prs: int = 20
 
@@ -52,7 +53,7 @@ class SelectionConfig:
             "reserves_per_language",
             "releases_per_repo",
             "delta_sample_size",
-            "target_per_language",
+            "target_approved",
             "pilot_prs",
         ):
             _require_minimum(f"selection.{name}", getattr(self, name), 1)

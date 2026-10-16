@@ -49,47 +49,37 @@ reserves_per_language = 4   # reservas por linguagem
 releases_per_repo = 6       # releases estáveis sorteadas por repositório (define as janelas)
 delta_sample_size = 3       # PRs da amostra de ΔI por repositório (escolhidos entre os elegíveis; a coleta traz todos os PRs)
 stop_when_ready = false      # para quando já houver titulares e reservas por linguagem
-## Seleção do protocolo (seção 5): vale com [study] configurado, ou com mode = "protocol". Os cortes
-## abaixo são as propostas do protocolo (os marcados [calibrar] são a confirmar pelo piloto).
+## Seleção do protocolo (funil v1.3; `revarq_documento_unico_v1.3.md`): vale com [study] configurado, ou com mode = "protocol".
+## A etapa 1 descobre os candidatos (rodada R1: estrelas >= list_min_stars, sem filtrar arquivado nem template), ordena TypeScript e
+## Python juntos por SHA-256(run.seed || repo_id) e avalia em ordem, do critério mais barato ao mais caro (T1, T2, T5, T6, A1, A3,
+## depois a estrutura S2, S1). Para pelo menor prefixo da ordem com target_approved aprovados (elegíveis à RQ1) todos resolvidos.
+## Falha técnica nunca reprova: vira FALHA e é reavaliada uma vez (passe final). Lista esgotada não é erro.
+## "pilot" mantém a seleção do piloto (C1 a C12, sorteio de titulares e reservas, divisão por paridade). Sem mode, vale "protocol"
+## quando [study] está configurado. Os aceitos vão um a um (rodízio, split = "round_robin") para os integrantes de [run] members.
+## Saídas: dados/candidatos_decisao_<integrante>.csv (decisão por RQ) e dados/candidatos_avaliacao_<integrante>.csv (cada critério).
 # mode = "protocol"          # "protocol" (padrão com [study]) ou "pilot" (sorteio do piloto, C1 a C12)
-# target_per_language = 25   # aceitos por linguagem; o percurso da lista embaralhada para neste número
-# split = "round_robin"      # divisão dos aceitos entre os integrantes de [run] members
-# list_min_stars = 100       # pré-filtro da consulta que gera a lista (reduz o universo pesquisado)
-# list_dates = ["2026-10-08"] # versões datadas da lista, em ordem; ampliar = acrescentar uma data nova
-# excluded_repos_file = "../Artefatos/repos_antigos.csv"  # repositórios já usados (disjunção, U5)
-# min_primary_language_share = 0.70   # U1: parcela da linguagem principal, em bytes
-# max_vendored_ratio = 0.30           # U6: com .gitmodules, parcela de vendor/ e third_party/
-# excluded_words = ["awesome", "list", "docs"]  # U3: palavras no nome, tópicos e descrição
-# min_history_months = 36             # A1
-# max_inactive_months = 6             # A2
-# min_window_prs = 1000               # A3
-# max_window_prs = 8000               # A3
-# min_median_reviewed_per_window = 20 # A4 [calibrar]
-# low_window_prs = 8                  # A4 [calibrar]: janela com menos PRs revisados do que isto é fraca
-# max_low_window_fraction = 0.10      # A4 [calibrar]
-# min_human_review_ratio = 0.60       # R1
-# max_bot_ratio = 0.20                # R2: estritamente abaixo
-# max_commits_without_pr_ratio = 0.30 # R3 [calibrar]: estritamente abaixo
-# min_inline_ratio = 0.20             # R4 [calibrar]
-# max_inline_ratio = 0.80             # R4 [calibrar]
-# min_conforming_merge_ratio = 0.80   # M1: merge commit ou squash inferidos
-
-## Seleção do protocolo (Plano 12). As chaves abaixo são opcionais e estão comentadas: sem elas valem os padrões mostrados.
-## mode = "protocol" segue a seção 5 do protocolo (lista de candidatos datada, embaralhada com run.seed e percorrida em ordem
-## até target_per_language aceitos por linguagem, com dados/candidatos_rejeitados_<integrante>.csv); "pilot" mantém a seleção do piloto
-## (C1 a C12, sorteio de titulares e reservas, divisão por paridade). Sem mode, vale "protocol" quando [study] está configurado.
-## Em "protocol", a divisão dos aceitos usa [run] members (padrão ["P1", "P2", "P3", "P4", "P5", "P6"]) e split = "round_robin":
-## os aceitos, na ordem do percurso, vão um a um para cada integrante, separadamente por linguagem. Não há titular nem reserva.
-## Os cortes marcados [calibrar] são propostas do protocolo que viraram padrão, a confirmar com dados reais.
-# [selection]
-# mode = "protocol"                           # "protocol" ou "pilot"
-# target_per_language = 25                    # aceitos por linguagem (meta 50 no total; o mínimo aceitável é 40)
-# excluded_repos_file = "../Artefatos/repos_antigos.csv"  # relativo a este arquivo; repo_id dos 46 repositórios do piloto, que ficam fora
-# split = "round_robin"                       # divisão dos aceitos entre os integrantes de [run] members
-## Os cortes de 5.1 a 5.4 (funil) são os do bloco anterior, com os mesmos nomes (min_window_prs, max_bot_ratio, ...).
-## 5.5 e 5.6 estrutura e extratibilidade: último critério do percurso, só roda para o candidato que passou em todo o funil.
+# target_approved = 1000     # meta: decisões finais ELEGIVEL para a RQ1 (as duas linguagens juntas)
+# split = "round_robin"      # divisão dos aprovados entre os integrantes de [run] members
+# list_min_stars = 50        # rodada R1; para R2 use 20 (com list_max_stars = 49) e R3 use 10 (list_max_stars = 19)
+# list_max_stars = 49        # limite superior das rodadas de reserva (vazio na R1)
+# list_dates = ["2026-10-24"] # versões datadas da lista, em ordem; abrir R2/R3 = acrescentar uma data nova
+# excluded_repos_file = "../Artefatos/repos_antigos.csv"  # repositórios já usados (H-5)
+# pushed_since = 2023-07-01           # T5: atalho derivado de T6
+# min_merged_prs = 20                 # T6: PRs mesclados na janela, de qualquer autor
+# clone_gate_merged_prs = 30          # gate do ramo local: só extrai a estrutura quem tem pelo menos isto
+# min_human_prs_rq1 = 20              # A1 para a RQ1: PRs mesclados de autor humano
+# min_human_prs_structural = 30       # A1 para RQ2 a RQ4
+# min_readable_pr_ratio = 0.95        # A3: PRs legíveis depois do reparo
+# min_modules_rq2 = 8                 # S1 da RQ2: módulos com I definido
+# min_modules_rq3_rq4 = 3             # S1 da RQ3/RQ4: módulos
+# min_cross_edges_rq3_rq4 = 10        # S1 da RQ3/RQ4: arestas entre módulos
+# min_parsed_ratio = 0.90             # S2: arquivos de produção parseados
+# max_unresolved_ratio = 0.50         # S2: arestas não resolvidas (a chave de mesmo nome da estrutura, abaixo, é outra)
+# n_min = 10                          # A2 (RQ4): PRs revisados mínimos por janela
+# k_min = 4                           # A2 (RQ4): pares válidos mínimos
+## Estrutura (medição do snapshot final, usada por S1/S2; mesmas chaves de [selection]):
 ## Piloto por candidato: o primeiro e o último snapshot da grade de [study] e até pilot_prs PRs (com pai, merge e lista de arquivos).
-## O resultado de cada candidato medido fica em dados/candidatos_estrutura_<integrante>.csv; o que reprova vai para dados/candidatos_rejeitados_<integrante>.csv.
+## O resultado de cada candidato medido fica em dados/candidatos_estrutura_<integrante>.csv; a decisão por RQ fica em candidatos_decisao_<integrante>.csv.
 # min_modules = 8                             # módulos no último snapshot: mínimo
 # max_modules = 60                            # e máximo
 # max_module_share = 0.40                     # nenhum módulo com mais desta fração dos arquivos de produção

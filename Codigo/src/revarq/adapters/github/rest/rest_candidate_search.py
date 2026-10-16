@@ -39,10 +39,12 @@ def _scope(language: Language) -> str:
 
 def _base_query(language: Language, query: CandidateQuery) -> str:
     name = _GITHUB_LANGUAGE_NAMES[language]
-    return (
-        f"language:{name} stars:>={query.min_stars} fork:false archived:false "
-        f"pushed:>={to_utc_iso(query.pushed_after)}"
+    stars = (
+        f"stars:>={query.min_stars}"
+        if query.max_stars is None
+        else f"stars:{query.min_stars}..{query.max_stars}"
     )
+    return f"language:{name} {stars} fork:false pushed:>={to_utc_iso(query.pushed_after)}"
 
 
 def _band_query(language: Language, query: CandidateQuery, low: datetime, high: datetime) -> str:

@@ -1,15 +1,14 @@
 from datetime import UTC, datetime
 
 from revarq.application.selection.candidate_list import CandidateListBuilder, candidate_query
-from revarq.domain.criteria.funnel_thresholds import FunnelThresholds
+from revarq.domain.funnel.thresholds import FunnelV13Thresholds
 from revarq.domain.models.candidate_list_entry import CandidateListEntry, CandidateQuery
 from revarq.domain.models.language import Language
 from revarq.domain.models.repo_id import RepoId
 from tests.fakes.fake_run_logger import FakeRunLogger
 from tests.fakes.in_memory_records import InMemoryRecords
 
-_NOW = datetime(2026, 1, 1, tzinfo=UTC)
-_QUERY = candidate_query(_NOW, 100, FunnelThresholds())
+_QUERY = candidate_query(50, None, FunnelV13Thresholds())
 
 
 class _Search:
@@ -33,10 +32,16 @@ def _found() -> dict[Language, tuple[RepoId, ...]]:
     }
 
 
-def test_query_turns_the_activity_rules_into_dates() -> None:
-    assert _QUERY.min_stars == 100
-    assert (_NOW - _QUERY.created_before).days == 1095  # 36 meses de 30,4375 dias
-    assert (_NOW - _QUERY.pushed_after).days == 182  # 6 meses
+def test_query_uses_the_round_stars_and_the_t5_shortcut() -> None:
+    assert _QUERY.min_stars == 50
+    assert _QUERY.max_stars is None
+    assert _QUERY.pushed_after == datetime(2023, 7, 1, tzinfo=UTC)
+    assert _QUERY.created_before == datetime(2026, 10, 24, tzinfo=UTC)
+
+
+def test_reserve_rounds_bound_the_stars_from_above() -> None:
+    reserve = candidate_query(20, 49, FunnelV13Thresholds())
+    assert (reserve.min_stars, reserve.max_stars) == (20, 49)
 
 
 def test_builds_saves_and_drops_the_repositories_used_before() -> None:

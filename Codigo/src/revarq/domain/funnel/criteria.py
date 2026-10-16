@@ -1,0 +1,157 @@
+"""Critérios T6, A1, A2, A3, S1 e S2 como funções puras sobre valores já medidos.
+
+Valor ``None`` significa que a medida não pôde ser feita; o chamador diz se foi falha técnica
+(``failed=True``) ou ausência de dado (``INDETERMINADO``). Nada aqui chama a rede.
+"""
+
+from dataclasses import dataclass
+from datetime import datetime
+
+from revarq.domain.funnel.states import CriterionOutcome, CriterionState, Rq
+from revarq.domain.funnel.thresholds import FunnelV13Thresholds
+
+__all__ = [
+    "ExtractionCoverage",
+    "evaluate_a1",
+    "evaluate_a2",
+    "evaluate_a3",
+    "evaluate_s1",
+    "evaluate_s2",
+    "evaluate_t1",
+    "evaluate_t2",
+    "evaluate_t5",
+    "evaluate_t6",
+]
+
+
+def _unmeasured(code: str, failed: bool, what: str) -> CriterionOutcome:
+    state = CriterionState.FALHA if failed else CriterionState.INDETERMINADO
+    return CriterionOutcome(code, state, f"{what} not measured", None, None)
+
+
+def _compare(code: str, name: str, value: float, minimum: float) -> CriterionOutcome:
+    ok = value >= minimum
+    state = CriterionState.PASSA if ok else CriterionState.REPROVA
+    sign = ">=" if ok else "<"
+    return CriterionOutcome(
+        code, state, f"{name}={value} {sign} {minimum}", str(value), f">= {minimum}"
+    )
+
+
+def evaluate_t6(
+    merged_prs: int | None, thresholds: FunnelV13Thresholds, *, failed: bool = False
+) -> CriterionOutcome:
+    """T6: PRs mesclados na janela (denominador, nunca revisados). Falha da busca → ``FALHA``."""
+    if merged_prs is None:
+        return _unmeasured("T6", failed, "merged_prs")
+    return _compare("T6", "merged_prs", merged_prs, thresholds.min_merged_prs)
+
+
+def evaluate_a1(
+    rq: Rq, human_prs: int | None, thresholds: FunnelV13Thresholds, *, failed: bool = False
+) -> CriterionOutcome:
+    """A1: RQ1 exige 20 PRs de autor humano; RQ2 a RQ4, 30."""
+    if human_prs is None:
+        return _unmeasured("A1", failed, "human_prs")
+    minimum = thresholds.min_human_prs_rq1 if rq is Rq.RQ1 else thresholds.min_human_prs_structural
+    return _compare("A1", "human_prs", human_prs, minimum)
+
+
+def evaluate_a2(
+    valid_pairs: int | None, thresholds: FunnelV13Thresholds, *, failed: bool = False
+) -> CriterionOutcome:
+    """A2 (só RQ4): ao menos ``k_min`` pares (x_k, g_k+1) válidos."""
+    if valid_pairs is None:
+        return _unmeasured("A2", failed, "valid_pairs")
+    return _compare("A2", "valid_pairs", valid_pairs, thresholds.k_min)
+
+
+def evaluate_a3(
+    readable_prs: int | None,
+    total_prs: int | None,
+    thresholds: FunnelV13Thresholds,
+    *,
+    failed: bool = False,
+) -> CriterionOutcome:
+    """A3: >= 95% dos PRs legíveis, **depois** do reparo. Sem PRs, não é mensurável."""
+    if readable_prs is None or total_prs is None or total_prs == 0:
+        return _unmeasured("A3", failed, "readable_pr_ratio")
+    ratio = round(readable_prs / total_prs, 4)
+    return _compare("A3", "readable_pr_ratio", ratio, thresholds.min_readable_pr_ratio)
+
+
+def evaluate_s1(
+    rq: Rq,
+    modules: int | None,
+    cross_edges: int | None,
+    thresholds: FunnelV13Thresholds,
+    *,
+    failed: bool = False,
+) -> CriterionOutcome:
+    """S1 no snapshot final. RQ2: módulos com ``I`` definido. RQ3/RQ4: módulos e arestas."""
+    if modules is None:
+        return _unmeasured("S1", failed, "modules")
+    if rq is Rq.RQ2:
+        return _compare("S1", "modules_with_i", modules, thresholds.min_modules_rq2)
+    modules_ok = _compare("S1", "modules", modules, thresholds.min_modules_rq3_rq4)
+    if modules_ok.state is CriterionState.REPROVA:
+        return modules_ok
+    if cross_edges is None:
+        return _unmeasured("S1", failed, "cross_edges")
+    return _compare("S1", "cross_edges", cross_edges, thresholds.min_cross_edges_rq3_rq4)
+
+
+@dataclass(frozen=True, slots=True)
+class ExtractionCoverage:
+    """Cobertura do extrator no snapshot final; ``None`` = não medido."""
+
+    production_files: int | None
+    parsed_files: int | None
+    edges: int | None
+    unresolved_edges: int | None
+
+
+def evaluate_s2(
+    coverage: ExtractionCoverage, thresholds: FunnelV13Thresholds, *, failed: bool = False
+) -> CriterionOutcome:
+    """S2: parse >= 90% **e** arestas não resolvidas <= 50%. Extrator quebrado → ``FALHA``."""
+    if failed or coverage.production_files is None or coverage.parsed_files is None:
+        return _unmeasured("S2", failed, "parse coverage")
+    if coverage.production_files == 0:
+        return _unmeasured("S2", False, "production files")
+    parsed = round(coverage.parsed_files / coverage.production_files, 4)
+    unresolved = 0.0
+    if coverage.edges and coverage.unresolved_edges is not None:
+        unresolved = round(coverage.unresolved_edges / coverage.edges, 4)
+    min_parsed, max_unresolved = thresholds.min_parsed_ratio, thresholds.max_unresolved_ratio
+    detail = f"parsed={parsed} (>= {min_parsed}), unresolved={unresolved} (<= {max_unresolved})"
+    ok = parsed >= min_parsed and unresolved <= max_unresolved
+    state = CriterionState.PASSA if ok else CriterionState.REPROVA
+    return CriterionOutcome("S2", state, detail, f"{parsed}/{unresolved}", None)
+
+
+def evaluate_t1(*, is_fork: bool, is_mirror: bool, unavailable: bool = False) -> CriterionOutcome:
+    """T1: fork, espelho e indisponível reprovam; arquivado e template só são gravados."""
+    for name, raised in (("unavailable", unavailable), ("fork", is_fork), ("mirror", is_mirror)):
+        if raised:
+            return CriterionOutcome("T1", CriterionState.REPROVA, f"repository is {name}", name)
+    return CriterionOutcome("T1", CriterionState.PASSA, "not fork, mirror or unavailable", "none")
+
+
+def evaluate_t2(primary_language: str | None) -> CriterionOutcome:
+    """T2: linguagem primária TypeScript ou Python."""
+    shown = primary_language or "none"
+    ok = shown.lower() in {"typescript", "python"}
+    state = CriterionState.PASSA if ok else CriterionState.REPROVA
+    return CriterionOutcome("T2", state, f"primary_language={shown}", shown, "typescript|python")
+
+
+def evaluate_t5(pushed_at: datetime, thresholds: FunnelV13Thresholds) -> CriterionOutcome:
+    """T5: atalho derivado de T6, ``pushed_at >= 2023-07-01``."""
+    ok = pushed_at.date() >= thresholds.pushed_since
+    state = CriterionState.PASSA if ok else CriterionState.REPROVA
+    sign = ">=" if ok else "<"
+    detail = f"pushed_at={pushed_at.date()} {sign} {thresholds.pushed_since}"
+    return CriterionOutcome(
+        "T5", state, detail, str(pushed_at.date()), f">= {thresholds.pushed_since}"
+    )
