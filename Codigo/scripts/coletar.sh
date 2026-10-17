@@ -95,6 +95,7 @@ while true; do
     case $status in
         0) say "collection finished (exit 0)"; exit 0 ;;
         2) say "exit 2: configuration, data-directory lock or Preflight problem; not retrying"; exit 2 ;;
+        3) say "exit 3: fail-fast abort (same technical defect repeating); fix it before resuming"; exit 3 ;;
     esac
     after=$(decided)
     if (( after > before )); then

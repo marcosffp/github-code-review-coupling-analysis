@@ -75,6 +75,7 @@ v13_stage() {
         case $status in
             0) v13_say "$label: completed"; return 0 ;;
             2) v13_say "$label: exit 2 (configuration, lock or Preflight); not retrying"; exit 2 ;;
+            3) v13_say "$label: exit 3 (fail-fast abort, fix the defect first); not retrying"; exit 3 ;;
         esac
         attempt=$((attempt + 1))
         if ((attempt > retry_limit)); then

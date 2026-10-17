@@ -13,7 +13,7 @@ from revarq.application.stage_options import StageOptions
 from revarq.application.unit_of_work import RunSummary
 from revarq.config.app_config import AUTO, AppConfig
 from revarq.config.loader import load_config
-from revarq.domain.errors import ConfigurationError, ContractViolation, RevarqError
+from revarq.domain.errors import ConfigurationError, ContractViolation, FailFastAbort, RevarqError
 from revarq.domain.models.invariants import MAX_JOBS, MIN_JOBS, require_jobs
 from revarq.domain.models.repo_id import RepoId
 from revarq.factories.container import Container
@@ -22,6 +22,7 @@ __all__ = [
     "DEFAULT_CONFIG",
     "EXIT_CONFIGURATION",
     "EXIT_FAILURE",
+    "EXIT_FAIL_FAST",
     "EXIT_OK",
     "CliArgs",
     "Stage",
@@ -37,6 +38,7 @@ DEFAULT_CONFIG: Final = "revarq.toml"
 EXIT_OK: Final = 0
 EXIT_FAILURE: Final = 1
 EXIT_CONFIGURATION: Final = 2
+EXIT_FAIL_FAST: Final = 3
 _IGNORED_OPTIONS_NOTE: Final = "note: --only/--force have no effect on this stage"
 
 
@@ -151,7 +153,7 @@ def run_stage(
 
     ``stage`` é o nome do checkpoint da etapa, usado no resumo e para buscar os motivos das
     falhas. Códigos: 0 sem falhas, 1 com unidades que falharam ou etapa abortada, 2 para
-    configuração inválida.
+    configuração inválida, 3 para aborto do fail-fast (não adianta reiniciar).
     """
     return run_parsed(parse_options(argv, description), pick, stage, exclusive=exclusive)
 
@@ -165,6 +167,9 @@ def run_parsed(
     except ConfigurationError as error:
         print(f"configuration error: {error}", file=sys.stderr)
         return EXIT_CONFIGURATION
+    except FailFastAbort as error:
+        print(f"{stage} aborted by fail-fast: {error}", file=sys.stderr)
+        return EXIT_FAIL_FAST
     except RevarqError as error:
         print(f"{stage} aborted: {error}", file=sys.stderr)
         return EXIT_FAILURE

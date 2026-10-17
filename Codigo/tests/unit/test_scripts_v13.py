@@ -214,3 +214,11 @@ def test_jobs_are_forwarded_to_the_measurement_stages(workspace: Path) -> None:
     assert all("--jobs 4" in line for line in outcome.calls)
     bad = _run(workspace, "medir.sh", REVARQ_JOBS="99")
     assert bad.returncode == 2
+
+
+@_needs_bash
+def test_exit_3_fail_fast_is_never_retried(workspace: Path) -> None:
+    outcome = _run(workspace, "fechar.sh", FAKE_FAIL="revarq-consolidate:3")
+
+    assert outcome.returncode == 3
+    assert _names(outcome) == ["revarq-consolidate"]
