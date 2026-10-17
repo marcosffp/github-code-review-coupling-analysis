@@ -115,7 +115,7 @@ required_node_major = 22            # versão principal do Node
 # smoke_repo = "owner__name"          # repositório pequeno e real do teste de fumaça (obrigatório para passar)
 # accounts_registry = "contas.csv"    # CSV compartilhado "integrante,account_id"; uma conta em dois integrantes aborta
 
-[criteria]                   # limiares de C1 a C12 (padrões do plano piloto)
+[criteria]                   # RESÍDUO DO PILOTO: obrigatória para carregar, mas sem efeito no modo "protocol" (quem decide é o funil, [selection]); entra no hash
 min_stars = 1000             # C3
 min_merged_prs_total = 500   # C3
 active_months = 6            # C4: meses de atividade recente

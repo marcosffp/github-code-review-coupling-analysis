@@ -93,6 +93,8 @@ Como o sorteio grava os arquivos dos seis integrantes, a etapa roda uma vez para
 
 ### A busca
 
+> **Só `mode = "pilot"`.** A busca por estrelas, os critérios C1 a C10 e o sorteio abaixo descrevem o piloto. No modo `protocol` (v1.3) a lista datada vem de `list_min_stars`/`list_max_stars` e quem decide é o funil (veja "Modo `protocol`" mais abaixo); `criteria.min_stars` e os demais `[criteria]` não têm efeito.
+
 A busca usa a API REST de busca com a consulta `language:<Linguagem> stars:>=<min_stars> fork:false archived:false`, ordenada por estrelas (decrescente), em páginas de 100. Traz até `selection.search_limit` repositórios por linguagem (padrão e máximo: 1.000). `min_stars` vem de `criteria.min_stars` (padrão 1.000).
 
 ### Os critérios C1 a C10

@@ -1,3 +1,4 @@
+from datetime import date
 from pathlib import Path
 
 from revarq.config.loader import load_config
@@ -87,7 +88,7 @@ def test_uncommenting_the_example_study_section_gives_the_documented_defaults(
 
     config = load_config(path)
 
-    assert config.study == build_study_config()
+    assert config.study == build_study_config(window_end=date(2026, 10, 23))
     assert config.analysis == AnalysisSettings()
 
 

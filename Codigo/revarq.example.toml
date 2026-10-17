@@ -135,7 +135,7 @@ ai_agent_logins = []     # logins de agentes de IA além da lista padrão (marca
 ## extract-snapshot-edges, extract-pr-edges, aggregate-module-windows e validate-diff-local) antes de revarq-validate.
 ## Os cortes marcados [calibrar] são propostas do protocolo que viraram padrão, a confirmar pelo piloto.
 # [study]
-# window_end = "2024-12-31"        # data ISO do último dia da grade; obrigatória para as etapas novas, sem padrão
+# window_end = "2026-10-23"        # data ISO do último dia da grade; obrigatória para as etapas novas, sem padrão (com snapshot_grid = "calendar" tem de ser 2026-10-23)
 # window_days = 30                 # largura de cada janela, em dias (60 é só sensibilidade)
 # window_count = 24                # número de janelas (24 meses)
 # unresolved_ratio_max = 0.3       # [calibrar] G4: razão máxima de imports não resolvidos / arestas medidas
