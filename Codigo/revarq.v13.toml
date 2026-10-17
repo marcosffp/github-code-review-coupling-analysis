@@ -8,7 +8,7 @@ member = "P1"            # P1 a P6 (ou um nome de members)
 # members = ["P1", "P2", "P3", "P4", "P5", "P6"]  # Plano 12: integrantes entre os quais os aceitos são divididos (padrão: P1 a P6)
 data_dir = "../dados_coleta"  # relativo a este arquivo; a coleta nova usa uma pasta nova (../dados é do piloto)
 seed = 42                # semente de todos os sorteios
-# members = ["P1", "P2", "P3", "P4", "P5", "P6"]  # integrantes do grupo, na ordem do rodízio da seleção; "member" deve estar na lista
+members = ["P1", "P2", "P3", "P4", "P5", "P6"]  # integrantes do grupo, na ordem do rodízio da seleção; "member" deve estar na lista
 jobs = 1                 # threads por etapa (1 a 32); 0 = automático: uma por token + local_workers; --jobs N na linha de comando sobrepõe
 # threads_per_token = 2   # threads por conta, cada uma presa ao token da sua pista; 2 sobrepõe clone/extração à API (1 = estrito)
 # local_workers = 0      # clones/extrações simultâneos (0 = min(núcleos - 2, 4)); vale para qualquer número de threads
@@ -67,9 +67,9 @@ stop_when_ready = false      # para quando já houver titulares e reservas por l
 ## Saídas: dados/candidatos_decisao_<integrante>.csv (decisão por RQ) e dados/candidatos_avaliacao_<integrante>.csv (cada critério).
 mode = "protocol"          # "protocol" (padrão com [study]) ou "pilot" (sorteio do piloto, C1 a C12)
 target_approved = 1000     # meta: decisões finais ELEGIVEL para a RQ1 (as duas linguagens juntas)
-split = "round_robin"      # divisão dos aprovados entre os integrantes de [run] members; "hash" = SHA-256(sal | repo_id) mod nº de integrantes
-partition_salt = ""        # sal da partição por hash (obrigatório com split = "hash"; diferente do sal da ordem e da atribuição de pista)
-own_partition = false      # várias máquinas: true = este processo avalia só a fatia do seu "member" (exige split = "hash" e o MESMO partition_salt, members e seed em todas)
+split = "hash"             # divisão dos aprovados entre os integrantes de [run] members; "hash" = SHA-256(sal | repo_id) mod nº de integrantes
+partition_salt = "revarq-v13-particao-1"  # sal da partição por hash (obrigatório com split = "hash"; diferente do sal da ordem e da atribuição de pista)
+own_partition = true       # várias máquinas: true = este processo avalia só a fatia do seu "member" (exige split = "hash" e o MESMO partition_salt, members e seed em todas)
 partition_margin = 0.25    # sobra da meta de cada máquina (meta própria = ceil(target_approved / nº de integrantes x (1 + margem)))
 list_min_stars = 50        # rodada R1; para R2 use 20 (com list_max_stars = 49) e R3 use 10 (list_max_stars = 19)
 # list_max_stars = 49        # limite superior das rodadas de reserva (vazio na R1)
@@ -106,7 +106,7 @@ k_min = 4                           # A2 (RQ4): pares válidos mínimos
 ## Aborta com código 2 se qualquer verificação falhar e não grava nada no conjunto de dados.
 [preflight]
 expected_bots_hash = "b0b629b2058440e34ff5637a9cf8a6df2bf26debdd4e19770ec80103756f32ff"
-expected_config_hash = "d165773b7d407fda10ca7618be54f2cf01f31642dde241b7f37ca267d844b0b0"
+expected_config_hash = "d65957048e20b1c82876726df27c9534ca7450f81bff327fb5427e12f8ba9dbe"
 min_cpu_count = 4                   # núcleos mínimos da máquina de extração (P5)
 min_free_disk_gb = 20               # disco livre mínimo na pasta de dados
 required_node_major = 22            # versão principal do Node
