@@ -27,7 +27,7 @@ def test_failing_a_structural_criterion_keeps_rq1_eligible() -> None:
     outcomes = _with(S1=CriterionState.REPROVA)
     assert decide(Rq.RQ1, outcomes)[0] is Decision.ELEGIVEL
     assert decide(Rq.RQ3, outcomes) == (Decision.NAO_ELEGIVEL, "S1")
-    assert is_approved(outcomes)
+    assert not is_approved(outcomes)  # a meta é a RQ4: a estrutura reprovada deixa de aprovar
 
 
 def test_rq2_and_rq3_use_different_s1_but_same_slot() -> None:

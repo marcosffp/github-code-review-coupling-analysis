@@ -24,7 +24,7 @@ from revarq.domain.funnel.criteria import (
     evaluate_t6,
     evaluate_t7,
 )
-from revarq.domain.funnel.eligibility import REQUIRED_CRITERIA, decide
+from revarq.domain.funnel.eligibility import APPROVAL_RQ, REQUIRED_CRITERIA, decide
 from revarq.domain.funnel.events import StageCost
 from revarq.domain.funnel.states import CriterionOutcome, CriterionState, Decision, Rq
 from revarq.domain.funnel.thresholds import FunnelV13Thresholds
@@ -46,13 +46,13 @@ class CandidateVerdict:
 
     @property
     def approved(self) -> bool:
-        """Aprovado = elegível a ao menos uma RQ, o que equivale a elegível à RQ1."""
-        return self.decisions[Rq.RQ1][0] is Decision.ELEGIVEL
+        """Aprovado = elegível à RQ da meta (``APPROVAL_RQ``, a RQ4, que implica RQ3 e RQ1)."""
+        return self.decisions[APPROVAL_RQ][0] is Decision.ELEGIVEL
 
     @property
     def final(self) -> bool:
-        """Estado final para a parada por prefixo: ``ELEGIVEL`` ou ``NAO_ELEGIVEL`` na RQ1."""
-        return self.decisions[Rq.RQ1][0] in (Decision.ELEGIVEL, Decision.NAO_ELEGIVEL)
+        """Estado final para a parada por prefixo: ``ELEGIVEL`` ou ``NAO_ELEGIVEL`` na RQ4."""
+        return self.decisions[APPROVAL_RQ][0] in (Decision.ELEGIVEL, Decision.NAO_ELEGIVEL)
 
 
 def evaluate_candidate(

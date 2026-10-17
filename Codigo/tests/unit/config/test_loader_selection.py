@@ -23,6 +23,11 @@ def _write(tmp_path: Path, extra: str = "") -> Path:
     return path
 
 
+def test_the_walk_batch_floor_is_read_from_the_selection_section(tmp_path: Path) -> None:
+    assert load_config(_write(tmp_path)).selection.walk_batch_floor == 1
+    assert load_config(_write(tmp_path, "walk_batch_floor = 100")).selection.walk_batch_floor == 100
+
+
 def test_selection_defaults_follow_the_protocol(tmp_path: Path) -> None:
     selection = load_config(_write(tmp_path)).selection
 

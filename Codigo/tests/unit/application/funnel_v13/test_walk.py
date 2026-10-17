@@ -54,15 +54,30 @@ def _verdict(state: CriterionState) -> CandidateVerdict:
     return CandidateVerdict(outcomes, decisions)
 
 
+def _rq1_only_verdict() -> CandidateVerdict:
+    """Elegível à RQ1 e reprovado no S1 das RQs estruturais (RQ2 a RQ4): não é aprovado."""
+    outcomes: dict[Rq, dict[str, CriterionOutcome]] = {
+        rq: {code: CriterionOutcome(code, CriterionState.PASSA, "PASSA") for code in codes}
+        for rq, codes in REQUIRED_CRITERIA.items()
+    }
+    for rq in (Rq.RQ2, Rq.RQ3, Rq.RQ4):
+        outcomes[rq]["S1"] = CriterionOutcome("S1", CriterionState.REPROVA, "REPROVA")
+    decisions = {rq: decide(rq, per_rq) for rq, per_rq in outcomes.items()}
+    return CandidateVerdict(outcomes, decisions)
+
+
 class _Harness:
-    def __init__(
+    def __init__(  # noqa: PLR0913, PLR0917 - um parâmetro por cenário do percurso
         self,
         states: Mapping[str, list[CriterionState]],
         target: int,
         split: Split | None = None,
         stamp: RunStamp = UNKNOWN_STAMP,
+        rq1_only: frozenset[str] = frozenset(),
+        batch_floor: int = 1,
     ) -> None:
         self.calls: list[str] = []
+        self.rq1_only = rq1_only
         self.states = {name: list(items) for name, items in states.items()}
         self.decisions: InMemoryRecords[FunnelDecisionRecord] = InMemoryRecords()
         self.rosters = {member: InMemoryRecords[RepositoryRecord]() for member in _MEMBERS}
@@ -90,10 +105,13 @@ class _Harness:
             now=clock.now,
             split=split_round_robin if split is None else split,
             stamp=stamp,
+            batch_floor=batch_floor,
         )
 
     def _evaluate(self, repo: RepoId, language: Language) -> CandidateVerdict:
         self.calls.append(repo.name)
+        if repo.name in self.rq1_only:
+            return _rq1_only_verdict()
         queue = self.states[repo.name]
         state = queue.pop(0) if len(queue) > 1 else queue[0]
         return _verdict(state)
@@ -390,3 +408,53 @@ def test_a_crash_while_writing_the_decision_leaves_the_evaluations_and_no_decisi
 
     assert harness.evaluations.read_all()  # avaliações (e eventos) já estavam gravadas
     assert harness.decisions.read_all() == []  # sem decisão, a retomada refaz a unidade
+
+
+def test_reaching_the_target_in_rq1_alone_does_not_stop_the_walk() -> None:
+    order = [repo.name for repo in _ordered(10)]
+    harness = _Harness(_all(CriterionState.PASSA, 10), target=3, rq1_only=frozenset(order[:5]))
+
+    harness.run()
+
+    # os 5 primeiros são elegíveis à RQ1 e só a ela: a RQ1 chegaria à meta (3) e a coleta pararia,
+    # mas a meta é a RQ4, então o percurso segue até achar 3 aprovados de verdade
+    assert harness.calls == order[:8]
+    assert harness.roster() == set(order[5:8])
+
+
+def test_no_rq1_only_repository_enters_the_roster() -> None:
+    order = [repo.name for repo in _ordered(6)]
+    harness = _Harness(_all(CriterionState.PASSA, 6), target=2, rq1_only=frozenset(order[:2]))
+
+    harness.run()
+
+    assert not harness.roster() & set(order[:2])
+    assert harness.roster() == set(order[2:4])
+
+
+def test_a_batch_floor_may_go_past_the_prefix_but_the_roster_is_still_the_prefix() -> None:
+    harness = _Harness(_all(CriterionState.PASSA, 10), target=3, batch_floor=100)
+
+    harness.run()
+
+    order = [repo.name for repo in _ordered(10)]
+    assert harness.calls == order  # o lote mínimo avaliou além do prefixo...
+    assert harness.roster() == set(order[:3])  # ...mas só o prefixo entra no roster
+
+
+def test_the_batch_floor_does_not_change_which_repositories_are_selected() -> None:
+    order = [repo.name for repo in _ordered(12)]
+    states = _all(CriterionState.PASSA, 12)
+    states[order[1]] = [CriterionState.REPROVA]
+    selected = []
+    for floor in (1, 4, 100):
+        harness = _Harness(states, target=4, batch_floor=floor)
+        harness.run()
+        selected.append(harness.roster())
+
+    assert selected[0] == selected[1] == selected[2] == {order[0], order[2], order[3], order[4]}
+
+
+def test_the_batch_floor_must_be_positive() -> None:
+    with pytest.raises(ContractViolation):
+        _Harness(_all(CriterionState.PASSA, 3), target=1, batch_floor=0)

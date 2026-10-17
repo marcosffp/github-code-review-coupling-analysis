@@ -48,6 +48,7 @@ class SelectionConfig:
     partition_salt: str = ""
     own_partition: bool = False
     partition_margin: float = 0.25
+    walk_batch_floor: int = 1
     list_min_stars: int = 50
     list_max_stars: int | None = None
     list_dates: tuple[date, ...] = ()
@@ -79,6 +80,7 @@ class SelectionConfig:
             )
         if not 0 <= self.partition_margin <= 1:
             raise ConfigurationError("selection.partition_margin must be between 0 and 1")
+        _require_minimum("selection.walk_batch_floor", self.walk_batch_floor, 1)
         if tuple(sorted(set(self.list_dates))) != self.list_dates:
             raise ConfigurationError("selection.list_dates must be increasing, without repeats")
 

@@ -19,8 +19,13 @@ REQUIRED_CRITERIA: Mapping[Rq, tuple[str, ...]] = {
     Rq.RQ4: (*_STRUCTURAL, "S1", "A2"),
 }
 
-APPROVAL_RQ = Rq.RQ1
-"""Aprovado = elegível a ao menos uma RQ, o que equivale a elegível à RQ1."""
+APPROVAL_RQ = Rq.RQ4
+"""Aprovado = elegível à RQ4, a RQ que decide a meta e a parada por prefixo.
+
+Os critérios da RQ4 contêm os da RQ3 e os da RQ1 (e o A1 estrutural é pelo menos o da RQ1, o que
+``FunnelV13Thresholds`` impõe), então quem é elegível à RQ4 também é à RQ3 e à RQ1: a mesma amostra
+serve às três. A RQ2 não está contida na RQ4 e só vale dentro dela quando o repositório também é
+elegível a ela."""
 
 _UNRESOLVED = (CriterionState.FALHA, CriterionState.FALHA_PERSISTENTE)
 

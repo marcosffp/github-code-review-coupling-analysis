@@ -139,9 +139,12 @@ class FunnelWalk:
         owns: Callable[[RepoId], bool] | None = None,
         lane_scheduler: Callable[[int], LaneScheduler | None] | None = None,
         token_report: Callable[[], str] | None = None,
+        batch_floor: int = 1,
     ) -> None:
         if target < 1:
             raise ContractViolation(f"target must be at least 1, got {target}")
+        if batch_floor < 1:
+            raise ContractViolation(f"batch_floor must be at least 1, got {batch_floor}")
         self._lists = lists
         self._evaluate = evaluate
         self._stores = stores
@@ -149,6 +152,7 @@ class FunnelWalk:
         self._logger = logger
         self._seed = seed
         self._target = target
+        self._batch_floor = batch_floor
         self._members = tuple(members)
         self._split = split
         self._owns = owns
@@ -212,7 +216,11 @@ class FunnelWalk:
                 )
                 self._write_roster([repo for repo, _ in order], decisions, positions)
                 return summary
-            size = self._target - self._eligible(order[:index], decisions)
+            # Com a meta de baixo rendimento (RQ4) o que falta encolhe devagar e o lote viraria
+            # dezenas de unidades por vez, deixando as pistas ociosas a cada barreira; o piso evita
+            # isso. Passar do que falta é inofensivo: o prefixo fecha em ``_minimal_prefix`` e o
+            # que está depois dele fica fora do roster e do consolidado.
+            size = max(self._target - self._eligible(order[:index], decisions), self._batch_floor)
             batch = order[index : index + size]
             walked = self._evaluate_units(list(batch), positions, options)
             summary = _merged(summary, walked)

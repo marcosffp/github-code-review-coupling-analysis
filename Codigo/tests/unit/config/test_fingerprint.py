@@ -84,6 +84,20 @@ def test_operational_changes_do_not_change_the_hash(tmp_path: Path) -> None:
     assert config_fingerprint(path) == before
 
 
+def test_the_walk_batch_floor_is_operational_and_never_changes_the_hash(tmp_path: Path) -> None:
+    path = _write(tmp_path)
+    before = config_fingerprint(path)
+
+    path.write_text(
+        path.read_text(encoding="utf-8").replace(
+            "delta_sample_size = 3", "delta_sample_size = 3\nwalk_batch_floor = 100", 1
+        ),
+        encoding="utf-8",
+    )
+
+    assert config_fingerprint(path) == before  # tamanho de lote: cota de trabalho, fora do hash
+
+
 def test_the_partition_margin_is_operational_but_the_rest_of_the_selection_is_not(
     tmp_path: Path,
 ) -> None:

@@ -6,6 +6,10 @@ Esta é a página para o grupo: o que a coleta corrigida (Plano 9) muda em rela�
 
 > Tudo o que está aqui foi conferido no código e nos testes (que usam fakes, repositórios git criados em pastas temporárias e dados sintéticos, sem rede). A coleta corrigida, a medição nova e a análise nova **ainda não foram executadas contra o GitHub real nem sobre clones reais**: a consulta nova de PRs, o custo em requisições, o adaptador SQLite com dados reais, o grimp, o dependency-cruiser e o `npx` com repositórios de verdade não foram observados. A lista do que não foi verificado está em "O que a medição nova não verificou".
 
+## Meta na RQ4 (v1.3.4)
+
+A parada por prefixo e a contagem de "aprovados" passam a olhar a **RQ4** (`APPROVAL_RQ` em `domain/funnel/eligibility.py`), no lugar da RQ1. Como a RQ4 implica a RQ3 e a RQ1, os mesmos 1.000 repositórios servem às três; a RQ2 só vale dentro deles quando o repositório também é elegível a ela. Não muda nenhum critério, limiar, filtro, regra de módulo, a semente, a lista ou o hash da configuração. Entra a chave operacional `selection.walk_batch_floor` (fora do hash, padrão 1; 100 no `revarq.v13.toml`): lote mínimo do percurso, para as pistas não ficarem ociosas quando a meta rende pouco. Passar do que falta é inofensivo, porque o prefixo fecha no aprovado de número `target` e o que vem depois fica fora do roster e do consolidado.
+
 ## O que mudou em relação ao piloto
 
 Os dados do piloto passam a ser **exploratórios**. Os números dele não são comparáveis com os da coleta nova.

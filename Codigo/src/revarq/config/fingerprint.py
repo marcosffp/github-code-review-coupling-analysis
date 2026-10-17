@@ -25,9 +25,11 @@ __all__ = ["config_fingerprint", "frozen_sections", "with_frozen_hashes"]
 
 _SCIENTIFIC_SECTIONS: Final = ("selection", "criteria", "bots", "study", "analysis")
 _SCIENTIFIC_RUN_KEYS: Final = ("seed", "members")
-_OPERATIONAL_SELECTION_KEYS: Final = ("partition_margin",)
-"""Só dimensiona o trabalho de cada máquina (aprovados além da sua parte da meta); quem ficou aquém
-do prefixo global precisa poder aumentá-la sem mudar o hash."""
+_OPERATIONAL_SELECTION_KEYS: Final = ("partition_margin", "walk_batch_floor")
+"""Só dimensionam o trabalho de cada máquina: ``partition_margin`` (aprovados além da sua parte da
+meta; quem ficou aquém do prefixo global precisa poder aumentá-la sem mudar o hash) e
+``walk_batch_floor`` (tamanho mínimo do lote do percurso, que só evita lotes minúsculos quando o
+rendimento da meta é baixo; o prefixo e a amostra não dependem dele)."""
 _SCIENTIFIC_EXTRACTOR_KEYS: Final = ("dependency_cruiser_version", "typescript_version")
 """As versões dos extratores mudam as arestas medidas; o resto de ``[extractors]`` é operacional."""
 

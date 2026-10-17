@@ -4,6 +4,8 @@ Este arquivo é o roteiro da coleta oficial do estudo (documento `revarq_documen
 
 > **Tudo o que está aqui foi testado numa simulação** com 6 e com 7 integrantes (os 7 códigos, cada um com a sua pasta de dados e a sua conta, na mesma máquina, com 5 repositórios de 1000 a 1100 estrelas), não na coleta de verdade. A coleta em escala (milhares de repositórios, horas de execução) ainda não foi feita por ninguém; o primeiro dia é de observação (seção 7).
 
+> **O que é "aprovado" (coleta v1.3.4, meta na RQ4).** Na coleta, **aprovado = elegível à RQ4**, e não mais só à RQ1. A RQ4 exige tudo o que a RQ3 e a RQ1 exigem, então os mesmos 1.000 repositórios valem para as **RQ1, RQ3 e RQ4**; a RQ2 só vale dentro deles, quando o repositório também é elegível a ela (`candidatos_decisao` guarda as quatro decisões de cada candidato). A meta de 1.000 e os 179 por máquina contam esses aprovados. A RQ4 é bem mais rara que a RQ1, então são avaliados **muito mais candidatos** (estimativa: cerca de 65 mil da lista, uns 40%, contra cerca de 5 mil antes) e a coleta dura mais. Os critérios, a semente, a lista e o hash da configuração **não mudaram**. O `revarq.v13.toml` traz agora `walk_batch_floor = 100` (lote mínimo do percurso, operacional, fora do hash): mantenha-o. Como a mudança é só de onde a coleta para, **use uma pasta de dados nova**: dados da coleta anterior (que parava na RQ1) não valem como amostra desta.
+
 ## 1. Visão geral
 
 1. Existe **uma lista única** de 161.531 repositórios candidatos (TypeScript e Python, 50 estrelas ou mais). Ela já está no repositório.

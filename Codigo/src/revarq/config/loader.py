@@ -171,6 +171,7 @@ def _parse_selection(section: TomlSection, base_dir: Path) -> SelectionConfig:
             if section.has("partition_margin")
             else defaults.partition_margin
         ),
+        walk_batch_floor=_optional_integer(section, "walk_batch_floor", defaults.walk_batch_floor),
         list_min_stars=_optional_integer(section, "list_min_stars", defaults.list_min_stars),
         list_max_stars=(
             section.integer("list_max_stars") if section.has("list_max_stars") else None

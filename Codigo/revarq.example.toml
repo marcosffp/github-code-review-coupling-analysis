@@ -68,6 +68,7 @@ stop_when_ready = false      # para quando já houver titulares e reservas por l
 # partition_salt = ""        # sal da partição por hash (obrigatório com split = "hash"; diferente do sal da ordem e da atribuição de pista)
 # own_partition = false      # várias máquinas: true = este processo avalia só a fatia do seu "member" (exige split = "hash" e o MESMO partition_salt, members e seed em todas)
 # partition_margin = 0.25    # sobra da meta de cada máquina (meta própria = ceil(target_approved / nº de integrantes x (1 + margem)))
+# walk_batch_floor = 1       # lote mínimo do percurso (operacional, fora do hash); 100 na coleta real, com a meta na RQ4
 # list_min_stars = 50        # rodada R1; para R2 use 20 (com list_max_stars = 49) e R3 use 10 (list_max_stars = 19)
 # list_max_stars = 49        # limite superior das rodadas de reserva (vazio na R1)
 # list_dates = ["2026-10-24"] # versões datadas da lista, em ordem; abrir R2/R3 = acrescentar uma data nova

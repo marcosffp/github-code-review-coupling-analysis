@@ -131,10 +131,11 @@ class _Assessor:
 
 
 class _NoPairs:
-    """Sem clone: os 14 snapshots têm teste próprio; aqui o A2 fica como antes (indeterminado)."""
+    """Sem clone: os 14 snapshots têm teste próprio; aqui o A2 passa com pares suficientes, porque
+    a meta é a RQ4 e só quem passa o A2 é aprovado."""
 
     def complete(self, repo: Any, language: Any, measures: Any, pull_requests: Any) -> Any:
-        return measures
+        return replace(measures, valid_pairs=5)
 
 
 def _overrides(search: _Search, assessor: _Assessor | None = None) -> ContainerOverrides:
@@ -232,9 +233,11 @@ def test_the_used_repositories_are_dropped_from_the_list(tmp_path: Path) -> None
 
 def test_a_weak_structure_keeps_rq1_but_rejects_the_structural_rqs(tmp_path: Path) -> None:
     config = _config(tmp_path, "target_approved = 2")
-    weak = frozenset({RepoId("acme", f"{p}-{n:02d}") for p in ("py", "ty") for n in range(6)})
+    # a meta é a RQ4: sem estrutura ninguém é aprovado, a lista esgota (2 candidatos) e o passe
+    # final reavalia os dois; as 4 falhas (2 + 2 do passe final) ficam abaixo do fail-fast (5)
+    weak = frozenset({RepoId("acme", f"{p}-00") for p in ("py", "ty")})
 
-    with Container(config, {}, _overrides(_Search(6), _Assessor(weak))) as container:
+    with Container(config, {}, _overrides(_Search(1), _Assessor(weak))) as container:
         container.select_repositories().run(StageOptions())
         decisions = container.storage.reader(CANDIDATE_DECISION_SCHEMA, "P1").read_all()
         evaluations = container.storage.reader(CANDIDATE_EVALUATION_SCHEMA, "P1").read_all()
@@ -242,6 +245,7 @@ def test_a_weak_structure_keeps_rq1_but_rejects_the_structural_rqs(tmp_path: Pat
     assert {d.rq1 for d in decisions} == {Decision.ELEGIVEL}  # RQ1 não exige estrutura
     assert {d.rq3 for d in decisions} == {Decision.NAO_DETERMINADO}  # extração falhou: FALHA
     assert {d.attempts for d in decisions} == {2}  # reavaliados no passe final
+    assert not any(d.approved for d in decisions)  # sem estrutura não há RQ4, logo ninguém aprova
     assert {e.criterion for e in evaluations if e.rq is Rq.RQ3} >= {"S2", "S1"}
 
 

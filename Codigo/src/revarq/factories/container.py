@@ -628,6 +628,7 @@ class Container:
             owns=self._own_partition(),
             lane_scheduler=self._lane_scheduler,
             token_report=self.token_report,
+            batch_floor=config.selection.walk_batch_floor,
         )
 
     def _own_partition(self) -> Callable[[RepoId], bool] | None:

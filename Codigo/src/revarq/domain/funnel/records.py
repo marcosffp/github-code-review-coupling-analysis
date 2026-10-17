@@ -5,6 +5,7 @@ from datetime import datetime
 from typing import Final
 
 from revarq.domain.errors import ContractViolation
+from revarq.domain.funnel.eligibility import APPROVAL_RQ
 from revarq.domain.funnel.states import CriterionState, Decision, Rq
 from revarq.domain.models.invariants import require_non_blank
 from revarq.domain.models.language import Language
@@ -36,9 +37,10 @@ _PERSISTENT_AFTER = 2
 class FunnelDecisionRecord:
     """Linha de ``candidatos_decisao``: a decisão do candidato em cada RQ.
 
-    ``position`` é a posição (de 1) na ordem global; ``attempts`` conta as avaliações. Com
-    ``rq1 = NAO_DETERMINADO`` e duas tentativas, a falha é persistente (``FALHA_PERSISTENTE``)
-    e o candidato conta como resolvido, não aprovado, no relatório de atrito.
+    ``position`` é a posição (de 1) na ordem global; ``attempts`` conta as avaliações. "Aprovado" e
+    "resolvido" olham a RQ da meta (``APPROVAL_RQ``, a RQ4). Com essa RQ ``NAO_DETERMINADO`` e
+    duas tentativas, a falha é persistente (``FALHA_PERSISTENTE``) e o candidato conta como
+    resolvido, não aprovado, no relatório de atrito.
     """
 
     repo_id: RepoId
@@ -71,11 +73,14 @@ class FunnelDecisionRecord:
 
     @property
     def approved(self) -> bool:
-        return self.rq1 is Decision.ELEGIVEL
+        return self.decision_of(APPROVAL_RQ) is Decision.ELEGIVEL
 
     @property
     def persistent_failure(self) -> bool:
-        return self.rq1 is Decision.NAO_DETERMINADO and self.attempts >= _PERSISTENT_AFTER
+        return (
+            self.decision_of(APPROVAL_RQ) is Decision.NAO_DETERMINADO
+            and self.attempts >= _PERSISTENT_AFTER
+        )
 
     @property
     def retryable(self) -> bool:
@@ -86,7 +91,9 @@ class FunnelDecisionRecord:
     @property
     def resolved(self) -> bool:
         """Estado final para a regra de prefixo: tudo menos uma falha ainda retentável."""
-        return self.rq1 is not Decision.NAO_DETERMINADO or self.persistent_failure
+        return (
+            self.decision_of(APPROVAL_RQ) is not Decision.NAO_DETERMINADO or self.persistent_failure
+        )
 
 
 @dataclass(frozen=True, slots=True)

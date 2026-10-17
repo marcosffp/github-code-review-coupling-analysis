@@ -103,7 +103,7 @@ def test_between_20_and_29_humans_keeps_rq1_but_not_structural_rqs() -> None:
     verdict = evaluate_candidate(FakeEvidence(harvest=PullRequestHarvest(100, 100, 25)), T)
     assert verdict.decisions[Rq.RQ1][0] is Decision.ELEGIVEL
     assert verdict.decisions[Rq.RQ3] == (Decision.NAO_ELEGIVEL, "A1")
-    assert verdict.approved
+    assert not verdict.approved  # a meta é a RQ4: quem só é elegível à RQ1 não é aprovado
 
 
 def test_clone_gate_skips_structure_below_30_merged() -> None:
