@@ -205,6 +205,27 @@ Procedimento (funil v1.3, `revarq_documento_unico_v1.3.md`), sempre nesta ordem:
 (echo repo_id,linguagem; for f in dados/dados/repos_P*.csv; do awk -F, '$9=="titular"{print $1","$3}' "$f"; done | sort -u) > Artefatos/repos_antigos.csv
 ```
 
+### Desvios registrados do documento v1.3
+
+O que o código faz de diferente do texto aprovado, aceito e registrado aqui (a auditoria completa
+está em [auditoria_regressao_v13.md](auditoria_regressao_v13.md)):
+
+- **S2 em TypeScript.** A cobertura de parse conta como total, porque o dependency-cruiser não
+  informa leitura por arquivo; só o corte de arestas não resolvidas filtra (veja a medição acima).
+- **Snapshot por `history(until:)`, não *first-parent* (6.2).** O 3.8 admite a variante. Um commit
+  de merge cuja linha de ascendência passa por outro ramo pode dar um SHA diferente do
+  *first-parent*; o SHA usado fica gravado em `snapshots`.
+- **T1 `indisponivel` (3.9).** Vem do `NOT_FOUND` da consulta por `owner/name`, não de uma consulta
+  por ID numérico: a lista de candidatos não guarda o ID. O GitHub segue o redirecionamento de
+  repositório renomeado ou transferido, então o efeito prático é pequeno.
+- **Gravação da unidade (8.2).** Avaliações, eventos e decisão são três gravações, não uma
+  transação. A decisão vai por último e é o que a retomada relê; as outras são substituídas por
+  chave, então uma queda no meio refaz a unidade sem decisão sem eventos nem linha repetida.
+- **Lote do percurso.** O percurso espera o lote inteiro; um repositório gigante no fim segura as
+  outras pistas. Não foi alterado: aumentar o lote além do que falta avaliaria candidatos fora do
+  prefixo e tiraria a igualdade de decisões entre 1 e N pistas. Medir no lote curto real
+  (`pendencias_proxima_etapa.md`, item 1).
+
 ## Etapa 2: coletar as releases
 
 **O que faz.** Para cada repositório aceito (titular ou reserva), escolhe as 6 releases estáveis mais recentes e as numera de `R0` (a mais antiga) a `R5` (a mais nova). Elas definem as janelas de PRs.
