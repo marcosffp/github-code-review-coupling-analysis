@@ -4,7 +4,7 @@ import hashlib
 import threading
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
-from contextlib import AbstractContextManager, nullcontext
+from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
@@ -130,9 +130,7 @@ class TokenPool:
         return token if self._accounts is None else self._accounts.get(token, token)
 
     def gate(self, token: str) -> AbstractContextManager[object]:
-        """Uma requisição em voo por conta. Sem mapa de contas, não serializa nada."""
-        if self._accounts is None:
-            return nullcontext()
+        """Uma requisição em voo por conta (decisão 11); sem mapa de contas, por token."""
         with self._lock:
             return self._gates.setdefault(self._key(token), threading.Lock())
 
