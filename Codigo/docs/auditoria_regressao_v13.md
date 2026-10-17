@@ -13,7 +13,7 @@ Branch `funil-v13-preflight`, commit `8abd14c`, data 2026-10-16. Auditoria somen
 | `mypy` strict (1253 arquivos) | sem erros |
 | `revarq-freeze-config --config revarq.v13.toml` | hashes batem com os congelados (`d165773b…`, `b0b629b2…`) |
 | Sonda do calendário (13 janelas, bordas 12/09, 13/09, 23/10, 24/10) | idêntica à tabela 6.4 |
-| Sonda de concorrência com threads reais | ver ACH-03 |
+| Sonda de concorrência com threads reais | corrigido (gate por token sem mapa de contas) |
 
 Os 10 skips: 9 testes do extrator TypeScript (exigem Node 22 com TypeScript; a máquina tem Node 26) e 1 teste do script em `fish`.
 
