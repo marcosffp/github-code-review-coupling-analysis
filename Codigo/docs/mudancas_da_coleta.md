@@ -253,6 +253,33 @@ Os demais cortes (70% de código da linguagem, 36 meses de histórico, 1.000 a 8
 - **Dados reais.** Como o resto da coleta nova, a seleção do protocolo foi exercitada com fontes falsas e git local; **não foi executada contra o GitHub real**, então o tamanho da lista de candidatos, o custo em requisições e a taxa de aceitação por critério são desconhecidos.
 - **A lista dos 46.** `Artefatos/repos_antigos.csv` tem os 46 titulares do piloto (14 TypeScript, 13 Python e 19 Java). Os reservas e os rejeitados na checagem do piloto não estão nela e podem ser selecionados.
 
+## Pré-coleta v1.3.2 (2026-10-17): o que mudou e como rodar em grupo
+
+Conferido numa simulação de seis integrantes com 5 repositórios (faixa de 1000 a 1100 estrelas, não o universo da R1): os dados dessa simulação **não são resultado do estudo**.
+
+**O que mudou no código** (versão dos critérios `v1.3.2`; quem rodar código anterior grava `v1.3.1` e `revarq-consolidate`/`revarq-check-prefix` recusam a mistura):
+
+- **`partition_margin` fora do hash e roster conferido.** A margem só dimensiona o trabalho de cada máquina, então quem ficar aquém do prefixo pode aumentá-la sem mudar o hash (antes a mensagem mandava aumentar `target_approved`, que muda o hash e impede a retomada). `revarq-consolidate` recusa se um aprovado do prefixo não tem linha no roster.
+- **`coletar.sh` só depois do corte** (`[study] window_end`) e só com a lista oficial.
+- **Corte no prefixo global.** `revarq-consolidate` mantém só os repositórios até a posição `K` do aprovado de número `target_approved` (4.5 do documento). Antes juntava tudo o que cada máquina aprovou (até `1 + partition_margin` vezes a meta).
+- **`fechar.sh` fecha.** No fluxo v1.3 (`snapshot_grid = "calendar"`) o `revarq-analyze` não tenta mais as `rq1` a `rq4` do Plano 11 (pedem `metricas_pr_sar`, `metricas_modulo_janela` e `pr_arestas`); as análises `_v13` rodam e o `export-csv` chega a ser executado.
+- **`production_loc` (RQ1) é contada no snapshot final.** Antes era contada depois de trocar a árvore do clone para o primeiro snapshot e para os PRs do piloto, e saía `None` ou de outro commit.
+- **Regra de módulo `projects/*`** (`ts_diretorio_projects`): TypeScript sem workspace nem `src/` usa as pastas de primeiro nível de `projects/` (monorepo Angular). Decisão delegada pelo grupo e tomada em 2026-10-17 (registro em `modulos.md`); em 14 repositórios avaliados só o `po-ui/po-angular` foi afetado (9 módulos, o maior com 73% dos arquivos). Veja `modulos.md`.
+- **`medir.sh` não falha em repositório sem módulos:** `extract-snapshot-edges` o pula com o motivo no log.
+- **Listagem em paralelo** (`jobs` maior que 1): uma thread por conta; mesma lista, em menos tempo (246 s em série e 101 s com 12 threads numa faixa de 700 a 1.100 estrelas).
+
+**Decisão confirmada:** só entram PRs integrados no **branch padrão** do repositório (a consulta de PRs e a contagem de T6 filtram por `base:<branch padrão>`). Na simulação os totais gravados bateram com a busca do GitHub filtrada assim, exceto um PR (`uber/h3-py` #334, caminhos de arquivo duplicados), que o QC marca como perdido.
+
+**Sete integrantes.** `revarq.v13.toml` tem `members = ["P1", ..., "P7"]` (o hash congelado mudou por isso). O roteiro completo, por pessoa, está em [`../COLETA_OFICIAL.md`](../COLETA_OFICIAL.md).
+
+**Como rodar em grupo (cada integrante na sua máquina e na sua pasta de dados):**
+
+1. **Uma única lista, a oficial do repositório.** Cada integrante roda `python3 scripts/lista_r1.py install <run.data_dir>` antes de coletar (o `check` confere o `sha256`); a lista está em `Artefatos/lista_r1/` (veja o `LEIA-ME.md` de lá). O `coletar.sh` recusa rodar sem ela. Cada máquina que listasse por conta própria, em horas diferentes, teria listas diferentes (repositórios novos, estrelas que mudam), e as posições globais não bateriam.
+2. `revarq.v13.toml` com o mesmo `seed`, `members`, `partition_salt` e `target_approved`; `own_partition = true` e `partition_margin = 0,25` (meta própria de `ceil(1000 / 6 x 1,25) = 209`). Margem 0 deixa um integrante com a meta menor que a fatia do prefixo.
+3. `scripts/coletar.sh` e depois `scripts/medir.sh`. Cada um fica com o seu `revarq_Pn.sqlite`.
+4. Na máquina que fecha: os sete `revarq_Pn.sqlite` e a lista na mesma pasta, `uv run revarq-check-prefix` e `scripts/fechar.sh`. Se o `check-prefix` disser que um integrante ficou aquém, **ele** aumenta `[selection] partition_margin` (de 0 a 1; não entra no hash) no próprio `revarq.toml` e roda `scripts/coletar.sh` de novo. **Não** use `--only` para completar: ele grava a decisão mas não o roster, e o `fechar.sh` recusa o aprovado do prefixo que fica sem roster.
+5. Recalcular as métricas depois não pede token, rede nem clones: `revarq-compute-study-metrics` e `revarq-analyze` leem só os `revarq_*.sqlite` consolidados e dão o mesmo resultado (testado: 21 tabelas e arquivos idênticos).
+
 ## O que ainda falta
 
 - **Plano 12:** o classificador de qualidade da revisão com a rotulagem de comentários. O SAR mede atividade de revisão; não há nada que meça a qualidade dela (protocolo 6.5). A nova seleção de repositórios e a divisão entre os integrantes estão descritas acima.

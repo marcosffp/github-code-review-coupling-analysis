@@ -111,9 +111,12 @@ Os caminhos `dados/*.csv` das tabelas valem para o adaptador `csv`; com `sqlite`
 
 ## Fluxo da coleta do documento v1.3
 
+> **Para a coleta oficial em grupo, siga [`COLETA_OFICIAL.md`](COLETA_OFICIAL.md)** (passo a passo por integrante, sete pessoas). O resumo abaixo é a visão técnica.
+
 É o fluxo da coleta real (funil v1.3, 15 snapshots de 90 dias, métricas e análises v1.3). O `scripts/run_pipeline.sh` e o `.fish`, mais abaixo, são o pipeline do **piloto e do protocolo v2** (releases, grade de 30 dias): não os use para a coleta v1.3.
 
 1. **Configuração congelada.** Copie `revarq.v13.toml` para `revarq.toml` e ajuste só o operacional (`member`, `data_dir`, `jobs`, `smoke_repo`, `accounts_registry`). O arquivo traz `snapshot_grid = "calendar"`, os pesos do SAR aprovados (H-11) e, em `[preflight]`, `expected_config_hash` e `expected_bots_hash`. O hash cobre só os parâmetros científicos (semente e grupo, seleção, critérios, bots, estudo e análise), então é o mesmo em todas as máquinas. Se você mudar um deles, o Preflight recusa a coleta; para congelar de novo (e o grupo aprovar o hash novo): `uv run revarq-freeze-config --write`.
+1b. **Lista oficial de candidatos (todos usam a mesma).** Antes de coletar, em cada máquina: `python3 scripts/lista_r1.py install <run.data_dir>` (e `check` para conferir). A lista está em [`../Artefatos/lista_r1/`](../Artefatos/lista_r1/LEIA-ME.md); `coletar.sh` recusa rodar sem ela. Cada máquina que montasse a sua lista teria posições diferentes e o prefixo global não fecharia.
 2. **Em cada máquina:** `scripts/coletar.sh revarq.toml` (Preflight, depois `revarq-select-repos`, que recomeça sozinho se parar) e, com a coleta terminada, `scripts/medir.sh revarq.toml` (`collect-snapshots`, `define-modules` e `extract-snapshot-edges` sobre os 15 snapshots).
 3. **Na máquina que reuniu os arquivos `_P1` a `_P6`:** `scripts/fechar.sh revarq.toml` (`consolidate`, que confere o prefixo global; `compute-study-metrics`; `analyze`; `export-csv`).
 

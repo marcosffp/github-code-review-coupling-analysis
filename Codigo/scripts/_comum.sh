@@ -63,6 +63,53 @@ v13_require_frozen() {
     fi
 }
 
+# Todos os integrantes usam a MESMA lista de candidatos (documento v1.3, 5.2): as posições globais
+# dependem dela. A lista oficial fica em Artefatos/lista_r1 e é instalada com
+# `scripts/lista_r1.py install <pasta de dados>`; aqui só se confere. Montar a lista por conta
+# própria (REVARQ_BUILD_LIST=1) só serve para testes ou para abrir uma rodada de reserva (R2/R3).
+v13_require_official_list() {
+    if [[ ${REVARQ_BUILD_LIST-0} == 1 ]]; then
+        return 0
+    fi
+    if ! python3 -I "$(dirname "$0")/lista_r1.py" check "$data_dir"; then
+        printf '%s: the official candidate list is missing or different; run: scripts/lista_r1.py install %s\n' \
+            "$(basename "$0")" "$data_dir" >&2
+        printf '(REVARQ_BUILD_LIST=1 skips this check, for tests and reserve rounds only)\n' >&2
+        exit 2
+    fi
+}
+
+# A coleta só começa depois do corte as-of (documento v1.3, 6.2 e 10): [study] window_end é o último
+# dia observado e o corte é a 00:00 UTC do dia seguinte. Coletar antes perderia os PRs dos últimos
+# dias. REVARQ_ALLOW_EARLY=1 pula esta trava (só para testes).
+v13_require_window_closed() {
+    if [[ ${REVARQ_ALLOW_EARLY-0} == 1 ]]; then
+        return 0
+    fi
+    local window_end
+    window_end=$(awk -F'=' '/^[[:space:]]*window_end[[:space:]]*=/{gsub(/[" ]/, "", $2); sub(/#.*/, "", $2); print $2; exit}' "$config_path")
+    if [[ -z $window_end ]]; then
+        return 0
+    fi
+    if ! python3 -I - "$window_end" <<'PY'
+import sys
+from datetime import UTC, datetime, timedelta
+last_day = datetime.fromisoformat(sys.argv[1]).replace(tzinfo=UTC)
+cutoff = last_day + timedelta(days=1)
+now = datetime.now(UTC)
+if now < cutoff:
+    print(f"the observation window is still open: it closes at {cutoff:%Y-%m-%d %H:%M} UTC "
+          f"(now {now:%Y-%m-%d %H:%M} UTC)", file=sys.stderr)
+    raise SystemExit(2)
+PY
+    then
+        printf '%s: start the collection only after the cutoff (data from the last days would be missing)\n' \
+            "$(basename "$0")" >&2
+        printf '(REVARQ_ALLOW_EARLY=1 skips this check, for tests only)\n' >&2
+        exit 2
+    fi
+}
+
 v13_stage() {
     local label=$1 command_name=$2 attempt=0 status
     shift 2

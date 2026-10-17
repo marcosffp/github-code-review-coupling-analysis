@@ -17,6 +17,9 @@
 #   REVARQ_JOBS           vira "--jobs N" (padrão: o de [run] jobs; 0 no toml = automático).
 #   REVARQ_SKIP_PREFLIGHT 1 pula o revarq-preflight que roda uma vez antes da coleta.
 #   REVARQ_ALLOW_UNFROZEN 1 deixa rodar sem expected_config_hash/expected_bots_hash (só para testes).
+#   REVARQ_ALLOW_EARLY    1 deixa coletar antes do corte da janela (só testes).
+#   REVARQ_BUILD_LIST     1 deixa montar a lista por conta própria (só testes e rodadas de reserva);
+#                         o normal é scripts/lista_r1.py install <pasta de dados> (lista oficial).
 #
 # "Avanço" = o número de linhas de candidatos_decisao cresceu desde a tentativa anterior.
 # Log: <data_dir>/logs/coletar.log
@@ -66,6 +69,8 @@ source "$(dirname "$0")/_comum.sh"
 # A coleta real exige a configuração congelada (hash em [preflight]) e o calendário v1.3.
 v13_require_frozen
 v13_require_calendar
+v13_require_official_list
+v13_require_window_closed
 
 keep_awake=()
 if command -v caffeinate >/dev/null 2>&1; then

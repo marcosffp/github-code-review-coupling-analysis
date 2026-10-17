@@ -85,6 +85,8 @@ def _run(workspace: Path, script: str, **env: str) -> Outcome:
     environment["PATH"] = f"{workspace / 'bin'}{os.pathsep}{environment['PATH']}"
     environment["FAKE_LOG"] = str(workspace / "fake.log")
     environment["REVARQ_AWAKE"] = "1"  # sem relançar sob caffeinate nos testes
+    environment["REVARQ_BUILD_LIST"] = "1"  # sem a lista oficial; os testes da trava mudam isto
+    environment["REVARQ_ALLOW_EARLY"] = "1"  # sem esperar o corte; os testes da trava mudam isto
     environment.update(env)
     result = subprocess.run(
         [str(_SCRIPTS / script), str(workspace / "project" / "revarq.toml")],
@@ -176,6 +178,65 @@ def test_the_unfrozen_check_and_the_preflight_can_be_skipped_for_tests(workspace
 
     assert outcome.returncode == 0, outcome.stderr
     assert _names(outcome) == ["revarq-select-repos"]
+
+
+@_needs_bash
+def test_the_collection_refuses_to_run_without_the_official_candidate_list(
+    workspace: Path,
+) -> None:
+    outcome = _run(workspace, "coletar.sh", REVARQ_BUILD_LIST="0")
+
+    assert outcome.returncode == 2
+    assert "lista_r1.py install" in outcome.stderr
+    assert outcome.calls == []
+
+
+@_needs_bash
+def test_the_collection_runs_once_the_official_list_is_installed(workspace: Path) -> None:
+    data = workspace / "project" / "data"
+    installed = subprocess.run(
+        ["python3", "-I", str(_SCRIPTS / "lista_r1.py"), "install", str(data)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert installed.returncode == 0, installed.stderr
+
+    outcome = _run(workspace, "coletar.sh", REVARQ_BUILD_LIST="0")
+
+    assert outcome.returncode == 0, outcome.stderr
+    assert _names(outcome)[:2] == ["revarq-preflight", "revarq-select-repos"]
+
+
+@_needs_bash
+def test_the_collection_waits_for_the_observation_window_to_close(workspace: Path) -> None:
+    _config(
+        workspace,
+        '[run]\ndata_dir = "data"\nmember = "P1"\n'
+        + _CALENDAR.replace("2026-10-23", "2999-01-01")
+        + _FROZEN,
+    )
+
+    outcome = _run(workspace, "coletar.sh", REVARQ_ALLOW_EARLY="0")
+
+    assert outcome.returncode == 2
+    assert "observation window is still open" in outcome.stderr
+    assert outcome.calls == []
+
+
+@_needs_bash
+def test_the_collection_runs_after_the_window_has_closed(workspace: Path) -> None:
+    _config(
+        workspace,
+        '[run]\ndata_dir = "data"\nmember = "P1"\n'
+        + _CALENDAR.replace("2026-10-23", "2020-01-01")
+        + _FROZEN,
+    )
+
+    outcome = _run(workspace, "coletar.sh", REVARQ_ALLOW_EARLY="0")
+
+    assert outcome.returncode == 0, outcome.stderr
+    assert _names(outcome)[:2] == ["revarq-preflight", "revarq-select-repos"]
 
 
 @_needs_bash

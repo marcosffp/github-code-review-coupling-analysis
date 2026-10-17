@@ -25,6 +25,10 @@ No piloto (46 repositórios, 920 PRs), só a hipótese H1 foi sustentada: a ativ
 * `dados/`: dados coletados (`dados/`), métricas (`metricas/`), tabelas de análise (`analise/`), gráficos (`graficos/`) e logs (`logs/`).
 * [`Documentacao/`](Documentacao/README.md) e `Divulgacao/`: documentação e material de divulgação.
 
+## Coleta oficial (documento v1.3)
+
+Quem vai minerar (ou o assistente de IA que ajudar) começa por **[`Codigo/COLETA_OFICIAL.md`](Codigo/COLETA_OFICIAL.md)**: o que cada um dos sete integrantes faz, em que ordem, com os comandos exatos, o calendário e as regras. A lista única de candidatos que todos usam está em [`Artefatos/lista_r1/`](Artefatos/lista_r1/LEIA-ME.md). A coleta só começa depois do corte de observação (23/10 às 21:00 em Brasília) e só com a lista oficial.
+
 ## Instruções de utilização
 
 Os dados e os resultados do piloto já estão no repositório. Para recalcular as métricas e as análises (não precisa de rede nem de token do GitHub), com Python 3.12 e [uv](https://docs.astral.sh/uv/), dentro de `Codigo/`:
