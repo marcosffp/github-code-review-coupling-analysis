@@ -107,6 +107,7 @@ from revarq.adapters.vcs.git.git_cli_checkout import GitCliCheckout
 from revarq.adapters.vcs.git.network_gate import NetworkGate
 from revarq.adapters.vcs.git.resilient_checkout import ResilientCheckout
 from revarq.application.eligibility_chain import eligibility_chain
+from revarq.application.funnel_v13.current_decisions import CurrentDecisionReader
 from revarq.application.funnel_v13.evaluator import CandidateVerdict, evaluate_candidate
 from revarq.application.funnel_v13.evidence import (
     GitHubCandidateEvidence,
@@ -598,7 +599,7 @@ class Container:
         grid = config.study.grid()  # a configuração é conferida antes dos tokens
         stores = WalkStores(
             decisions=self._writer(CANDIDATE_DECISION_SCHEMA),
-            decision_reader=self._reader(CANDIDATE_DECISION_SCHEMA),
+            decision_reader=CurrentDecisionReader(self._reader(CANDIDATE_DECISION_SCHEMA)),
             evaluations=self._writer(CANDIDATE_EVALUATION_SCHEMA),
             events=self._writer(FUNNEL_EVENT_SCHEMA),
             event_reader=self._reader(FUNNEL_EVENT_SCHEMA),
@@ -786,7 +787,8 @@ class Container:
 
     def _snapshot_roster(self) -> SnapshotRosterReader:
         return SnapshotRosterReader(
-            self._reader(REPOS_SCHEMA), self._reader(CANDIDATE_DECISION_SCHEMA)
+            self._reader(REPOS_SCHEMA),
+            CurrentDecisionReader(self._reader(CANDIDATE_DECISION_SCHEMA)),
         )
 
     def collect_snapshots(self) -> CollectSnapshots:
@@ -991,7 +993,9 @@ class Container:
         """A conferência do prefixo global (4.5): cada máquina tem de cobrir até o aprovado K."""
         return CheckPrefix(
             self._config.run.members,
-            lambda member: self.storage.reader(CANDIDATE_DECISION_SCHEMA, member.value),
+            lambda member: CurrentDecisionReader(
+                self.storage.reader(CANDIDATE_DECISION_SCHEMA, member.value)
+            ),
             self._config.selection.target_approved,
             self.logger,
             self._slice_size,
@@ -1046,8 +1050,8 @@ class Container:
             return [
                 record
                 for member in config.run.members
-                for record in self.storage.reader(
-                    CANDIDATE_DECISION_SCHEMA, member.value
+                for record in CurrentDecisionReader(
+                    self.storage.reader(CANDIDATE_DECISION_SCHEMA, member.value)
                 ).read_all()
             ]
 
@@ -1398,7 +1402,7 @@ class Container:
 
     def monitoring_report(self, hours_left: float | None = None) -> MonitoringReport:
         """O relatório de monitoramento a partir do que já está gravado (não chama a rede)."""
-        decisions = self._reader(CANDIDATE_DECISION_SCHEMA).read_all()
+        decisions = CurrentDecisionReader(self._reader(CANDIDATE_DECISION_SCHEMA)).read_all()
         events = self._reader(FUNNEL_EVENT_SCHEMA).read_all()
         discovered = len(walk_plan(self._config.run.seed, self._saved_lists()))
         return build_report(

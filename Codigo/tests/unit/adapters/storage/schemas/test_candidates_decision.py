@@ -1,10 +1,14 @@
+from dataclasses import replace
 from datetime import UTC, datetime
+from pathlib import Path
+from typing import cast
 
 from revarq.adapters.storage.schemas.candidates_decision import (
     CANDIDATE_DECISION_SCHEMA,
     CANDIDATE_EVALUATION_SCHEMA,
     RAW_EVIDENCE_SCHEMA,
 )
+from revarq.adapters.storage.sqlite.sqlite_storage_backend import SqliteStorageBackend
 from revarq.domain.funnel.records import (
     CriterionEvaluationRecord,
     FunnelDecisionRecord,
@@ -13,6 +17,7 @@ from revarq.domain.funnel.records import (
 from revarq.domain.funnel.states import CriterionState, Decision, Rq
 from revarq.domain.models.language import Language
 from revarq.domain.models.repo_id import RepoId
+from revarq.ports.storage import RecordUpserter
 
 _REPO = RepoId("psf", "requests")
 
@@ -28,7 +33,7 @@ def test_decision_round_trip_with_and_without_a_failed_criterion() -> None:
     )  # fmt: skip
     for record in (approved, rejected):
         assert CANDIDATE_DECISION_SCHEMA.decode(CANDIDATE_DECISION_SCHEMA.encode(record)) == record
-    assert CANDIDATE_DECISION_SCHEMA.key == ("repo_id",)
+    assert CANDIDATE_DECISION_SCHEMA.key == ("repo_id", "versao_criterio")
 
 
 def test_evaluation_round_trip_and_composite_key() -> None:
@@ -66,3 +71,21 @@ def test_raw_evidence_round_trip_and_key_without_a_criterion_version() -> None:
     assert RAW_EVIDENCE_SCHEMA.decode(RAW_EVIDENCE_SCHEMA.encode(record)) == record
     assert RAW_EVIDENCE_SCHEMA.key == ("repo_id", "recurso", "escopo", "hash_requisicao", "formato")
     assert "versao_criterio" not in RAW_EVIDENCE_SCHEMA.header
+
+
+def test_a_new_criterion_version_adds_a_row_and_keeps_the_old_one(tmp_path: Path) -> None:
+    first = FunnelDecisionRecord(
+        _REPO, Language.PYTHON, 1, Decision.ELEGIVEL, Decision.ELEGIVEL,
+        Decision.ELEGIVEL, Decision.ELEGIVEL, None,
+    )  # fmt: skip
+    second = replace(first, criterion_version="v9.9.9", rq1=Decision.NAO_ELEGIVEL)
+    writer = cast(
+        RecordUpserter[FunnelDecisionRecord],
+        SqliteStorageBackend(tmp_path).writer(CANDIDATE_DECISION_SCHEMA, "P1"),
+    )
+
+    writer.upsert([first])
+    writer.upsert([second])
+
+    stored = SqliteStorageBackend(tmp_path).reader(CANDIDATE_DECISION_SCHEMA, "P1").read_all()
+    assert {r.criterion_version for r in stored} == {first.criterion_version, "v9.9.9"}

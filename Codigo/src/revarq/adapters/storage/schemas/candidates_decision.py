@@ -41,7 +41,7 @@ CANDIDATE_DECISION_SCHEMA: Final = Schema(
         Column("versao_criterio", "criterion_version", TEXT),
         *RUN_STAMP_COLUMNS,
     ),
-    key=("repo_id",),
+    key=("repo_id", "versao_criterio"),
 )
 
 CANDIDATE_EVALUATION_SCHEMA: Final = Schema(
