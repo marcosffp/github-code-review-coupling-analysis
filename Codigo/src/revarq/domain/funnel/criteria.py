@@ -1,14 +1,15 @@
-"""Critérios T6, A1, A2, A3, S1 e S2 como funções puras sobre valores já medidos.
+"""Critérios T7, T6, A1, A2, A3, S1 e S2 como funções puras sobre valores já medidos.
 
 Valor ``None`` significa que a medida não pôde ser feita; o chamador diz se foi falha técnica
 (``failed=True``) ou ausência de dado (``INDETERMINADO``). Nada aqui chama a rede.
 """
 
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 from revarq.domain.funnel.states import CriterionOutcome, CriterionState, Rq
 from revarq.domain.funnel.thresholds import FunnelV13Thresholds
+from revarq.domain.study.calendar import STUDY_CALENDAR
 
 __all__ = [
     "ExtractionCoverage",
@@ -21,6 +22,7 @@ __all__ = [
     "evaluate_t2",
     "evaluate_t5",
     "evaluate_t6",
+    "evaluate_t7",
 ]
 
 
@@ -168,3 +170,32 @@ def evaluate_t5(pushed_at: datetime, thresholds: FunnelV13Thresholds) -> Criteri
     sign = ">=" if ok else "<"
     detail = f"pushed_at={day} {sign} {thresholds.pushed_since}"
     return CriterionOutcome("T5", state, detail, str(day), f">= {thresholds.pushed_since}")
+
+
+def _years_before(day: date, years: int) -> date:
+    """``day`` menos ``years`` anos de calendário; 29 de fevereiro cai em 28 de fevereiro."""
+    try:
+        return day.replace(year=day.year - years)
+    except ValueError:
+        return day.replace(year=day.year - years, day=28)
+
+
+def evaluate_t7(
+    created_at: datetime | None, thresholds: FunnelV13Thresholds, *, reference: date | None = None
+) -> CriterionOutcome:
+    """T7: idade mínima. ``created_at`` (em UTC) deve ser no máximo ``reference`` menos 2 anos.
+
+    ``reference`` é o dia do corte *as-of* do estudo (2026-10-24, o ``cutoff`` do calendário), nunca
+    a data de execução. Exatamente dois anos passa. Não há corte de criação mais antigo: criados
+    antes de 2022 também passam. Sem data de criação o critério fica ``INDETERMINADO``.
+    """
+    if created_at is None:
+        return _unmeasured("T7", False, "created_at")
+    day = created_at.astimezone(UTC).date()
+    limit = _years_before(reference or STUDY_CALENDAR.cutoff.date(), thresholds.min_age_years)
+    ok = day <= limit
+    state = CriterionState.PASSA if ok else CriterionState.REPROVA
+    sign = "<=" if ok else ">"
+    return CriterionOutcome(
+        "T7", state, f"created_at={day} {sign} {limit}", str(day), f"<= {limit}"
+    )

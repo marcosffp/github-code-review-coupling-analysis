@@ -44,7 +44,7 @@ def test_selection_protocol_keys_are_loaded(tmp_path: Path) -> None:
         "list_max_stars = 49\n"
         'list_dates = ["2026-01-02", "2026-03-04"]\n'
         'excluded_repos_file = "../Artefatos/x.csv"\n'
-        "min_merged_prs = 25\nmin_parsed_ratio = 0.8\npushed_since = 2023-08-01"
+        "min_merged_prs = 25\nmin_parsed_ratio = 0.8\npushed_since = 2023-08-01\nmin_age_years = 3"
     )
 
     selection = load_config(_write(tmp_path, extra)).selection
@@ -57,6 +57,7 @@ def test_selection_protocol_keys_are_loaded(tmp_path: Path) -> None:
     assert selection.thresholds.min_merged_prs == 25
     assert selection.thresholds.min_parsed_ratio == 0.8
     assert selection.thresholds.pushed_since == date(2023, 8, 1)
+    assert selection.thresholds.min_age_years == 3
 
 
 @pytest.mark.parametrize(

@@ -7,9 +7,9 @@ from revarq.domain.funnel.states import CriterionOutcome, CriterionState, Decisi
 
 __all__ = ["APPROVAL_RQ", "FUNNEL_ORDER", "REQUIRED_CRITERIA", "decide", "is_approved"]
 
-FUNNEL_ORDER: tuple[str, ...] = ("T1", "T2", "T5", "T6", "A1", "A3", "S2", "S1", "A2")
+FUNNEL_ORDER: tuple[str, ...] = ("T1", "T2", "T5", "T7", "T6", "A1", "A3", "S2", "S1", "A2")
 
-_GENERAL = ("T1", "T2", "T5", "T6", "A1", "A3")
+_GENERAL = ("T1", "T2", "T5", "T7", "T6", "A1", "A3")
 _STRUCTURAL = (*_GENERAL, "S2")
 
 REQUIRED_CRITERIA: Mapping[Rq, tuple[str, ...]] = {

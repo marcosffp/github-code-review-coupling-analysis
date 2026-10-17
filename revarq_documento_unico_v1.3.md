@@ -106,6 +106,7 @@ Tempo por etapa em qualquer execução anterior; tempo de extração; custo em p
 | T1e inexistente/removido/bloqueado | Obrigatório | mantém, como `indisponivel` |
 | T2 linguagem TS/Python | Obrigatório | mantém; grava `share_lang` (informativo, sem corte) |
 | T5 `pushed_at ≥ 2023-07-01` | Redundante | vira **atalho gratuito derivado de T6** (F-03), não critério independente |
+| T7 idade mínima | **Acrescentado (H-13)** | `createdAt` ≤ 2026-10-24 − 2 anos (= 2024-10-24, inclusive), avaliado no corte *as-of* do estudo e nunca na data de execução; **sem corte de criação mais antigo** (T4 segue aposentado) |
 | T6 PRs mesclados | Obrigatório flexibilizado | **≥ 20** para o nível geral/RQ1; gate de clone `n_merged ≥ 30` (F-04) |
 | A1 autores humanos | Específico por RQ | RQ1 ≥ **20**; RQ2–RQ4 ≥ **30** (F-04) |
 | A2 suficiência por unidade | Específico por RQ4 | `n_min` = 10, `k_min` = 4 |
@@ -119,7 +120,7 @@ Tempo por etapa em qualquer execução anterior; tempo de extração; custo em p
 
 | Nível | Pergunta | Quem falha |
 |---|---|---|
-| **N0 — geral** | TS/Python, não duplicado, existente, com PRs suficientes (T1, T2, T5, T6 ≥ 20, A3)? | `NAO_ELEGIVEL` geral |
+| **N0 — geral** | TS/Python, não duplicado, existente, com PRs suficientes (T1, T2, T5, T7, T6 ≥ 20, A3)? | `NAO_ELEGIVEL` geral |
 | **N1 — por RQ** | pode entrar na RQ k? (matriz 3.5) | entra nas RQs em que passa; **nunca é descartado globalmente** por falhar em outra |
 | **N2 — unidade/métrica** | módulo, janela ou par tem a métrica? | `NA` + motivo |
 
@@ -130,6 +131,7 @@ Tempo por etapa em qualquer execução anterior; tempo de extração; custo em p
 | T1 | Dedup por `owner/repo` (case-insensitive) **e** por ID. Descartar `isFork`, `isMirror`. 404/410/451 após consulta por ID → `indisponivel`. `isArchived` e `isTemplate` apenas gravados. | REPROVA |
 | T2 | Linguagem primária `TypeScript` ou `Python` | REPROVA |
 | T5 | `pushed_at ≥ 2023-07-01` (atalho derivado de T6) | REPROVA |
+| T7 | `createdAt` (UTC) ≤ 2024-10-24, isto é, pelo menos 2 anos de existência em 2026-10-24 (exatamente 2 anos passa; 29/02 recua para 28/02). Usa o payload da descoberta, 0 requisição. Sem `createdAt` → `INDETERMINADO`, nunca `REPROVA` | REPROVA |
 | T6 | Contagem de PRs mesclados `merged:2023-07-01..2026-10-23` ≥ **20** [P] (1 consulta por candidato; em lote se o Preflight confirmar a capacidade) | REPROVA; falha da busca → `FALHA`, nunca descarte |
 
 T6 conta PRs **mesclados** (denominador), nunca revisados (numerador da DR), para não selecionar sobre a variável de resposta. Conta PRs de qualquer autor, logo é ≥ A1 e é pré-filtro monotônico válido. O limiar 20 tem justificativa estatística: SE de uma proporção com n = 20 é ≤ 0,112 (n = 30: 0,091); abaixo de 20 a DR não é interpretável. A lista de exclusão começa **vazia** (ver H-5 sobre os 46 do piloto).
@@ -156,7 +158,7 @@ Clone **anônimo** (repositórios públicos; nenhum token no clone), parcial (`-
 
 | Critério | RQ1 | RQ2 | RQ3 | RQ4 |
 |---|---|---|---|---|
-| T1, T2, T5 | ✔ | ✔ | ✔ | ✔ |
+| T1, T2, T5, T7 | ✔ | ✔ | ✔ | ✔ |
 | T6 ≥ 20 | ✔ | ✔ | ✔ | ✔ |
 | A1 ≥ 20 humanos | ✔ | — | — | — |
 | A1 ≥ 30 humanos | — | ✔ | ✔ | ✔ |
@@ -169,7 +171,7 @@ Clone **anônimo** (repositórios públicos; nenhum token no clone), parcial (`-
 - `elegivel_RQk` = todos os critérios da coluna estão `PASSA`. **Aprovado** = elegível a ≥ 1 RQ (equivale a elegível à RQ1).
 - **Precedência por RQ:** qualquer `REPROVA` ⇒ `NAO_ELEGIVEL` (motivo = primeiro critério reprovado na ordem do funil) › qualquer `INDETERMINADO` ⇒ `INDETERMINADO` › qualquer `FALHA`/`FALHA_PERSISTENTE` ⇒ `NAO_DETERMINADO` › todos `PASSA` ⇒ `ELEGIVEL`.
 - `INDETERMINADO` e `NAO_DETERMINADO` não são aceitos nem rejeitados; ficam em balde próprio, com reavaliação no passe final e **fração reportada**. Sensibilidade: limites inferior e superior (todos entram × nenhum entra) para os dois testes confirmatórios.
-- **Quadro de fluxo por RQ** (obrigatório): `candidatos na lista → após T1/T2/T5 → após T6 → com PRs coletados → elegíveis N1 → unidades N2 válidas`, com `NA` por motivo em cada passo. Cada tabela de resultado leva o `n_repos` do seu próprio quadro.
+- **Quadro de fluxo por RQ** (obrigatório): `candidatos na lista → após T1/T2/T5/T7 → após T6 → com PRs coletados → elegíveis N1 → unidades N2 válidas`, com `NA` por motivo em cada passo. Cada tabela de resultado leva o `n_repos` do seu próprio quadro.
 
 ### 3.6 Princípio de ordenação: dois recursos independentes
 
@@ -186,7 +188,7 @@ Ordena-se por custo dentro de cada recurso e os ramos rodam **em paralelo**.
 |---|---|---|---|---|
 | 0 | Preflight (seção 9.1) | local + 1 consulta | ambiente, contas, cotas, capacidade | aborta com código 2 |
 | 1 | Descoberta R1 e congelamento da lista | search | dedup | arquivo + hash + data + consulta; **antes** de qualquer processamento |
-| 2 | T1, T2, T5 | nenhum | `REPROVA` | usa o payload da descoberta; grava `stars`, `licença`, `share_lang`, `arquivado`, `template`, `criado_em`, `disk_usage` |
+| 2 | T1, T2, T5, T7 | nenhum | `REPROVA` | usa o payload da descoberta; grava `stars`, `licença`, `share_lang`, `arquivado`, `template`, `criado_em`, `disk_usage` |
 | 3 | T6 (≥ 20) | cota | `REPROVA`/`FALHA` | 1 consulta por candidato (lote opcional) |
 | 4Q | **Ramo Q:** coleta completa de PRs, A1, A3 | cota | A1, A3 | QC por repo×janela; reparo antes de reprovar; fail-fast |
 | 4L | **Ramo L:** gate `n_merged ≥ 30` → snapshot final → S1/S2 | local | S1, S2 | começa quando a lista congela; **não espera 4Q**; não consome cota |
@@ -447,6 +449,8 @@ Esta é a fonte oficial das RQs e hipóteses. **Hipótese de pesquisa** (o que s
 
 ### 6.4 Janelas temporais
 
+**H-13 e as janelas.** A idade mínima não altera o calendário: ele continua global (comparabilidade entre repositórios). O que varia por repositório é só quais das 13 janelas são **válidas** (N2): um repositório criado em 2024-10-24, o mais jovem aceito, só tem exposição nas janelas 6 a 13 e fica com 7 pares (k = 6…12), acima de `k_min` = 4; um criado depois de 2026-03-17 não chega a `k_min` e reprova A2 (RQ4), mantendo as outras RQs.
+
 Período comum **2023-07-01 a 2026-10-23, inclusive**. Intervalos `[início, fim)` em UTC; corte `2026-10-24T00:00:00Z`. 1.211 dias = 3×365 + 1 + 115; 13 janelas de 90 d = 1.170 d; sobram **41 d**.
 
 | k | Início (incl.) | Fim (excl.) |
@@ -705,7 +709,9 @@ Nenhuma é presumida. Sem resposta até 21/10, vale a v1.2 atual.
 
 **H-11: aprovada pelo grupo (2026-10-16).** Os pesos e as justificativas de 6.3 valem como estão; falta só congelá-los com o `revarq.toml` (hash em `[preflight] expected_config_hash`).
 
-**H-1, H-9 e H-12: aprovadas (2026-10-16), decisão de Marcos Alberto.** Vale esta versão v1.3 como está, e não a v1.2: T6 conta PRs **mesclados** (≥ 20); A1 conta PRs de **autor humano** (≥ 20 na RQ1, ≥ 30 nas RQ2–RQ4), sem exigir revisão; S1 por RQ (6.1 e 3.4). **Não valem** T3 como critério (estrelas servem só à descoberta), T4 (criação até 30/08/2023; aposentado em C-06) nem T6/A1 sobre PRs *revisados* (numerador da DR: selecionaria sobre a variável de resposta, ver 3.3). A pendência P-6 fica encerrada; P-7 (limiar 0,20 do MDE de C2 e guarda de prevalência de C1) continua aberta. Nenhum limiar do `revarq.v13.toml` muda, então o hash congelado segue válido.
+**H-13: aprovada (2026-10-17), decisão de Marcos Alberto, como emenda do v1.3 antes da coleta.** Acrescenta T7 (idade mínima de 2 anos no corte as-of de 2026-10-24, ou seja, criação até 2024-10-24, inclusive) e **não** impõe corte de criação inferior (criação em 2022 ou antes continua elegível). O universo não cresce: a regra só acrescenta uma exigência, e o ganho metodológico é excluir quem não tem o intervalo mínimo de existência. O calendário global (13 janelas de 90 d + 41 d), T5, T6, A1 a A3, S1, S2, as RQs e as hipóteses **não mudam**. Como a regra acrescenta um limiar `[P]`, o `expected_config_hash` mudou de `d65957…` para `6e3ec0…` e a `CRITERION_VERSION` passou a `v1.3.1`; decisões gravadas em v1.3.0 permanecem no arquivo, mas não valem (são reavaliadas). Depende do grupo aprovar o novo hash antes de qualquer coleta.
+
+**H-1, H-9 e H-12: aprovadas (2026-10-16), decisão de Marcos Alberto.** Vale esta versão v1.3 como está, e não a v1.2: T6 conta PRs **mesclados** (≥ 20); A1 conta PRs de **autor humano** (≥ 20 na RQ1, ≥ 30 nas RQ2–RQ4), sem exigir revisão; S1 por RQ (6.1 e 3.4). **Não valem** T3 como critério (estrelas servem só à descoberta), T4 (criação até 30/08/2023; aposentado em C-06) nem T6/A1 sobre PRs *revisados* (numerador da DR: selecionaria sobre a variável de resposta, ver 3.3). A pendência P-6 fica encerrada; P-7 (limiar 0,20 do MDE de C2 e guarda de prevalência de C1) continua aberta. Nenhum limiar do `revarq.v13.toml` mudava nessa decisão; a H-13, abaixo, muda o hash.
 
 Já decidido por você: a meta é 1.000 decisões finais `ELEGIVEL` para ≥ 1 RQ, **sem fase piloto**.
 
@@ -732,6 +738,8 @@ Já decidido por você: a meta é 1.000 decisões finais `ELEGIVEL` para ≥ 1 R
 | F-13 | calibração | firewall: nenhuma estimativa de efeito antes da coleta | reduz risco |
 | F-14 | quadro de fluxo | por RQ, com `n_repos` e limites inferior/superior | reduz risco |
 | F-15 | A2 | sempre `INDETERMINADO` → medido com os 14 snapshots intermediários (`S_0` a `S_13`, último commit **estritamente** anterior a `T_k`), só para quem passou nos demais critérios da RQ4; a evidência guarda os PRs revisados por janela e o `E_k` por snapshot, e `n_min`/`k_min` das sensibilidades saem dela | A2 `PASSA`/`REPROVA`; custo local ↑ só para quem chega lá |
+
+| F-16 | T7 (novo) | sem idade mínima → `createdAt` ≤ corte as-of − 2 anos (H-13); `CRITERION_VERSION` v1.3.0 → v1.3.1 | aceitos ↓ (exclui criados depois de 2024-10-24); janelas, RQs e hipóteses não mudam |
 
 ### 13.2 Removido por "sem piloto" e pela meta de 1.000
 

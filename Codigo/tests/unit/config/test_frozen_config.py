@@ -34,6 +34,7 @@ def test_it_encodes_the_document_v1_3() -> None:
     thresholds = config.selection.thresholds
     assert (thresholds.min_merged_prs, thresholds.min_human_prs_structural) == (20, 30)
     assert (thresholds.n_min, thresholds.k_min) == (10, 4)
+    assert thresholds.min_age_years == 2  # T7, emenda do v1.3 (2026-10-17)
 
 
 def test_the_hash_does_not_depend_on_who_runs_it() -> None:

@@ -29,7 +29,15 @@ class _Source:
     def metadata(self) -> RepositoryMetadata:
         if self._metadata_error is not None:
             raise self._metadata_error
-        return RepositoryMetadata(_REPO, "Python", 120, 0, datetime(2026, 9, 1, tzinfo=UTC), "main")
+        return RepositoryMetadata(
+            _REPO,
+            "Python",
+            120,
+            0,
+            datetime(2026, 9, 1, tzinfo=UTC),
+            "main",
+            created_at=datetime(2020, 1, 1, tzinfo=UTC),
+        )
 
     def merged_pr_count(self) -> int:
         return 100

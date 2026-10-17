@@ -11,6 +11,7 @@ __all__ = ["FunnelV13Thresholds"]
 @dataclass(frozen=True, slots=True)
 class FunnelV13Thresholds:
     pushed_since: date = date(2023, 7, 1)
+    min_age_years: int = 2  # T7: idade mínima na data de referência (corte as-of do estudo)
     min_merged_prs: int = 20  # T6
     clone_gate_merged_prs: int = 30  # gate do ramo local
     min_human_prs_rq1: int = 20  # A1
@@ -35,6 +36,7 @@ class FunnelV13Thresholds:
             self.min_cross_edges_rq3_rq4,
             self.n_min,
             self.k_min,
+            self.min_age_years,
         )
         if any(isinstance(c, bool) or c < 1 for c in counts):
             raise ContractViolation("funnel counts must be positive integers")

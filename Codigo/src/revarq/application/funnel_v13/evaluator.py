@@ -22,6 +22,7 @@ from revarq.domain.funnel.criteria import (
     evaluate_t2,
     evaluate_t5,
     evaluate_t6,
+    evaluate_t7,
 )
 from revarq.domain.funnel.eligibility import REQUIRED_CRITERIA, decide
 from revarq.domain.funnel.events import StageCost
@@ -57,7 +58,7 @@ class CandidateVerdict:
 def evaluate_candidate(
     evidence: CandidateEvidence, thresholds: FunnelV13Thresholds
 ) -> CandidateVerdict:
-    """Metadados (T1, T2, T5), depois T6, depois PRs (A1, A3), depois estrutura (S2, S1, A2).
+    """Metadados (T1, T2, T5, T7), depois T6, depois PRs (A1, A3), depois estrutura (S2, S1, A2).
 
     Cada etapa só roda se as anteriores deixaram o candidato elegível à RQ1. Um repositório
     indisponível reprova T1; erro transitório vira ``FALHA`` do critério em curso.
@@ -145,6 +146,8 @@ def _universe(per_rq: _PerRq, evidence: CandidateEvidence, thresholds: FunnelV13
     _put_all(per_rq, evaluate_t2(meta.primary_language))
     # T5 é do repositório (``pushedAt``); sem ele, o último commit da branch padrão
     _put_all(per_rq, evaluate_t5(meta.pushed_at or meta.last_commit_at, thresholds))
+    # T7 usa o ``createdAt`` do mesmo payload: custo zero, antes de T6 (a consulta que gasta cota)
+    _put_all(per_rq, evaluate_t7(meta.created_at, thresholds))
 
 
 def _quality(per_rq: _PerRq, evidence: CandidateEvidence, thresholds: FunnelV13Thresholds) -> None:

@@ -73,6 +73,7 @@ stop_when_ready = false      # para quando já houver titulares e reservas por l
 # list_dates = ["2026-10-24"] # versões datadas da lista, em ordem; abrir R2/R3 = acrescentar uma data nova
 # excluded_repos_file = "../Artefatos/repos_antigos.csv"  # repositórios já usados (H-5)
 # pushed_since = 2023-07-01           # T5: atalho derivado de T6
+# min_age_years = 2                 # T7: idade mínima, em anos, na data de corte do estudo (2026-10-24); sem corte de criação mais antigo
 # min_merged_prs = 20                 # T6: PRs mesclados na janela, de qualquer autor
 # clone_gate_merged_prs = 30          # gate do ramo local: só extrai a estrutura quem tem pelo menos isto
 # min_human_prs_rq1 = 20              # A1 para a RQ1: PRs mesclados de autor humano

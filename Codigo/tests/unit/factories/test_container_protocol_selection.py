@@ -52,6 +52,7 @@ def passing_metadata(repo_id: RepoId) -> RepositoryMetadata:
         merged_pr_total=2000,
         last_commit_at=datetime(2026, 9, 1, tzinfo=UTC),
         default_branch="main",
+        created_at=datetime(2020, 1, 1, tzinfo=UTC),  # T7: bem mais de 2 anos em 2026-10-24
     )
 
 

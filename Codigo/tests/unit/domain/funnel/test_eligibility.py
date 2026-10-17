@@ -61,3 +61,10 @@ def test_missing_criterion_is_indeterminate_and_not_approved() -> None:
 def test_unknown_criterion_code_is_a_contract_violation() -> None:
     with pytest.raises(ContractViolation):
         decide(Rq.RQ1, _outcomes(**{"U3": CriterionState.PASSA}))
+
+
+def test_t7_is_required_by_every_rq_and_runs_after_t5_and_before_t6() -> None:
+    assert all("T7" in REQUIRED_CRITERIA[rq] for rq in Rq)
+    assert FUNNEL_ORDER.index("T5") < FUNNEL_ORDER.index("T7") < FUNNEL_ORDER.index("T6")
+    for rq in Rq:
+        assert decide(rq, _with(T7=CriterionState.REPROVA)) == (Decision.NAO_ELEGIVEL, "T7")

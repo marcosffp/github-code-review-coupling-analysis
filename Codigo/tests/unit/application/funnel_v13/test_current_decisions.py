@@ -24,3 +24,15 @@ def test_only_decisions_of_the_current_criterion_version_are_read() -> None:
 
     assert current.criterion_version == CRITERION_VERSION
     assert CurrentDecisionReader(_Reader([old, current])).read_all() == [current]
+
+
+def test_decisions_made_before_t7_stay_stored_but_are_not_the_current_ones() -> None:
+    previous = FunnelDecisionRecord(
+        RepoId("a", "b"), Language.PYTHON, 1, Decision.ELEGIVEL, Decision.ELEGIVEL,
+        Decision.ELEGIVEL, Decision.ELEGIVEL, None, criterion_version="v1.3.0",
+    )  # fmt: skip
+    rows = [previous]
+
+    assert CRITERION_VERSION != "v1.3.0"  # a regra da idade mínima mudou a versão do critério
+    assert CurrentDecisionReader(_Reader(rows)).read_all() == []  # reavaliada, não herdada
+    assert rows == [previous]  # e a decisão antiga continua rastreável

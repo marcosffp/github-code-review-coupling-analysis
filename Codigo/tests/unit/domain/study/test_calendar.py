@@ -95,3 +95,20 @@ def test_the_pr_search_span_is_the_study_period_in_the_open_closed_convention() 
     assert last == CAL.cutoff - timedelta(seconds=1)
     # (first, last] contém exatamente [início, corte) com datas de resolução de segundo
     assert first < CAL.start <= last < CAL.cutoff
+
+
+def test_the_two_year_age_rule_does_not_change_the_global_calendar() -> None:
+    # T7 só admite quem foi criado até 2024-10-24; o calendário continua global e com 13 janelas
+    assert CAL.count == 13
+    assert CAL.window_of(_at(2024, 10, 24)) == 6  # a criação do repositório mais jovem aceito
+    assert CAL.bounds(6) == (_at(2024, 9, 23), _at(2024, 12, 22))
+
+
+def test_the_youngest_eligible_repository_still_has_enough_windows_for_the_rq4() -> None:
+    # sem PRs antes de 2024-10-24 só as janelas 6 a 13 têm exposição: 7 pares (6 a 12) >= k_min = 4
+    exposure = range(6, 14)
+    assert CAL.rq4_pairs(exposure, range(1, 14)) == (6, 7, 8, 9, 10, 11, 12)
+    # a janela anterior à criação nunca vira par, mesmo que o crescimento esteja "definido"
+    assert not set(CAL.rq4_pairs(exposure, range(1, 14))) & set(range(1, 6))
+    # criado em 2026-03-17 (janela 12): só o par 12 existe, abaixo de k_min, e o A2 reprova
+    assert len(CAL.rq4_pairs(range(12, 14), range(1, 14))) == 1

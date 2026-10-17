@@ -26,16 +26,21 @@ class FakeEvidence:
         fork: bool = False,
         pushed: datetime = datetime(2026, 9, 1, tzinfo=UTC),
         unavailable: bool = False,
+        created: datetime | None = datetime(2020, 1, 1, tzinfo=UTC),
     ) -> None:
         self.calls: list[str] = []
         self._cfg = (language, merged, harvest, structure, fork, pushed, unavailable)
+        self._created = created
 
     def metadata(self) -> RepositoryMetadata:
         self.calls.append("metadata")
         language, _, _, _, fork, pushed, unavailable = self._cfg
+        created = self._created
         if unavailable:
             raise RepositoryUnavailable("gone")
-        return RepositoryMetadata(RepoId("o", "r"), language, 100, 0, pushed, "main", is_fork=fork)
+        return RepositoryMetadata(
+            RepoId("o", "r"), language, 100, 0, pushed, "main", is_fork=fork, created_at=created
+        )
 
     def merged_pr_count(self) -> int:
         self.calls.append("t6")
@@ -69,6 +74,7 @@ def test_full_pass_is_eligible_everywhere() -> None:
         (FakeEvidence(language="Go"), "T2"),
         (FakeEvidence(fork=True), "T1"),
         (FakeEvidence(pushed=datetime(2023, 6, 30, tzinfo=UTC)), "T5"),
+        (FakeEvidence(created=datetime(2024, 10, 25, tzinfo=UTC)), "T7"),
         (FakeEvidence(merged=19), "T6"),
         (FakeEvidence(harvest=PullRequestHarvest(100, 100, 19)), "A1"),
         (FakeEvidence(harvest=PullRequestHarvest(100, 90, 90)), "A3"),
@@ -157,3 +163,48 @@ def test_pairs_not_measured_leave_the_a2_indeterminate_not_rejected() -> None:
     verdict = evaluate_candidate(FakeEvidence(structure=unmeasured), T)
 
     assert verdict.outcomes[Rq.RQ4]["A2"].state is CriterionState.INDETERMINADO
+
+
+def test_t7_runs_with_the_metadata_before_any_paid_request() -> None:
+    young = FakeEvidence(created=datetime(2025, 1, 1, tzinfo=UTC))
+    verdict = evaluate_candidate(young, T)
+    assert set(young.calls) == {"metadata"}  # T6 (cota) e o resto nem foram pedidos
+    assert verdict.decisions[Rq.RQ1] == (Decision.NAO_ELEGIVEL, "T7")
+    assert verdict.outcomes[Rq.RQ1]["T7"].detail == "created_at=2025-01-01 > 2024-10-24"
+    assert verdict.final
+    assert not verdict.approved
+
+
+@pytest.mark.parametrize(
+    "created",
+    [
+        datetime(2019, 6, 1, tzinfo=UTC),
+        datetime(2021, 12, 31, tzinfo=UTC),
+        datetime(2022, 1, 1, tzinfo=UTC),
+        datetime(2024, 10, 24, tzinfo=UTC),
+    ],
+)
+def test_old_and_exactly_two_year_repositories_stay_eligible(created: datetime) -> None:
+    verdict = evaluate_candidate(FakeEvidence(created=created), T)
+    assert all(d == (Decision.ELEGIVEL, None) for d in verdict.decisions.values())
+
+
+def test_an_old_repository_that_fails_another_criterion_is_rejected_by_that_one() -> None:
+    verdict = evaluate_candidate(
+        FakeEvidence(created=datetime(2018, 1, 1, tzinfo=UTC), merged=19), T
+    )
+    assert verdict.decisions[Rq.RQ1] == (Decision.NAO_ELEGIVEL, "T6")
+    assert verdict.outcomes[Rq.RQ1]["T7"].state is CriterionState.PASSA
+
+
+def test_a_missing_creation_date_is_indeterminate_and_stops_before_the_paid_requests() -> None:
+    evidence = FakeEvidence(created=None)
+    verdict = evaluate_candidate(evidence, T)
+    assert verdict.outcomes[Rq.RQ1]["T7"].state is CriterionState.INDETERMINADO
+    assert verdict.decisions[Rq.RQ1][0] is Decision.INDETERMINADO
+    assert set(evidence.calls) == {"metadata"}
+
+
+def test_t7_applies_to_every_rq() -> None:
+    verdict = evaluate_candidate(FakeEvidence(created=datetime(2025, 6, 1, tzinfo=UTC)), T)
+    assert all(decision == (Decision.NAO_ELEGIVEL, "T7") for decision in verdict.decisions.values())

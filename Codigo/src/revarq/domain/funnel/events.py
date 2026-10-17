@@ -28,7 +28,7 @@ STAGES: Final = ("universe", "t6", "harvest", "structure")
 # A2 não entra: depende dos 14 snapshots intermediários, que vêm depois desta etapa.
 
 STAGE_CRITERIA: Final[Mapping[str, tuple[str, ...]]] = {
-    "universe": ("T1", "T2", "T5"),
+    "universe": ("T1", "T2", "T5", "T7"),
     "t6": ("T6",),
     "harvest": ("A1", "A3"),
     "structure": ("S2", "S1"),

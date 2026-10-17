@@ -18,8 +18,11 @@ __all__ = [
     "RawEvidenceRecord",
 ]
 
-CRITERION_VERSION: Final = "v1.3.0"
-"""Versão dos critérios e limiares; mudá-la reavalia a evidência bruta sem nova rede."""
+CRITERION_VERSION: Final = "v1.3.1"
+"""Versão dos critérios e limiares; mudá-la reavalia a evidência bruta sem nova rede.
+
+v1.3.1 acrescenta T7 (idade mínima de 2 anos em 2026-10-24); as decisões v1.3.0 ficam gravadas.
+"""
 
 _PERSISTENT_AFTER = 2
 
