@@ -71,8 +71,9 @@ class FunnelDecisionRecord:
 
     @property
     def retryable(self) -> bool:
-        """Há alguma RQ ``NAO_DETERMINADO`` e ainda cabe o passe final (uma reavaliação)."""
-        undetermined = Decision.NAO_DETERMINADO in (self.rq1, self.rq2, self.rq3, self.rq4)
+        """Alguma RQ ``NAO_DETERMINADO`` ou ``INDETERMINADO`` e ainda cabe o passe final (3.9)."""
+        open_rqs = {Decision.NAO_DETERMINADO, Decision.INDETERMINADO}
+        undetermined = not open_rqs.isdisjoint((self.rq1, self.rq2, self.rq3, self.rq4))
         return undetermined and self.attempts < _PERSISTENT_AFTER
 
     @property

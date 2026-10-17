@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import UTC, datetime
 
 from revarq.adapters.storage.schemas.candidates_decision import (
@@ -66,3 +67,12 @@ def test_raw_evidence_round_trip_and_key_without_a_criterion_version() -> None:
     assert RAW_EVIDENCE_SCHEMA.decode(RAW_EVIDENCE_SCHEMA.encode(record)) == record
     assert RAW_EVIDENCE_SCHEMA.key == ("repo_id", "recurso", "escopo", "hash_requisicao", "formato")
     assert "versao_criterio" not in RAW_EVIDENCE_SCHEMA.header
+
+
+def test_the_final_pass_also_covers_an_indeterminate_rq() -> None:
+    indeterminate = FunnelDecisionRecord(
+        _REPO, Language.PYTHON, 1, Decision.ELEGIVEL, Decision.INDETERMINADO,
+        Decision.NAO_ELEGIVEL, Decision.NAO_ELEGIVEL, None,
+    )  # fmt: skip
+    assert indeterminate.retryable
+    assert not replace(indeterminate, attempts=2).retryable
