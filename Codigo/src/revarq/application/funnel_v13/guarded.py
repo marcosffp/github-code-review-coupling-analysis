@@ -1,5 +1,7 @@
 """Aplica a regra de descarte (c) e a de saída vazia logo abaixo do livro de evidência."""
 
+from dataclasses import replace
+
 from revarq.application.funnel_v13.evidence import (
     CandidateEvidence,
     PullRequestHarvest,
@@ -44,7 +46,9 @@ class DiscardGuardEvidence:
         harvest = self._inner.harvest()
         discarded = max(self._activity.snapshot().discarded - before.discarded, 0)
         self._guard.check_discards(self._repo.value, harvest.total, discarded)
-        return harvest
+        # o PR descartado depois do reparo é ilegível: entra no denominador do A3 e fora do
+        # numerador, para a perda por descarte e por truncamento somarem na mesma razão
+        return replace(harvest, total=harvest.total + discarded)
 
     def structure(self) -> StructuralMeasures:
         return self._inner.structure()

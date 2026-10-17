@@ -121,6 +121,8 @@ def test_the_discard_guard_counts_only_the_discards_of_that_collection() -> None
         _Inner(activity, 90, 10), RepoId("a", "b"), activity, FailFastGuard()
     )
 
-    assert ok.harvest().total == 99
+    harvest = ok.harvest()
+    assert harvest.total == 100  # o descartado entra no denominador do A3
+    assert harvest.readable == 99  # e fica fora do numerador
     with pytest.raises(PermanentError, match="10 of 100"):
         bad.harvest()

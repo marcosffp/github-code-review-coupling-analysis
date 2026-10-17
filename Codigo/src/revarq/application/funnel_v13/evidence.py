@@ -47,7 +47,8 @@ COLLECT_UNTIL = COUNT_LAST
 
 @dataclass(frozen=True, slots=True)
 class PullRequestHarvest:
-    """Coleta completa de PRs: ``total`` buscados, ``readable`` sem truncamento ou defeito."""
+    """Coleta completa de PRs: ``total`` buscados mais os descartados após o reparo (ilegíveis no
+    A3) e ``readable`` sem truncamento ou defeito."""
 
     total: int
     readable: int
