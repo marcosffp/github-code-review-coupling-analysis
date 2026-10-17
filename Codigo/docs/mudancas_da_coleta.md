@@ -253,14 +253,14 @@ Os demais cortes (70% de código da linguagem, 36 meses de histórico, 1.000 a 8
 - **Dados reais.** Como o resto da coleta nova, a seleção do protocolo foi exercitada com fontes falsas e git local; **não foi executada contra o GitHub real**, então o tamanho da lista de candidatos, o custo em requisições e a taxa de aceitação por critério são desconhecidos.
 - **A lista dos 46.** `Artefatos/repos_antigos.csv` tem os 46 titulares do piloto (14 TypeScript, 13 Python e 19 Java). Os reservas e os rejeitados na checagem do piloto não estão nela e podem ser selecionados.
 
-## Pré-coleta v1.3.2 (2026-10-17): o que mudou e como rodar em grupo
+## Pré-coleta v1.3.3 (2026-10-17): o que mudou e como rodar em grupo
 
 Conferido numa simulação de seis integrantes com 5 repositórios (faixa de 1000 a 1100 estrelas, não o universo da R1): os dados dessa simulação **não são resultado do estudo**.
 
-**O que mudou no código** (versão dos critérios `v1.3.2`; quem rodar código anterior grava `v1.3.1` e `revarq-consolidate`/`revarq-check-prefix` recusam a mistura):
+**O que mudou no código** (versão dos critérios `v1.3.3`; quem rodar código anterior grava a versão antiga e `revarq-consolidate`/`revarq-check-prefix` recusam a mistura):
 
 - **`partition_margin` fora do hash e roster conferido.** A margem só dimensiona o trabalho de cada máquina, então quem ficar aquém do prefixo pode aumentá-la sem mudar o hash (antes a mensagem mandava aumentar `target_approved`, que muda o hash e impede a retomada). `revarq-consolidate` recusa se um aprovado do prefixo não tem linha no roster.
-- **`coletar.sh` só depois do corte** (`[study] window_end`) e só com a lista oficial.
+- **Coleta antes do corte, com complemento depois** (H-8 do documento). `coletar.sh` pode começar a qualquer momento e só exige a lista oficial; as respostas HTTP e as evidências do funil que cobrem a janela do estudo e foram obtidas antes do corte (`[study] window_end` + 1 dia, 00:00 UTC) "vencem" quando ele passa (`domain/rules/staleness.py`, `adapters/github/http/staleness.py`, `RecordingEvidence`). `scripts/complementar.sh` (depois do corte) roda `revarq-select-repos --force` e busca de novo só o que venceu; o resto vem do cache. `medir.sh`, `fechar.sh` e `complementar.sh` só rodam depois do corte, e `revarq-consolidate` recusa evidência de antes do corte dentro do prefixo (`application/funnel_v13/freshness.py`). Medido com o GitHub real: uma coleta antes do corte fez 64 requisições à rede; o complemento com o relógio depois do corte fez 68, das quais 51 vieram do cache e 17 foram à rede, e decisões e PRs não mudaram. Critérios na versão `v1.3.3`.
 - **Corte no prefixo global.** `revarq-consolidate` mantém só os repositórios até a posição `K` do aprovado de número `target_approved` (4.5 do documento). Antes juntava tudo o que cada máquina aprovou (até `1 + partition_margin` vezes a meta).
 - **`fechar.sh` fecha.** No fluxo v1.3 (`snapshot_grid = "calendar"`) o `revarq-analyze` não tenta mais as `rq1` a `rq4` do Plano 11 (pedem `metricas_pr_sar`, `metricas_modulo_janela` e `pr_arestas`); as análises `_v13` rodam e o `export-csv` chega a ser executado.
 - **`production_loc` (RQ1) é contada no snapshot final.** Antes era contada depois de trocar a árvore do clone para o primeiro snapshot e para os PRs do piloto, e saía `None` ou de outro commit.

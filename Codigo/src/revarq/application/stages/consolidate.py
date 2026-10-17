@@ -31,13 +31,14 @@ class Consolidate:
     deixa parte dos consolidados novos, e basta rodar a etapa de novo.
     """
 
-    def __init__(
+    def __init__(  # noqa: PLR0913, PLR0917 - as conferências são parâmetros opcionais
         self,
         files: Sequence[ConsolidationFile[Any]],
         repositories: ConsolidationFile[RepositoryRecord],
         final_repositories: RecordWriter[RepositoryRecord],
         members: Sequence[Member] = tuple(Member),
         guard: Callable[[], PrefixCoverage | None] | None = None,
+        freshness: Callable[[int | None], None] | None = None,
     ) -> None:
         if any(file.name == repositories.name for file in files):
             raise ContractViolation(
@@ -48,6 +49,7 @@ class Consolidate:
         self._final_repositories = final_repositories
         self._members = tuple(members)
         self._guard = guard
+        self._freshness = freshness
 
     def run(self) -> None:
         """Junta todos os schemas; só grava se nenhum deles tiver chave repetida.
@@ -57,6 +59,8 @@ class Consolidate:
         """
         coverage = None if self._guard is None else self._guard()
         prefix = None if coverage is None else coverage.prefix
+        if self._freshness is not None:
+            self._freshness(prefix)
         repository_records = _within_prefix(_merge(self._repositories, self._members), prefix)
         starters = _starters(repository_records)
         if coverage is not None:

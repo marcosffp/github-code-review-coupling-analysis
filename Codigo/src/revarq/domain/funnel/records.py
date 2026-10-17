@@ -18,13 +18,15 @@ __all__ = [
     "RawEvidenceRecord",
 ]
 
-CRITERION_VERSION: Final = "v1.3.2"
+CRITERION_VERSION: Final = "v1.3.3"
 """Versão dos critérios e limiares; mudá-la reavalia a evidência bruta sem nova rede.
 
 v1.3.1 acrescenta T7 (idade mínima de 2 anos em 2026-10-24); as decisões v1.3.0 ficam gravadas.
 v1.3.2 acrescenta a regra de módulo ``projects/*`` (TypeScript sem workspace nem ``src/``, monorepo
-Angular), que muda o S1 desses repositórios; quem roda código anterior grava v1.3.1 e a
-junção recusa.
+Angular), que muda o S1 desses repositórios.
+v1.3.3 acrescenta a validade das respostas e da evidência que cobrem a janela do estudo (coleta
+antes do corte e complemento depois); quem roda código anterior grava a versão antiga e a junção
+recusa.
 """
 
 _PERSISTENT_AFTER = 2

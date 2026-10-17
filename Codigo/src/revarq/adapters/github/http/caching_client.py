@@ -1,12 +1,16 @@
 """Decorator que serve respostas já gravadas em `brutos/` em vez de ir à rede."""
 
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 
 from revarq.adapters.github.http.archive_path import ARCHIVED_HEADERS, archive_path
 from revarq.adapters.github.http.http_client import HttpClient
 from revarq.adapters.github.http.http_types import HttpRequest, HttpResponse
+from revarq.adapters.github.http.staleness import request_horizon
 from revarq.domain.errors import PermanentError
+from revarq.domain.rules.staleness import is_stale
+from revarq.ports.clock import Clock
 
 __all__ = ["CachingClient"]
 
@@ -47,16 +51,40 @@ def _to_headers(path: Path, stored: object) -> dict[str, str]:
     return {name: value for name, value in stored.items() if name in ARCHIVED_HEADERS}
 
 
+def _fetched_at(path: Path, document: dict[str, object]) -> datetime:
+    """Quando a resposta foi buscada: o campo gravado, ou a data do arquivo nos antigos."""
+    stored = document.get("fetched_at")
+    if isinstance(stored, str):
+        try:
+            return datetime.fromisoformat(stored)
+        except ValueError:
+            pass
+    return datetime.fromtimestamp(path.stat().st_mtime, UTC)
+
+
 class CachingClient:
     """Seguro para várias threads: não tem estado mutável; só lê arquivos, que a
     ``RawResponseArchive`` troca de forma atômica (nunca se vê um arquivo pela metade)."""
 
-    def __init__(self, inner: HttpClient, archive_root: Path) -> None:
+    def __init__(self, inner: HttpClient, archive_root: Path, clock: Clock | None = None) -> None:
         self._inner = inner
         self._archive_root = archive_root
+        self._clock = clock
 
     def send(self, request: HttpRequest) -> HttpResponse:
         path = archive_path(self._archive_root, request)
         if path.is_file():
-            return _to_response(path, _load_document(path))
+            document = _load_document(path)
+            if not self._is_stale(request, path, document):
+                return _to_response(path, document)
         return self._inner.send(request)
+
+    def _is_stale(self, request: HttpRequest, path: Path, document: dict[str, object]) -> bool:
+        """Vencida: buscada antes do fim do período do pedido e esse fim já passou (veja
+        ``staleness``). Sem relógio o cache vale sempre, como antes."""
+        if self._clock is None:
+            return False
+        horizon = request_horizon(request)
+        if horizon is None:
+            return False
+        return is_stale(horizon, _fetched_at(path, document), self._clock.now())

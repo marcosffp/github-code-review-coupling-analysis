@@ -24,9 +24,11 @@ from revarq.domain.funnel.records import RawEvidenceRecord
 from revarq.domain.models.repo_id import RepoId
 from revarq.domain.models.repository_metadata import RepositoryMetadata
 from revarq.domain.models.run_stamp import UNKNOWN_STAMP, RunStamp
+from revarq.domain.rules.staleness import is_stale
 from revarq.ports.storage import RecordReader, RecordWriter
 
 __all__ = [
+    "TIME_BOUND_RESOURCES",
     "EvidenceLedger",
     "RecordingEvidence",
     "recorded_metadata",
@@ -35,6 +37,9 @@ __all__ = [
 ]
 
 _WINDOW = f"{STUDY_START.date()}..{STUDY_END.date()}"  # [início, corte)
+TIME_BOUND_RESOURCES = frozenset({"merged_pr_count", "pull_request_harvest", "structure"})
+"""O que cobre a janela do estudo: visto antes do corte, vence quando o corte passa (a coleta pode
+começar antes do corte e ser completada depois)."""
 
 
 def request_hash(resource: str, scope: str) -> str:
@@ -161,6 +166,10 @@ class RecordingEvidence:
             storable=lambda value: value.failure is None and value.pair_failure is None,
         )
 
+    def _stale(self, resource: str, saved: RawEvidenceRecord) -> bool:
+        horizon = STUDY_END if resource in TIME_BOUND_RESOURCES else None
+        return is_stale(horizon, saved.observed_at, self._now())
+
     def _through[T](  # noqa: PLR0913, PLR0917 - um par codificar/decodificar por recurso
         self,
         resource: str,
@@ -171,7 +180,7 @@ class RecordingEvidence:
         storable: Callable[[T], bool] = lambda _value: True,
     ) -> T:
         saved = self._ledger.find(self._repo, resource, scope)
-        if saved is not None:
+        if saved is not None and not self._stale(resource, saved):
             return decode(saved.payload)
         value = fetch()
         if storable(value):

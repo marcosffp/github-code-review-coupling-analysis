@@ -79,32 +79,47 @@ v13_require_official_list() {
     fi
 }
 
-# A coleta só começa depois do corte as-of (documento v1.3, 6.2 e 10): [study] window_end é o último
-# dia observado e o corte é a 00:00 UTC do dia seguinte. Coletar antes perderia os PRs dos últimos
-# dias. REVARQ_ALLOW_EARLY=1 pula esta trava (só para testes).
+# O corte as-of (documento v1.3, 6.2): [study] window_end é o último dia observado e o corte é a 00:00
+# UTC do dia seguinte. A COLETA pode começar antes dele: as respostas e as evidências que cobrem a
+# janela do estudo e foram obtidas antes do corte ficam "vencidas" quando ele passa, e
+# `scripts/complementar.sh` (depois do corte) busca de novo só isso, o resto vem do cache. Já a
+# medição de estrutura, o fechamento e o complemento dependem do snapshot do corte e só rodam
+# depois dele. REVARQ_ALLOW_EARLY=1 pula esta espera (só para testes).
+v13_window() {
+    local window_end
+    window_end=$(awk -F'=' '/^[[:space:]]*window_end[[:space:]]*=/{gsub(/[" ]/, "", $2); sub(/#.*/, "", $2); print $2; exit}' "$config_path")
+    if [[ -z $window_end ]]; then
+        echo "none"
+        return 0
+    fi
+    python3 -I - "$window_end" <<'PY'
+import sys
+from datetime import UTC, datetime, timedelta
+cutoff = datetime.fromisoformat(sys.argv[1]).replace(tzinfo=UTC) + timedelta(days=1)
+now = datetime.now(UTC)
+print("open" if now < cutoff else "closed", f"{cutoff:%Y-%m-%d %H:%M}")
+PY
+}
+
+# coletar.sh: avisa que a coleta é antecipada (e o que fazer depois do corte); nunca bloqueia.
+v13_note_window() {
+    local state cutoff
+    read -r state cutoff <<<"$(v13_window)"
+    if [[ $state == open ]]; then
+        v13_say "early collection: the cutoff is $cutoff UTC; what was fetched before it is completed afterwards with scripts/complementar.sh (required before medir.sh and fechar.sh)"
+    fi
+}
+
+# medir.sh, fechar.sh e complementar.sh: só depois do corte.
 v13_require_window_closed() {
     if [[ ${REVARQ_ALLOW_EARLY-0} == 1 ]]; then
         return 0
     fi
-    local window_end
-    window_end=$(awk -F'=' '/^[[:space:]]*window_end[[:space:]]*=/{gsub(/[" ]/, "", $2); sub(/#.*/, "", $2); print $2; exit}' "$config_path")
-    if [[ -z $window_end ]]; then
-        return 0
-    fi
-    if ! python3 -I - "$window_end" <<'PY'
-import sys
-from datetime import UTC, datetime, timedelta
-last_day = datetime.fromisoformat(sys.argv[1]).replace(tzinfo=UTC)
-cutoff = last_day + timedelta(days=1)
-now = datetime.now(UTC)
-if now < cutoff:
-    print(f"the observation window is still open: it closes at {cutoff:%Y-%m-%d %H:%M} UTC "
-          f"(now {now:%Y-%m-%d %H:%M} UTC)", file=sys.stderr)
-    raise SystemExit(2)
-PY
-    then
-        printf '%s: start the collection only after the cutoff (data from the last days would be missing)\n' \
-            "$(basename "$0")" >&2
+    local state cutoff
+    read -r state cutoff <<<"$(v13_window)"
+    if [[ $state == open ]]; then
+        printf '%s: this step needs the data as of the cutoff, which is %s UTC and has not passed yet\n' \
+            "$(basename "$0")" "$cutoff" >&2
         printf '(REVARQ_ALLOW_EARLY=1 skips this check, for tests only)\n' >&2
         exit 2
     fi

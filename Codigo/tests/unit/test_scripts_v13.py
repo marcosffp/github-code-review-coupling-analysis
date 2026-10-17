@@ -208,8 +208,7 @@ def test_the_collection_runs_once_the_official_list_is_installed(workspace: Path
     assert _names(outcome)[:2] == ["revarq-preflight", "revarq-select-repos"]
 
 
-@_needs_bash
-def test_the_collection_waits_for_the_observation_window_to_close(workspace: Path) -> None:
+def _open_window(workspace: Path) -> None:
     _config(
         workspace,
         '[run]\ndata_dir = "data"\nmember = "P1"\n'
@@ -217,10 +216,64 @@ def test_the_collection_waits_for_the_observation_window_to_close(workspace: Pat
         + _FROZEN,
     )
 
+
+@_needs_bash
+def test_the_collection_may_start_before_the_cutoff_and_says_how_to_complete_it(
+    workspace: Path,
+) -> None:
+    _open_window(workspace)
+
     outcome = _run(workspace, "coletar.sh", REVARQ_ALLOW_EARLY="0")
 
+    assert outcome.returncode == 0, outcome.stderr
+    assert _names(outcome)[:2] == ["revarq-preflight", "revarq-select-repos"]
+    assert "early collection" in (outcome.log / "coletar.log").read_text()
+    assert "complementar.sh" in (outcome.log / "coletar.log").read_text()
+
+
+@_needs_bash
+@pytest.mark.parametrize("script", ["medir.sh", "fechar.sh", "complementar.sh"])
+def test_the_steps_that_need_the_cutoff_snapshot_wait_for_it(workspace: Path, script: str) -> None:
+    _open_window(workspace)
+
+    outcome = _run(workspace, script, REVARQ_ALLOW_EARLY="0")
+
     assert outcome.returncode == 2
-    assert "observation window is still open" in outcome.stderr
+    assert "has not passed yet" in outcome.stderr
+    assert outcome.calls == []
+
+
+@_needs_bash
+def test_the_complement_reruns_the_selection_with_force_after_the_cutoff(
+    workspace: Path,
+) -> None:
+    _config(
+        workspace,
+        '[run]\ndata_dir = "data"\nmember = "P1"\n'
+        + _CALENDAR.replace("2026-10-23", "2020-01-01")
+        + _FROZEN,
+    )
+
+    outcome = _run(workspace, "complementar.sh", REVARQ_ALLOW_EARLY="0")
+
+    assert outcome.returncode == 0, outcome.stderr
+    assert _names(outcome) == ["revarq-select-repos"]
+    assert "--force" in outcome.calls[0]
+    assert "complement completed" in (outcome.log / "complementar.log").read_text()
+
+
+@_needs_bash
+def test_the_complement_also_needs_the_official_list(workspace: Path) -> None:
+    _config(
+        workspace,
+        '[run]\ndata_dir = "data"\nmember = "P1"\n'
+        + _CALENDAR.replace("2026-10-23", "2020-01-01")
+        + _FROZEN,
+    )
+
+    outcome = _run(workspace, "complementar.sh", REVARQ_ALLOW_EARLY="0", REVARQ_BUILD_LIST="0")
+
+    assert outcome.returncode == 2
     assert outcome.calls == []
 
 

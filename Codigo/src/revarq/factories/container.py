@@ -115,6 +115,7 @@ from revarq.application.funnel_v13.evidence import (
     structural_from_assessment,
 )
 from revarq.application.funnel_v13.fail_fast import FailFastGuard
+from revarq.application.funnel_v13.freshness import EvidenceFreshness
 from revarq.application.funnel_v13.guarded import DiscardGuardEvidence
 from revarq.application.funnel_v13.instrumented import InstrumentedEvidence
 from revarq.application.funnel_v13.ledger import (
@@ -991,6 +992,14 @@ class Container:
             self.storage.writer(REPOS_SCHEMA, FINAL_SUFFIX),
             self._config.run.members,
             guard=self.check_prefix().run,
+            freshness=EvidenceFreshness(
+                self._config.run.members,
+                lambda member: self.storage.reader(RAW_EVIDENCE_SCHEMA, member.value),
+                lambda member: CurrentDecisionReader(
+                    self.storage.reader(CANDIDATE_DECISION_SCHEMA, member.value)
+                ),
+                self.clock.now,
+            ).require,
         )
 
     def check_prefix(self) -> CheckPrefix:

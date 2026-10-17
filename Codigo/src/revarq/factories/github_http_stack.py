@@ -81,9 +81,9 @@ def build_http_client(  # noqa: PLR0913, PLR0917 - assinatura definida pelo plan
         config.rate_limit_floor,
         config.max_rate_limit_waits,
     )
-    archived = RawResponseArchive(limited, archive_root)
+    archived = RawResponseArchive(limited, archive_root, clock)
     counted = archived if activity is None else CountingClient(archived, activity.count)
-    return _metered_cache(counted, archive_root, metrics)
+    return _metered_cache(counted, archive_root, metrics, clock)
 
 
 def _sleepers(
@@ -108,10 +108,10 @@ def _sleepers(
 
 
 def _metered_cache(
-    archived: HttpClient, archive_root: Path, metrics: HttpMetrics | None
+    archived: HttpClient, archive_root: Path, metrics: HttpMetrics | None, clock: Clock
 ) -> HttpClient:
     """O cache, com um medidor no topo (pedidos) e outro logo abaixo dele (pedidos à rede)."""
     if metrics is None:
-        return CachingClient(archived, archive_root)
+        return CachingClient(archived, archive_root, clock)
     network = MeteredClient(archived, metrics.count_network_request)
-    return MeteredClient(CachingClient(network, archive_root), metrics.count_request)
+    return MeteredClient(CachingClient(network, archive_root, clock), metrics.count_request)

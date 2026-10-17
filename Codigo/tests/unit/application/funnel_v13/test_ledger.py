@@ -196,3 +196,53 @@ def test_recorded_structures_keep_the_latest_structure_row_of_each_repository() 
 
     assert set(loaded) == {repo}
     assert loaded[repo] == newer
+
+
+_EARLY = datetime(2026, 10, 17, 12, tzinfo=UTC)
+
+
+def test_evidence_seen_before_the_cutoff_is_collected_again_once_the_cutoff_has_passed() -> None:
+    ledger, store = _ledger()
+    source = _Source()
+
+    RecordingEvidence(source, _REPO, ledger, lambda: _EARLY).merged_pr_count()
+    RecordingEvidence(source, _REPO, ledger, lambda: _EARLY).harvest()
+    RecordingEvidence(source, _REPO, ledger, lambda: _EARLY).structure()
+    RecordingEvidence(source, _REPO, ledger, lambda: _EARLY).metadata()
+    assert source.calls == {"t6": 1, "harvest": 1, "structure": 1, "metadata": 1}
+
+    late = RecordingEvidence(source, _REPO, ledger, lambda: _NOW)
+    late.merged_pr_count()
+    late.harvest()
+    late.structure()
+    late.metadata()
+
+    # o que cobre a janela do estudo vence; os metadados do repositório não têm período
+    assert source.calls == {"t6": 2, "harvest": 2, "structure": 2, "metadata": 1}
+    refreshed = {row.resource: row.observed_at for row in store.read_all()}
+    assert refreshed["merged_pr_count"] == _NOW
+    assert refreshed["repository_metadata"] == _EARLY
+    assert len(store.read_all()) == 4  # a observação nova troca a antiga, não a duplica
+
+
+def test_evidence_seen_before_the_cutoff_is_reused_until_the_cutoff() -> None:
+    ledger, _ = _ledger()
+    source = _Source()
+    before_cutoff = datetime(2026, 10, 20, tzinfo=UTC)
+
+    RecordingEvidence(source, _REPO, ledger, lambda: _EARLY).merged_pr_count()
+    RecordingEvidence(source, _REPO, ledger, lambda: before_cutoff).merged_pr_count()
+
+    assert source.calls == {"t6": 1}
+
+
+def test_evidence_seen_after_the_cutoff_is_final() -> None:
+    ledger, _ = _ledger()
+    source = _Source()
+
+    RecordingEvidence(source, _REPO, ledger, lambda: _NOW).merged_pr_count()
+    RecordingEvidence(
+        source, _REPO, ledger, lambda: datetime(2027, 1, 1, tzinfo=UTC)
+    ).merged_pr_count()
+
+    assert source.calls == {"t6": 1}

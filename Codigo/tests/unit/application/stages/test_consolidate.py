@@ -217,3 +217,21 @@ def test_a_guard_without_prefix_keeps_every_repository() -> None:
     Consolidate([], repos_file, final, guard=lambda: None).run()
 
     assert [r.repo_id.value for r in repos_target.read_all()] == ["a__one"]
+
+
+def test_the_freshness_check_runs_with_the_prefix_before_anything_is_written() -> None:
+    repos_file, repos_target = _repos_file({Member.P1: [repository("a/one", draw_position=3)]})
+    final: InMemoryRecords[RepositoryRecord] = InMemoryRecords()
+    seen: list[int | None] = []
+
+    def refuse(prefix: int | None) -> None:
+        seen.append(prefix)
+        raise ContractViolation("stale evidence")
+
+    with pytest.raises(ContractViolation, match="stale evidence"):
+        Consolidate(
+            [], repos_file, final, guard=lambda: _coverage(15, ("a/one",)), freshness=refuse
+        ).run()
+
+    assert seen == [15]
+    assert repos_target.read_all() == []

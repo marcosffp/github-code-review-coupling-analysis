@@ -39,13 +39,19 @@ O código `Pn` é o que vai no `revarq.toml` e no nome do seu arquivo de dados (
 
 | Quando | O que |
 |---|---|
-| até **qui 22/10** | Todos fazem os passos 1 a 7 da seção 5 |
-| **sex 23/10 às 21:00** | O programa passa a aceitar a coleta (é o corte de observação, 2026-10-24 00:00 UTC) |
-| **sáb 24/10** | **Início combinado da coleta** (passo 8) |
+| **hoje** (assim que fizer os passos 1 a 7) | **Pode começar a coleta** (passo 8), em qualquer dia: hoje, amanhã, segunda... |
+| **sex 23/10 às 21:00** | Corte de observação (2026-10-24 00:00 UTC): daqui para a frente o complemento (passo 9) pode rodar |
+| **a partir do corte** | Cada um roda o **complemento** (passo 9), depois a medição (passo 10) |
 | **sex 06/11** | Fim da coleta: passe final e fecha o prefixo resolvido |
 | sex 13/11 | Fechamento: métricas e análise (Marcos) |
 
-O `coletar.sh` **se recusa a rodar antes do corte**: quem coletasse antes perderia os PRs dos últimos dias. Não tente contornar.
+### Começar antes do corte: como isso fica correto
+
+O estudo é medido **como estava no corte** (2026-10-24 00:00 UTC): só entram PRs integrados até lá. A coleta pode começar antes porque o programa trata o que foi buscado antes do corte como **provisório**: toda resposta e toda evidência que cobre a janela do estudo e foi obtida antes do corte "vence" quando o corte passa. Depois dele, o **complemento** (`scripts/complementar.sh`, passo 9) refaz a avaliação de todos os candidatos e busca de novo **só o que venceu** (a contagem de PRs, os últimos trechos da coleta de PRs, a medição de estrutura); as janelas de tempo que já tinham terminado, os PRs já integrados e os metadados vêm do cache e não gastam cota. As decisões são refeitas com os dados do corte, então um repositório recusado por pouco antes pode passar, e o prefixo global é recalculado.
+
+- **O complemento é obrigatório.** O `fechar.sh` (Marcos) **recusa** o arquivo de quem não o rodou, dizendo quem foi.
+- `medir.sh`, `fechar.sh` e `complementar.sh` **só rodam depois do corte**, porque dependem do snapshot do corte.
+- O que ainda não foi medido em escala: o tempo do complemento. Ele refaz a medição de estrutura dos candidatos que chegaram a essa etapa (trabalho local, sem API), e isso pode levar horas por máquina.
 
 ### O que cada máquina precisa
 
@@ -65,10 +71,10 @@ O `coletar.sh` **se recusa a rodar antes do corte**: quem coletasse antes perder
 
 Troque `Pn` pelo seu código da seção 2. Todos os comandos são rodados na pasta `Codigo/`, exceto onde dito.
 
-**1. Código na versão combinada.** O Marcos avisa o nome da tag (ex.: `coleta-v1.3.2`). Todos usam **exatamente** o mesmo commit:
+**1. Código na versão combinada.** O Marcos avisa o nome da tag (ex.: `coleta-v1.3.3`). Todos usam **exatamente** o mesmo commit:
 ```bash
 git fetch --all --tags
-git checkout coleta-v1.3.2          # a tag que o Marcos informar
+git checkout coleta-v1.3.3          # a tag que o Marcos informar
 git status --short                   # tem de ficar vazio (árvore limpa)
 cd Codigo && uv sync --extra dev
 node -v                              # v22.x
@@ -113,23 +119,30 @@ uv run revarq-preflight --config revarq.toml
 ```
 Tem de terminar com `preflight passed`. Na primeira vez ele deve falhar só por `accounts: account(s) not in the registry`: cole as linhas que ele mostra (passo 5) e rode de novo. Para qualquer outra falha a mensagem diz o que está errado (árvore suja, Node errado, disco etc.); resolva e rode de novo. O Preflight **não grava nada** nos dados.
 
-**8. Coleta (a partir de sáb 24/10).** Rode e deixe:
+**8. Coleta (pode começar já).** Rode e deixe:
 ```bash
 scripts/coletar.sh revarq.toml
 ```
 - Roda o Preflight, depois `revarq-select-repos`, e **recomeça sozinho** se cair (rede, falha de uma unidade). Código de saída 2 (configuração, trava, Preflight) ou 3 (defeito repetido) ele não repete: leia a mensagem.
 - Pode interromper com Ctrl+C e rodar o mesmo comando depois: **retoma de onde parou** sem repetir requisição nem linha.
 - Acompanhe, em outro terminal, sem usar a rede: `uv run revarq-monitor --config revarq.toml --hours-left 300` (ajuste as horas que faltam até 06/11). Mostra candidatos processados, aprovados, projeção de término e espera por limite de taxa.
-- Termina com `collection finished (exit 0)` ao chegar nos seus 179 aprovados (ou na lista esgotada).
+- Termina com `collection finished (exit 0)` ao chegar nos seus 179 aprovados (ou na lista esgotada). **Antes do corte, esses aprovados são provisórios** (veja "Começar antes do corte").
+- Antes do corte o script avisa `early collection: the cutoff is ...`; é só um aviso.
 - Log: `~/revarq_dados/logs/coletar.log`.
 
-**9. Medição de estrutura (depois que o passo 8 terminar).**
+**9. Complemento (depois do corte, 23/10 às 21:00 em Brasília).** Refaz com os dados do corte o que foi coletado antes dele:
+```bash
+scripts/complementar.sh revarq.toml
+```
+Roda `revarq-select-repos --force`, retoma sozinho se cair, e termina com `complement completed`. Se você começou a coleta **depois** do corte, ele não tem o que buscar de novo e termina rápido; rode mesmo assim. O script recusa antes do corte. Log: `~/revarq_dados/logs/complementar.log`.
+
+**10. Medição de estrutura (depois do complemento).**
 ```bash
 scripts/medir.sh revarq.toml
 ```
 Faz os 15 snapshots, os módulos e as arestas de cada repositório aprovado. Termina com `measurement completed`. Também é retomável.
 
-**10. Entrega.** Mande ao Marcos **somente** o arquivo `~/revarq_dados/revarq_Pn.sqlite` (com o `sha256`: `shasum -a 256 revarq_Pn.sqlite`). **Não envie** tokens, a pasta `work/`, a pasta `brutos/` nem o `revarq.toml`. Se tiver mais de um arquivo `revarq_*.sqlite` na pasta, o seu é o `revarq_Pn.sqlite`.
+**11. Entrega.** Mande ao Marcos **somente** o arquivo `~/revarq_dados/revarq_Pn.sqlite` (com o `sha256`: `shasum -a 256 revarq_Pn.sqlite`). **Não envie** tokens, a pasta `work/`, a pasta `brutos/` nem o `revarq.toml`. Se tiver mais de um arquivo `revarq_*.sqlite` na pasta, o seu é o `revarq_Pn.sqlite`.
 
 ## 6. O que o Marcos faz a mais
 
@@ -139,7 +152,7 @@ Faz os 15 snapshots, os módulos e as arestas de cada repositório aprovado. Ter
 uv run revarq-check-prefix --config revarq.toml     # todos têm de cobrir o prefixo global
 scripts/fechar.sh revarq.toml                       # consolida, calcula as métricas, analisa e exporta
 ```
-3. Se o `check-prefix` disser que alguém "stopped at position X, before K", **essa pessoa** continua a coleta: aumenta `partition_margin` no **seu** `revarq.toml` (aceita de 0 a 1; por exemplo `0.6`, ou `1.0` para dobrar a meta própria; essa chave **não entra no hash**) e roda `scripts/coletar.sh` de novo (sem `--only`); depois manda o `revarq_Pn.sqlite` atualizado. O mesmo vale se o `fechar.sh` recusar com `approved repositories of the global prefix have no roster row`: o roster de cada pessoa só é gravado quando o percurso termina, e só até a meta própria.
+3. Se o `check-prefix` disser que alguém "stopped at position X, before K", **essa pessoa** (depois do próprio complemento) continua a coleta: aumenta `partition_margin` no **seu** `revarq.toml` (aceita de 0 a 1; por exemplo `0.6`, ou `1.0` para dobrar a meta própria; essa chave **não entra no hash**) e roda `scripts/coletar.sh` de novo (sem `--only`); depois manda o `revarq_Pn.sqlite` atualizado. O mesmo vale se o `fechar.sh` recusar com `approved repositories of the global prefix have no roster row`: o roster de cada pessoa só é gravado quando o percurso termina, e só até a meta própria.
 4. O resultado fica em `<pasta>/exportacao/`, `<pasta>/analise/` e `<pasta>/graficos/`. O `fechar.sh` corta no prefixo global: só entram os 1.000 primeiros aprovados da ordem global.
 
 ## 7. Primeiro dia: o que observar
@@ -153,13 +166,14 @@ scripts/fechar.sh revarq.toml                       # consolida, calcula as mét
 | Sintoma | O que fazer |
 |---|---|
 | `coletar.sh` diz que a lista oficial falta ou é diferente | `python3 scripts/lista_r1.py install <data_dir>` (se já existir uma lista diferente, apague a pasta de dados **só se ainda não coletou nada**; senão, fale com o Marcos) |
-| `the observation window is still open` | É antes do corte (23/10 21:00 em Brasília). Espere. |
+| `medir.sh`/`fechar.sh`/`complementar.sh` dizem `has not passed yet` | Ainda é antes do corte (23/10 21:00 em Brasília). Só a coleta (passo 8) roda antes dele. |
 | Preflight: `configuration ... does not match the frozen hash` | Você mudou algo além das linhas permitidas. Refaça `cp revarq.v13.toml revarq.toml` e repita a seção 5, passo 3 |
 | Preflight: `git tree is not clean` | `git status` e desfaça o que mudou nos arquivos do repositório (a pasta de dados deve ficar fora dele) |
 | Preflight: `account(s) not in the registry` | Cole no seu `contas.csv` as linhas que ele mostra (passo 5) |
 | Preflight: conta repetida entre integrantes | A conta já é de outra pessoa do grupo: use só a sua e avise o Marcos |
 | `exit 3: fail-fast abort` | O mesmo defeito técnico se repetiu. **Pare**, guarde `logs/coletar.log` e avise o grupo |
-| Queda de rede ou do computador | Rode `scripts/coletar.sh revarq.toml` de novo. Nada se perde |
+| Queda de rede ou do computador | Rode de novo o mesmo script (`coletar.sh`, `complementar.sh` ou `medir.sh`). Nada se perde |
+| `fechar.sh`: `evidence collected before the cutoff is still in the study set` | Quem aparece na mensagem precisa rodar `scripts/complementar.sh` (passo 9) e mandar o `revarq_Pn.sqlite` novo |
 | Limite de taxa (HTTP 403/429) | O programa espera e continua sozinho. Não force |
 | Dois terminais na mesma pasta de dados | A segunda instância é recusada (trava). Use uma só |
 
@@ -189,6 +203,7 @@ Você está ajudando uma pessoa a rodar a coleta oficial deste estudo. Regras:
 - [ ] `contas.csv` criado com o cabeçalho e com as linhas que o Preflight mostrou
 - [ ] `lista_r1.py install` e `check` ok (`3a3ac6ed5d34`)
 - [ ] `revarq-preflight` = `preflight passed`
-- [ ] `scripts/coletar.sh` rodando (a partir de 24/10) até `collection finished`
+- [ ] `scripts/coletar.sh` rodando (pode ser desde já) até `collection finished`
+- [ ] **depois do corte:** `scripts/complementar.sh` até `complement completed`
 - [ ] `scripts/medir.sh` até `measurement completed`
 - [ ] `revarq_Pn.sqlite` entregue ao Marcos com o `sha256`

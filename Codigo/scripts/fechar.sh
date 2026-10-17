@@ -18,6 +18,7 @@ fi
 source "$(dirname "$0")/_comum.sh"
 v13_init "${1:-revarq.toml}"
 v13_require_calendar
+v13_require_window_closed
 v13_stay_awake "$@"
 
 v13_stage 'consolidation' revarq-consolidate
