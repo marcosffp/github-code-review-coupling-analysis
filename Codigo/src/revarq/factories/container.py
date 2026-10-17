@@ -148,6 +148,7 @@ from revarq.application.selection.intermediate_snapshots import (
 )
 from revarq.application.selection.selection_criteria import selection_criteria
 from revarq.application.selection.structure_measurer import StructureMeasurer
+from revarq.application.snapshot_roster import SnapshotRosterReader
 from revarq.application.snapshot_source import SnapshotSource
 from revarq.application.stages.aggregate_coupling import AggregateCoupling, CouplingInputs
 from revarq.application.stages.aggregate_module_windows import (
@@ -783,10 +784,15 @@ class Container:
             logger=self.logger,
         )
 
+    def _snapshot_roster(self) -> SnapshotRosterReader:
+        return SnapshotRosterReader(
+            self._reader(REPOS_SCHEMA), self._reader(CANDIDATE_DECISION_SCHEMA)
+        )
+
     def collect_snapshots(self) -> CollectSnapshots:
         plan = self._config.study.snapshot_plan()  # a configuração é conferida antes dos tokens
         return CollectSnapshots(
-            roster_reader=self._reader(REPOS_SCHEMA),
+            roster_reader=self._snapshot_roster(),
             source=self._window_commit_source,
             grid=plan,
             writer=self._writer(SNAPSHOTS_SCHEMA),
@@ -873,7 +879,7 @@ class Container:
 
     def define_modules(self) -> DefineModules:
         return DefineModules(
-            roster_reader=self._reader(REPOS_SCHEMA),
+            roster_reader=self._snapshot_roster(),
             snapshot_trees=CheckoutSnapshotTree(self._snapshot_index, self.checkout),
             builder_for=FrozenLayoutFactory().for_language,
             modules_writer=self._writer(MODULES_SCHEMA),
@@ -885,7 +891,7 @@ class Container:
 
     def extract_snapshot_edges(self) -> ExtractSnapshotEdges:
         return ExtractSnapshotEdges(
-            roster_reader=self._reader(REPOS_SCHEMA),
+            roster_reader=self._snapshot_roster(),
             snapshots_reader=self._reader(SNAPSHOTS_SCHEMA),
             layouts=StorageFrozenLayoutSource(self._reader(MODULES_SCHEMA)),
             checkout=self.checkout,
