@@ -53,7 +53,7 @@ vai para a etapa de teste do fluxo completo. Voltar para o [README](../README.md
 
 ## Antes de qualquer coleta real
 
-- Commitar a árvore (o Preflight recusa árvore suja) **incluindo** `revarq.v13.toml`, que hoje está sem rastreamento, e usar o mesmo commit em todas as máquinas. O hash congelado agora também cobre as versões de `dependency-cruiser` e `typescript`; se o `revarq.v13.toml` mudar, rode `uv run revarq-freeze-config --config revarq.v13.toml --write` de novo.
+- Árvore commitada em `d2c2686` (ACH-01), incluindo `revarq.v13.toml`. Usar o mesmo commit em todas as máquinas e recommitar qualquer mudança nova, pois o Preflight recusa árvore suja. O hash congelado agora também cobre as versões de `dependency-cruiser` e `typescript`; se o `revarq.v13.toml` mudar, rode `uv run revarq-freeze-config --config revarq.v13.toml --write` de novo.
 - Em cada máquina: preencher `[preflight] smoke_repo` e criar o `accounts_registry` (CSV `integrante,account_id`, uma linha por conta do integrante, ex.: `P1,12345678`). O Preflight agora falha sem o registro ou se uma conta do integrante não está nele.
 
 - Revogar os tokens usados nos testes (ficaram expostos no chat) e gerar novos. Tokens só em
