@@ -164,3 +164,29 @@ def test_a_token_disabled_by_configuration_has_no_lane() -> None:
 
     assert len(pool.lanes()) == 1
     assert pool.lane_token(pool.lanes()[0]) == "tok-b"
+
+
+def test_a_thread_waiting_for_the_gate_rechecks_the_budget_after_it_gets_in() -> None:
+    import threading  # noqa: PLC0415
+    import time  # noqa: PLC0415
+
+    rig = _Rig([_ok()], ["tok-a"])
+    lane = rig.pool.lanes()[0]
+    outcome: list[BaseException] = []
+
+    def worker() -> None:
+        rig.pool.bind(lane)
+        try:
+            rig.client.send(_GRAPHQL)
+        except TokenUnavailable as error:
+            outcome.append(error)
+
+    with rig.pool.gate("tok-a"):
+        thread = threading.Thread(target=worker)
+        thread.start()
+        time.sleep(0.05)  # a thread já está esperando a vez no gate
+        rig.pool.cool("tok-a", rig.clock.now() + timedelta(minutes=5), "exhausted meanwhile")
+    thread.join()
+
+    assert len(outcome) == 1
+    assert rig.fake.requests == []  # nenhum pedido gasto numa conta já esgotada

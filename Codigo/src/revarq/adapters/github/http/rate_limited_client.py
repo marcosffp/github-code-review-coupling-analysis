@@ -98,6 +98,9 @@ class RateLimitedClient:
         while True:
             token = self._acquire_token(resource, waits)
             with self._pool.gate(token):
+                # o orçamento pode ter acabado enquanto esta thread esperava o gate (ACH-15)
+                if self._pool.ready_at(token, resource, self._floor, self._clock.now()) is not None:
+                    continue
                 response = self._inner.send(request.with_header("authorization", f"Bearer {token}"))
             status = self._record_budget(token, resource, response)
             if response.status == _UNAUTHORIZED:
@@ -121,14 +124,15 @@ class RateLimitedClient:
         desabilitar) é este método, olhando só o que a resposta realmente diz.
         """
         resource = resource_for(request)
-        now = self._clock.now()
         token = self._pool.bound_token()
         if token is None:
             raise TokenUnavailable("none", "every token of this lane is disabled", permanent=True)
-        ready = self._pool.ready_at(token, resource, self._floor, now)
-        if ready is not None:
-            raise TokenUnavailable(token_id(token), f"{resource} budget not available", ready)
         with self._pool.gate(token):
+            # a leitura do orçamento é feita dentro do gate: a thread que esperou a vez vê a
+            # resposta da anterior e não gasta um pedido numa conta já esgotada (ACH-15)
+            ready = self._pool.ready_at(token, resource, self._floor, self._clock.now())
+            if ready is not None:
+                raise TokenUnavailable(token_id(token), f"{resource} budget not available", ready)
             response = self._inner.send(request.with_header("authorization", f"Bearer {token}"))
         self._pool.count_request(token)
         status = self._record_budget(token, resource, response)
