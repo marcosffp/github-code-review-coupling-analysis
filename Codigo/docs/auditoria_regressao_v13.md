@@ -2,7 +2,7 @@
 
 Branch `funil-v13-preflight`, commit `8abd14c`, data 2026-10-16. Auditoria somente de leitura, contra `revarq_documento_unico_v1.3.md`.
 
-**Estado geral: precisa de correções antes de avançar.** Não há P0, nem corrupção ou perda de dados confirmada. Restam 10 P3; o P1 (ACH-01) e todos os P2 (ACH-02 a ACH-08) foram tratados e saíram deste documento. Desvio aceito: em TypeScript a cobertura de parse do S2 conta como total (o dependency-cruiser não informa leitura por arquivo; ver `etapas.md`). O caminho TypeScript e a coleta com a API real não puderam ser verificados.
+**Estado geral: precisa de correções antes de avançar.** Não há P0, nem corrupção ou perda de dados confirmada. O P1 (ACH-01), os P2 (ACH-02 a ACH-08) e os P3 (ACH-09 a ACH-18) foram tratados e saíram deste documento. Desvio aceito: em TypeScript a cobertura de parse do S2 conta como total (o dependency-cruiser não informa leitura por arquivo; ver `etapas.md`). O caminho TypeScript e a coleta com a API real não puderam ser verificados.
 
 ## 1. Resumo dos testes
 
@@ -33,20 +33,9 @@ O briefing descreve regras que o v1.3 aprovou (H-1, H-9, H-12, em 16/10) como n�
 
 ## 3. Achados
 
-### P3
+### P3 e risco restante
 
-- **ACH-09:** `_evolution` da RQ2-D não filtra `eligible_rq4` e usa só E₁…E₁₃ (o 6.5 pede RQ4-elegíveis e 14 snapshots).
-- **ACH-10:** `STUDY_START`/`STUDY_END` fixos em `evidence.py` e `STUDY_CALENDAR` no container; `[study] window_end` não é lido pelo funil (9.4 pede datas só da configuração).
-- **ACH-11:** snapshot via `history(until:)`, não *first-parent* (6.2). O 3.8 admite a variante; registrar como desvio.
-- **ACH-12:** retentativas diferem do 3.9 (config: `max_retries=5`, jitter 0,5–1,0; documento: 1+3, 2/4/8 s, jitter 0,5–1,5). Operacional (8.6).
-- **ACH-13:** PRs descartados (até 5%) saem do numerador e do denominador do A3, que mede só truncados; perda combinada pode chegar a ~10%.
-- **ACH-14:** a unidade grava avaliações, decisão e eventos em 3 transações, não 1 (8.2). A decisão vai por último, então a retomada é segura; os eventos podem faltar após uma queda.
-- **ACH-15:** leitura de orçamento antes do gate; com 2 threads por pista a sonda mostrou 1 resposta 403 desperdiçada por conta na exaustão. O piso de 500 pontos absorve.
-- **ACH-16:** resíduos do piloto em `docs/etapas.md` (l. 96, 106), `revarq.example.toml` (`window_end = "2024-12-31"`) e `[criteria]` C1–C12 no arquivo congelado (dentro do hash, sem efeito no modo `protocol`).
-- **ACH-17:** T1 `indisponível` vem de NOT_FOUND por owner/name, não "após consulta por ID" (3.9).
-- **ACH-18:** vazão: o percurso espera o lote inteiro e o lote encolhe até a meta; repositório gigante segura o lote (já em `pendencias` item 1).
-
-**Risco não confirmado:** o funil (`IntermediateSnapshots`) e o `medir.sh` calculam E_k por caminhos independentes, sem teste que os cruze; o A2 pode divergir do N analisável.
+Todos os P3 (ACH-09 a ACH-18) foram corrigidos ou registrados como desvio aceito; os desvios estão em `docs/etapas.md`, seção "Desvios registrados do documento v1.3". O risco do E_k duplicado entre o funil e o `medir.sh` ficou coberto por teste: as duas contagens saem do mesmo `build_snapshot_graph` e dão o mesmo valor.
 
 ## 4. Matriz de cobertura
 
@@ -60,9 +49,9 @@ O briefing descreve regras que o v1.3 aprovou (H-1, H-9, H-12, em 16/10) como n�
 | Coleta GraphQL | PARCIAL | por leitura e testes; nunca contra a API real |
 | Cotas por conta | VALIDADO | gate por conta, ou por token sem mapa; testado |
 | Concorrência e substituição de conta | PARCIAL | escalonador revisado, testes verdes; sem kill real |
-| Persistência SQLite | PARCIAL | uma conexão, WAL, trava; ACH-14 |
+| Persistência SQLite | PARCIAL | uma conexão, WAL, trava; três gravações por unidade (desvio registrado); retomada não exercitada com kill |
 | Retomada | PARCIAL | idempotente por desenho; não exercitada com kill |
-| Pipeline entre etapas | PARCIAL | risco do E_k duplicado |
+| Pipeline entre etapas | VALIDADO | roster de snapshots filtrado; E_k do funil e das métricas conferem |
 | Métricas DR/TI/AR/NR/SAR/I/churn/g | VALIDADO | fórmulas conferem com 6.3 |
 | Análises RQ3/RQ4 | VALIDADO | guarda da C1 afeta o rótulo; Holm e SESOI conferem |
 | TypeScript ponta a ponta | NÃO VERIFICADO | 9 skips; Node 26 local, exigido 22 |
@@ -71,16 +60,13 @@ O briefing descreve regras que o v1.3 aprovou (H-1, H-9, H-12, em 16/10) como n�
 
 ## 5. Testes faltantes
 
-- Cruzamento entre o E_k do funil e o do `extract-snapshot-edges`.
 - Kill durante um lote com retomada, comparando a exportação por hash (9.3).
 - TypeScript real (`REVARQ_TEST_TYPESCRIPT`) em Node 22.
 - A2 com 4 pares não consecutivos.
 
 ## 6. Plano de correção
 
-1. Teste do E_k duplicado entre funil e `medir.sh`.
-2. Confirmar com o grupo as divergências da seção 2 e o sal da partição (`revarq-v13-particao-1`). Se algum limiar mudar, refazer o hash antes do primeiro pedido.
-3. Higiene (ACH-09 a ACH-18).
+1. Confirmar com o grupo as divergências da seção 2 e o sal da partição (`revarq-v13-particao-1`). Se algum limiar mudar, refazer o hash antes do primeiro pedido.
 
 ## 7. Critérios para liberar a próxima etapa
 
