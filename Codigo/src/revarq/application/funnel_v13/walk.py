@@ -278,9 +278,12 @@ class FunnelWalk:
             rows,
             lambda item: item.repo_id == repo and item.criterion_version == CRITERION_VERSION,
         )
-        # a decisão vai por último: é ela que o percurso relê ao retomar
-        put(self._stores.decisions, [record], lambda item: item.repo_id == repo)
+        # A unidade vai em três gravações, não numa transação (8.2). A decisão vai por último: é ela
+        # que o percurso relê ao retomar. Avaliações e eventos têm chave por (repositório,
+        # versão/tentativa) e são substituídos, então uma queda no meio refaz a unidade sem deixar
+        # decisão sem eventos nem linha repetida.
         self._record_events(repo, language, verdict, attempts)
+        put(self._stores.decisions, [record], lambda item: item.repo_id == repo)
         self._report_progress()
 
     def _record_events(

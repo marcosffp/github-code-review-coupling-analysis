@@ -18,8 +18,12 @@ from revarq.application.lane_scheduler import LaneScheduler
 from revarq.application.stage_options import StageOptions
 from revarq.domain.errors import ContractViolation, TokenUnavailable
 from revarq.domain.funnel.eligibility import REQUIRED_CRITERIA, decide
+from revarq.domain.funnel.events import FunnelEventRecord
 from revarq.domain.funnel.global_order import global_order
-from revarq.domain.funnel.records import CriterionEvaluationRecord, FunnelDecisionRecord
+from revarq.domain.funnel.records import (
+    CriterionEvaluationRecord,
+    FunnelDecisionRecord,
+)
 from revarq.domain.funnel.states import CriterionOutcome, CriterionState, Decision, Rq
 from revarq.domain.models.language import Language
 from revarq.domain.models.member import Member
@@ -65,12 +69,13 @@ class _Harness:
         progress_rows: InMemoryRecords[object] = InMemoryRecords()
         clock = FakeClock(datetime(2026, 10, 24, tzinfo=UTC))
         self.evaluations: InMemoryRecords[CriterionEvaluationRecord] = InMemoryRecords()
+        self.events: InMemoryRecords[FunnelEventRecord] = InMemoryRecords()
         stores = WalkStores(
             self.decisions,
             self.decisions,
             self.evaluations,
-            InMemoryRecords(),
-            InMemoryRecords(),
+            self.events,
+            self.events,
             self.rosters,
         )
         self.walk = FunnelWalk(
@@ -370,3 +375,18 @@ def test_the_final_pass_also_runs_on_the_lanes_and_evaluates_each_retry_once() -
     assert sorted(name for name in harness.calls if name in flaky) == sorted(flaky * 2)
     assert harness.roster() == {repo.name for repo in _ordered(12)[:4]}
     assert all(token is not None for token in harness.tokens_used)
+
+
+def test_a_crash_while_writing_the_decision_leaves_the_evaluations_and_no_decision() -> None:
+    harness = _Harness(_all(CriterionState.PASSA, 3), target=1)
+
+    def crash(*_args: object, **_kwargs: object) -> None:
+        raise OSError("disk full")
+
+    harness.decisions.replace_matching = crash  # type: ignore[method-assign]
+
+    with pytest.raises(OSError, match="disk full"):
+        harness.run()
+
+    assert harness.evaluations.read_all()  # avaliações (e eventos) já estavam gravadas
+    assert harness.decisions.read_all() == []  # sem decisão, a retomada refaz a unidade
