@@ -13,7 +13,7 @@ tokens_env = "GITHUB_TOKENS"
 api_url = "https://api.github.com"
 graphql_url = "https://api.github.com/graphql"
 rate_limit_floor = 100
-max_retries = 5
+max_retries = 3
 max_rate_limit_waits = 10
 timeout_seconds = 30
 pull_request_page_size = 25
@@ -40,7 +40,7 @@ def build_github_config(**overrides: object) -> GitHubConfig:
         api_url="https://api.github.com",
         graphql_url="https://api.github.com/graphql",
         rate_limit_floor=100,
-        max_retries=5,
+        max_retries=3,
         max_rate_limit_waits=10,
         timeout_seconds=30.0,
         pull_request_page_size=25,
