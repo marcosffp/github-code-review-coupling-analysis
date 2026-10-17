@@ -68,6 +68,8 @@ class Confirmatory:
     """ICC(1) do desfecho entre repositórios, medido nos dados (7.1); ``None`` = não medido."""
     prevalence: float | None = None
     """Só na logística (C1): fração de pares com ``churn_entre > 0``."""
+    guard_ok: bool = True
+    """Guarda de viabilidade da logística (7.1); ``False`` força o rótulo "inconclusiva"."""
 
     @property
     def usable(self) -> bool:

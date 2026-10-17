@@ -115,11 +115,12 @@ def analyze_rq3_v13(
     if wild is not None:
         principal.append(_wild_row(fit, wild))
     sink.table("rq3_v13_principal", REGRESSION_HEADER, principal)
-    sink.table("rq3_v13_prevalencia", PREVALENCE_HEADER, _prevalence(pairs, main))
+    prevalence = _prevalence(pairs, main)
+    sink.table("rq3_v13_prevalencia", PREVALENCE_HEADER, prevalence)
     sink.table("rq3_v13_secundarias", REGRESSION_HEADER, _secondary(context, pairs))
     sink.table("rq3_v13_robustez", REGRESSION_HEADER, _robustness(context, data, pairs, main))
     charts.render(_scatter(main), sink.chart_path("rq3_v13_sar_residual_churn"))
-    return _confirmatory(fit, main, wild)
+    return replace(_confirmatory(fit, main, wild), guard_ok=_guard_ok(prevalence))
 
 
 def _usable(rows: Sequence[ModulePairRecord], spec: _Spec) -> list[ModulePairRecord]:
@@ -226,6 +227,11 @@ def _prevalence(
             [name, len(rows), events, rate, per_parameter, "ok" if ok else "fora_da_faixa"]
         )
     return table
+
+
+def _guard_ok(table: Sequence[Sequence[Cell]]) -> bool:
+    """A guarda vale para o desfecho de C1 (``churn_entre > 0``), a primeira linha da tabela."""
+    return bool(table) and table[0][-1] == "ok"
 
 
 def _wild_p(context: AnalysisContext, rows: Sequence[ModulePairRecord]) -> float | None:

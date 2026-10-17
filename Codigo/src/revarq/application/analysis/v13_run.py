@@ -65,7 +65,7 @@ def write_confirmatory(
 def _row(context: AnalysisContext, result: Confirmatory, adjusted_p: float | None) -> list[Cell]:
     low, high = result.sesoi
     label: str | None = None
-    if result.principal and result.usable and adjusted_p is not None:
+    if result.principal and result.usable and adjusted_p is not None and result.guard_ok:
         assert result.estimate is not None
         assert result.ci_low is not None
         assert result.ci_high is not None
