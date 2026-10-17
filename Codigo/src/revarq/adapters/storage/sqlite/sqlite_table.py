@@ -81,7 +81,9 @@ class SqliteTable[R]:
         self._insert(connection, rows)
 
     def _ensure(self, connection: sqlite3.Connection) -> None:
-        self._database.ensure_table(connection, self._schema.name, self._signature(), self._ddl())
+        self._database.ensure_table(
+            connection, self._schema.name, self._signature(), self._ddl(), self._rekey_ddl()
+        )
 
     def _signature(self) -> str:
         parts = [str(STORAGE_VERSION), *(c.definition for c in self._columns), *self._schema.key]
@@ -95,6 +97,11 @@ class SqliteTable[R]:
             f"CREATE TABLE {self._table} ({columns})",
             f"CREATE UNIQUE INDEX {index} ON {self._table} ({key})",
         )
+
+    def _rekey_ddl(self) -> tuple[str, ...]:
+        """Refaz só o índice único, para quando a chave do contrato mudou e as colunas não."""
+        index = f'"{self._schema.name}__chave"'
+        return (f"DROP INDEX IF EXISTS {index}", self._ddl()[1])
 
     def _encode(self, records: Iterable[R]) -> list[dict[str, str]]:
         return [self._schema.encode(record) for record in records]
