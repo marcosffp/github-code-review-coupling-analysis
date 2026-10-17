@@ -4,6 +4,8 @@ Data: 2026-10-16 · Coleta: 24/10–06/11/2026 · Fechamento: 13/11/2026 · **Co
 
 **Este documento substitui e unifica:** `revarq_decisoes_finais_v1.2.md` (base), `revarq_revisao_funil_proposta_v1.3.md` (funil), `revarq_revisao_1000_repositorios.md` (histórico) e `revarq_plano_1000_v2.md` (meta de 1.000, viabilidade, monitoramento). Nenhum arquivo oficial, script, banco ou dado foi alterado ao escrevê-lo. Ele só vira fonte da verdade depois da aprovação das decisões humanas da seção 12.
 
+**Revisão das RQs, hipóteses e métricas (2026-10-16, registro C-11 a C-19 na seção 13.6).** A seção 6.1 passou a ser a fonte oficial das RQs e hipóteses (com H0/H1, estimando e rastreabilidade para o GQM), a 6.5 traz a matriz de rastreabilidade e a 7.1 o método de cada uma. As RQs do v1.3 **não são** as do GQM (`TI_GQM_atualizado.docx`): a correspondência está em 6.1. Nenhuma estimativa de efeito foi calculada para essa revisão (decisão 17).
+
 ## Três diretrizes que organizam este documento
 
 1. **Funil revisado** (seção 3): dois ramos paralelos (cota de API × trabalho local), critérios flexibilizados ou específicos por RQ, elegibilidade em três níveis, descoberta em rodadas e tratamento de falhas com recuperação.
@@ -145,6 +147,8 @@ T6 conta PRs **mesclados** (denominador), nunca revisados (numerador da DR), par
 Clone **anônimo** (repositórios públicos; nenhum token no clone), parcial (`--filter=blob:none`), com checkout apenas dos snapshots necessários. Nos snapshots intermediários, S2 define a **disponibilidade** da métrica: cobertura < 90% → `NA` naquele snapshot, sem reprovar o repositório.
 
 **Gate de clone:** só roda a extração quem tem `n_merged ≥ 30` (derivado: a RQ4 exige ≥ 40 PRs revisados e a RQ2 ≥ 8 módulos × 3 PRs; abaixo de 30 nenhuma RQ estrutural é atingível).
+
+**Aproximação conhecida do S1-RQ2:** o código conta o total de módulos do layout, não os "com `I` definido" (que só existem após o acoplamento); a análise da RQ2 então exige ≥ 8 módulos com SAR encolhido (≥ 3 PRs) **e** `I`, de modo que `A_RQ2` do funil é um limite superior do N analisável, que sai no quadro de fluxo (N2). Registro P-1 em 13.6.
 
 **Dependência:** S1 depende da regra de módulo do extrator documentada em `docs/modulos.md` [H-2]. Sem ela o ramo local não congela. A coleta de PRs (ramo Q) não depende dela.
 
@@ -331,7 +335,7 @@ Limitações do modelo: ganho por conta assumido aditivo (a corrida colega não 
 
 No pessimista, RQ4 (10) e RQ2 (20) não sustentam inferência: é **limitação a reportar**, não motivo para relaxar critério. Sob critérios mais estritos (aprovado exige ≥ 30 humanos; S1 ≥ 5 módulos) a RQ3 projetada é ≈ 80 / 255 / 504 por 1.000, mas exigiria 1.960 / 1.625 / 1.369 coletas completas (+54% / +33% / +18%) e 6.587 / 3.495 / 2.103 candidatos.
 
-Poder de referência para RQ4 (MDE em |r|, 80% de poder, Holm de 2 testes, `m` = 12 pares, otimista): 20 repos 0,284/0,400/0,485; 50 repos 0,181/0,258/0,315; 100 repos 0,129/0,183/0,225; 200 repos 0,091/0,130/0,160 (ICC 0,1/0,3/0,5). Fórmula: `MDE ≈ tanh((z_α + z_β)/√(N_eff − 3))`, `z_α = 2,2414`, `z_β = 0,8416`, `N_eff = n·m/(1 + (m−1)·ICC)`.
+Poder de referência para RQ4 (MDE em |r|, 80% de poder, Holm de 2 testes, `m` = 12 pares, otimista): 20 repos 0,284/0,400/0,485; 50 repos 0,181/0,258/0,315; 100 repos 0,129/0,183/0,225; 200 repos 0,091/0,130/0,160 (ICC 0,1/0,3/0,5). Fórmula: `MDE ≈ tanh((z_α + z_β)/√(N_eff − 3))`, `z_α = 2,2414`, `z_β = 0,8416`, `N_eff = n·m/(1 + (m−1)·ICC)`. **A regra de rótulo de 7.1 usa o mesmo `N_eff`** (com α = 0,05 e o ICC medido): contar só o nº de repositórios exigiria ≥ 194 repositórios para qualquer rótulo além de "inconclusiva" e tornaria a RQ4 central (79) inconclusiva por construção.
 
 ### 4.7 Trabalho local (extração)
 
@@ -371,14 +375,31 @@ Cada rodada é congelada em arquivo (hash, data, consulta) antes de ser processa
 
 ## 6. Matriz de RQs, hipóteses, métricas e janelas
 
-### 6.1 Enunciados operacionais e hipóteses
+### 6.1 Perguntas, hipóteses e estimandos
 
-| RQ | Enunciado operacional | Hipótese e direção | Unidade | Classe |
-|---|---|---|---|---|
-| RQ1 | A atividade de revisão do repositório difere conforme suas características | H1: associação, sem direção pré-fixada, entre DR/TI/AR/NR e as características pré-listadas | Repositório (período inteiro) | Exploratória |
-| RQ2 | A atividade de revisão de um módulo associa-se à instabilidade (acoplamento) do módulo | H2: associação, sem direção | Módulo (snapshot final) | Exploratória |
-| RQ3 | A atividade de revisão do módulo na janela associa-se à alteração de acoplamento entre módulos na mesma janela | **H3: SAR maior → menor probabilidade de alteração (−)** | Módulo × par de snapshots | **Confirmatória C1** |
-| RQ4 | A atividade de revisão do repositório na janela *k* associa-se ao crescimento relativo das arestas entre módulos na janela *k+1* | **H4: SAR maior → menor crescimento (−)** | Repositório × janela de 90 dias | **Confirmatória C2** (ou exploratória, pela regra 7.2) |
+Esta é a fonte oficial das RQs e hipóteses. **Hipótese de pesquisa** (o que se espera), **H0/H1** (o que o teste decide), **resultado**, **decisão** e **interpretação** são coisas distintas: o resultado é a estimativa com IC; a decisão só existe para as confirmatórias e usa os rótulos de 7.1; a interpretação nunca é causal (decisão 13). Ausência de significância não é evidência de ausência: só "Nulo informativo" (IC inteiro dentro de ±SESOI) autoriza dizer que não há efeito relevante.
+
+| RQ | Pergunta | Hipótese de pesquisa (direção e origem) | H0 / H1 estatísticas | Unidade | Classe |
+|---|---|---|---|---|---|
+| **RQ1-D** | Que fração dos PRs humanos mescla sem revisão, e como DR, TI, AR e NR se distribuem entre os repositórios? | **H1-D** (herda a H1 do GQM): a maioria dos PRs mescla com pouca ou nenhuma revisão. Descritiva: relata `1 − DR` por repositório (média, mediana, quartis) e agregada, sem rótulo de decisão. | não se aplica (estimação) | Repositório (período inteiro) | Descritiva |
+| **RQ1-A** | A atividade de revisão do repositório varia com seu tamanho, nº de autores de PR, idade, linguagem e presença de CI? | **H1-A**: há associação, sem direção pré-fixada (não há teoria que justifique um sinal para cada par). | H0: ρ = 0 para cada par métrica × característica; H1: ρ ≠ 0. Sem decisão: reporta ρ, IC e `q_BH` | Repositório (período inteiro) | Exploratória |
+| **RQ2-D** | Como o acoplamento entre módulos (`E_k`) evolui ao longo das janelas? | **H2-D** (herda a H2 do GQM, sem a cláusula "não linear"): `E_k` tende a crescer. Descritiva: tendência de Mann-Kendall por repositório com ≥ 8 snapshots, `q_BH`, e a fração de repositórios crescentes. | H0: sem tendência monotônica (por repositório) | Repositório × snapshot | Descritiva |
+| **RQ2-A** | Módulos com maior atividade de revisão acumulada diferem em instabilidade `I`? | **H2-A**: há associação, sem direção (a relação entre revisão e a posição do módulo na dependência não tem sinal justificado). | H0: ρ meta-analítico = 0; H1: ≠ 0 | Módulo (revisão em 1.211 d; `I` no snapshot final) | Exploratória |
+| **RQ3** | Dentro do repositório, módulos com maior atividade de revisão na janela têm menor probabilidade de alterar suas dependências para outros módulos nessa janela? | **H3 (C1)**: SAR residual maior → menor probabilidade de `churn_entre > 0` (**−**). Origem da direção: a premissa que o GQM declara (revisão mais robusta mantém o sistema mais organizado) e o resultado de Uchôa et al. (2020) para classes; é a premissa **testada**, não um fato. `churn_entre` mede volume de mudança nas arestas, não degradação: "Apoiada" quer dizer menos alteração. | H0: razão de chances por +1 DP de SAR residual = 1; H1: ≠ 1 (bicaudal); esperado < 1 | Módulo × par de snapshots de 90 d | **Confirmatória C1** |
+| **RQ4** | Dentro do repositório, janelas com maior atividade de revisão precedem menor crescimento relativo das arestas entre módulos na janela seguinte? | **H4 (C2)**: `x_k` maior → `g_{k+1}` menor (**−**). O defasamento garante a precedência temporal (o crescimento de k não causa o `x_k`); o mecanismo supõe que a prática de revisão persiste de uma janela para a seguinte. A sensibilidade contemporânea (`x_{k+1}` × `g_{k+1}`) e o controle de `g_k` ficam ao lado. | H0: β padronizado = 0; H1: ≠ 0 (bicaudal); esperado < 0 | Repositório × janela de 90 d | **Confirmatória C2** (ou exploratória, pela regra 7.2) |
+
+**Estimando de C1 e C2: intra-repositório.** O SAR residual é centrado em cada repositório (efeito fixo na regressão do PR), então as hipóteses H3 e H4 falam de **mais revisão do que o habitual naquele projeto**, não de repositórios que revisam mais do que outros. A comparação entre repositórios é a RQ1-A.
+
+**Correspondência com o GQM** (`Artefatos/TI_GQM_atualizado(1).docx`; o GQM precisa de nova versão, H-10):
+
+| GQM | v1.3 | O que mudou |
+|---|---|---|
+| RQ1 (distribuição por PR; H1: concentração) | RQ1-D e RQ1-A | a unidade passou de PR a repositório; o SAR por postos é quase uniforme por construção, então a concentração é lida em `1 − DR` e nas métricas brutas, não no SAR; a RQ1-A é nova |
+| RQ2 (evolução do acoplamento por release; H2: cresce, não linear) | RQ2-D (e RQ2-A, nova) | releases saíram (decisão 14); a tendência é por janela de 90 d e só descritiva |
+| RQ3 (SAR × ΔI por PR; H3: maior revisão → menor variação) | RQ3 (C1) | a unidade passou de PR a módulo × par; o desfecho passou de ΔI (quase sempre 0 no piloto) a `churn_entre` (C-01) |
+| RQ4 (SAR do período × ΔI da release; H4: maior revisão → menor crescimento) | RQ4 (C2) | a janela é fixa de 90 d, a exposição é defasada e o desfecho é o crescimento relativo de `E_k` (C-02) |
+
+**Siglas que mudaram de sentido.** No GQM, DR, TI e AR eram fatores **do PR** (comentários ÷ arquivos, iterações ÷ dias, arquivos discutidos ÷ alterados). No v1.3 esses fatores são `c_pr`, `i_pr`, `a_pr` (e `n_pr`) e **DR, TI, AR e NR são métricas do repositório** (6.3). "H1–H4" são as hipóteses (6.1); "H-1 a H-12" são decisões humanas (seção 12); "C1/C2" são os testes confirmatórios e "C-01…C-19" os registros de alteração; "R1/R2/R3" são rodadas de descoberta (5.2), e "R1…R13" na seção 11.1 são riscos.
 
 ### 6.2 Definições base
 
@@ -386,7 +407,7 @@ Cada rodada é congelada em arquivo (hash, data, consulta) antes de ser processa
 - **Review humano válido:** de autor humano diferente do autor do PR, com `submittedAt ≤ mergedAt` e `< 2026-10-24T00:00Z`. `APPROVED` e `CHANGES_REQUESTED` sempre contam; `COMMENTED` conta com corpo não vazio ou ≥ 1 comentário inline; `DISMISSED` não conta. Reviews pós-merge são gravados à parte e não entram em métrica.
 - **PR → janela:** por `mergedAt`.
 - **Semântica *as-of*:** só eventos com timestamp `< 2026-10-24T00:00:00Z`, filtrados localmente. PR mesclado depois do corte é tratado como não mesclado.
-- **Arquivo de produção:** TypeScript = `.ts .tsx .mts .cts` (exclui `.d.ts`); Python = `.py`. Exclui caminhos com `node_modules vendor dist build .venv venv __pycache__ third_party generated`, testes (`*.test.* *.spec.* test/ tests/ __tests__ conftest.py`), submódulos e arquivos `@generated`/`DO NOT EDIT` nas 5 primeiras linhas. Uma única classificação alimenta SAR e churn.
+- **Arquivo de produção:** TypeScript = `.ts .tsx .mts .cts` (exclui `.d.ts`); Python = `.py`. Exclui caminhos com `node_modules vendor dist build .venv venv __pycache__ third_party generated`, testes (`*.test.* *.spec.* test/ tests/ __tests__ conftest.py`), submódulos e arquivos `@generated`/`DO NOT EDIT` nas 5 primeiras linhas. Uma única classificação (`classify_file`) alimenta o SAR, o módulo de cada arquivo e o churn. Ela também deixa fora documentação, exemplos, scripts e CI, conforme `docs/modulos.md` (H-2). Limitação: o PR traz só caminhos, então o cabeçalho `@generated`/`DO NOT EDIT` não é visto na classificação do PR; esses arquivos só caem por nome ou pasta (`generated`, `__generated__`, `dist`, `build`, `.d.ts`, `_pb2.py`). O A2 do funil usa a mesma população do `x_k`: PR humano mesclado com ao menos um arquivo de produção.
 - **Módulo:** conjunto de arquivos de produção sob um prefixo de caminho, conforme o layout do extrator, **congelado no snapshot final**, versionado em `docs/modulos.md` [H-2]. Módulo sem arquivo de produção num snapshot ⇒ `NA`, não 0. PR toca o módulo se altera ≥ 1 arquivo de produção sob o prefixo (renomeação usa o caminho novo).
 - **Snapshot Sₖ:** último commit da cadeia *first-parent* da branch padrão com data de commit `< Tₖ` (UTC) (ou a variante por `history(until:)` da seção 3.8). Snapshot final = 2026-10-24T00:00Z.
 - **Aresta:** import resolvido arquivo→arquivo entre arquivos de produção. `entre` = origem e destino em módulos diferentes; `dentro` = mesmo módulo. Renomeações entre snapshots por `git diff -M` (similaridade ≥ 50%) antes de qualquer diferença de arestas.
@@ -398,16 +419,28 @@ Cada rodada é congelada em arquivo (hash, data, consulta) antes de ser processa
 - **TI** = mediana, em horas, de `createdAt` até o primeiro review válido, sobre PRs revisados. 0 revisados ⇒ `NA`.
 - **AR** = (nº de reviews válidos) ÷ (nº de PRs revisados); cada submissão conta.
 - **NR** = nº de revisores humanos distintos nos reviews válidos do período.
-- **Características pré-listadas:** `log(LOC de produção no snapshot final)`, `log(nº de contribuidores)`, idade em anos em 2026-10-24, linguagem, presença de CI. Covariáveis informativas adicionais: `arquivado_em_coleta`, `template`, `share_lang`, `stars`, `rodada`.
+- **NR por 100 PRs** = 100 × NR ÷ (PRs mesclados de autor humano): NR cresce com o nº de PRs por construção, então a associação de NR com tamanho e autores é lida também nesta forma.
+- **Características pré-listadas:** `log(LOC de produção no snapshot final)`, `log(nº de autores humanos de PR no período)` (**não** é o nº de contribuidores: o GitHub não o entrega à parte; uma coleta nova seria necessária), idade em anos em 2026-10-24, linguagem (indicadora TypeScript), presença de CI (arquivo de CI na raiz **na data da coleta**, não ao longo do período). Covariáveis informativas adicionais: `arquivado_em_coleta`, `template`, `share_lang`, `stars`, `rodada`.
 
 **PR, módulo e repositório×janela:**
-- **SAR do PR** = média simples de 4 ranks percentis `(r−1)/(n−1)` (empate = média dos ranks): `c_pr` = comentários humanos (inline + corpo de review + conversa), excluindo autor e bots, pré-merge, ÷ nº de arquivos de produção alterados (≥ 1); `i_pr` = commits após o primeiro review válido ÷ max(dias abertos, 1); `a_pr` = arquivos de produção discutidos ÷ alterados; `n_pr` = nº de revisores humanos distintos. A **população de ajuste dos ranks** é fixada na etapa 8: PRs da população principal com ≥ 1 arquivo de produção, de todos os repositórios elegíveis a RQ2, RQ3 ou RQ4; gravada antes de qualquer teste. Sensibilidade: ranks dentro de cada repositório.
-- **SAR residual do PR:** resíduo do OLS de `SAR` sobre `log1p(linhas alteradas)`, `log1p(arquivos de produção)`, nº de módulos tocados e efeito fixo de repositório. Tipo de PR só como sensibilidade.
+- **SAR do PR** (nível de atividade de revisão, de 0 a 1) = **média ponderada** de 4 ranks percentis `(r−1)/(n−1)` (empate = média dos ranks), com os pesos e as justificativas da tabela abaixo: `c_pr` = comentários humanos (inline + corpo de review + conversa), excluindo autor e bots, pré-merge, ÷ nº de arquivos de produção alterados (≥ 1); `i_pr` = commits após o primeiro review válido ÷ max(dias abertos, 1); `a_pr` = arquivos de produção discutidos ÷ alterados; `n_pr` = nº de revisores humanos distintos. A **população de ajuste dos ranks** é fixada na etapa 8: PRs da população principal com ≥ 1 arquivo de produção, de todos os repositórios elegíveis a RQ2, RQ3 ou RQ4; gravada antes de qualquer teste. Sensibilidades: ranks dentro de cada repositório; **média simples** (0,25 para cada fator); retirada de um fator por vez (os ranks são gravados, então sai sem nova coleta).
+
+  **Pesos do SAR [P], com justificativa** (soma 1; congelam com o `revarq.toml`, seção `[study.sar]`; cada peso exige o seu motivo):
+
+  | Fator | Peso | Justificativa |
+  |---|---|---|
+  | `c_pr` comentários | 0,30 | o vestígio mais direto de exame da mudança; é também o que mais acontece e o mais fácil de inflar (revisor prolixo, conversa de ida e volta), por isso não passa de 0,30 |
+  | `a_pr` abrangência | 0,30 | amplitude do exame; limitada a [0, 1] por definição e não cresce com a quantidade de comentários nem com rebase |
+  | `n_pr` revisores | 0,25 | olhares independentes sobre a mesma mudança; em repositório pequeno reflete mais o tamanho da equipe do que o cuidado, e quase todo PR tem 0 ou 1 revisor |
+  | `i_pr` iterações | 0,15 | mostra que a revisão mexeu no código, mas é o mais ruidoso (o autor também empurra commits; o rebase reescreve `committedAt`) e é zero na maioria dos PRs, então discrimina pouco |
+
+  O rank já tira a escala dos fatores; o peso é o que diz, de forma explícita e auditável, que o fato frequente (comentários) não deve sobressair ao raro (iterações) só por acontecer mais.
+- **SAR residual do PR:** resíduo do OLS de `SAR` sobre `log1p(linhas alteradas)`, `log1p(arquivos de produção)`, nº de módulos tocados e efeito fixo de repositório. Tipo de PR só como sensibilidade. Por causa do efeito fixo, o resíduo tem média zero em cada repositório: as hipóteses H3 e H4 são **intra-repositório** (6.1). O SAR mistura incidência (PR sem revisão ocupa os menores postos) e intensidade da revisão; `x_k` herda essa mistura.
 - **SAR do módulo na janela k:** média do SAR dos PRs mesclados na janela k que tocam o módulo. **SAR encolhido** = encolhimento empírico-Bayes com `μ` e `τ²` centrados por repositório. `NA` com < 3 PRs.
-- **`x_k`** = média do SAR residual dos PRs mesclados na janela k; válido com ≥ `n_min` PRs revisados na janela.
-- **I de Martin** = Ce/(Ca+Ce) por módulo, em snapshot; Ca e Ce contam **módulos distintos**. `Ca+Ce = 0` ⇒ `NA`. **ASI** = média de `I` dos módulos com `I` definido. **ΔI(módulo)** = `I_b − I_a`; ΔI do repositório = `ASI_b − ASI_a`. ΔI é **secundário e descritivo**.
+- **`x_k`** = média do SAR residual dos PRs mesclados na janela k; válido com ≥ `n_min` PRs revisados na janela. Essa regra seleciona janelas pela quantidade de revisão (a exposição): restringe a faixa de `x_k` e a generalização, mas não enviesa a inclinação se o modelo estiver correto.
+- **I de Martin** = Ce/(Ca+Ce) por módulo, em snapshot; Ca e Ce contam **módulos distintos**. `Ca+Ce = 0` ⇒ `NA`. **ΔI(módulo)** = `I_b − I_a`, **secundário** da RQ3. **ASI** (média de `I` dos módulos com `I` definido) e ΔI do repositório (`ASI_b − ASI_a`) são **descritivos**: nenhuma hipótese ou análise do v1.3 os usa, e saíram do plano estatístico.
 - **Fronteira `b`** = nº de arestas `entre` que entram no módulo ou saem dele. **`E_k`** = nº de arestas `entre` no snapshot `S_k` = (Σ b)/2.
-- **`churn_entre(m, a→b)`** = |diferença simétrica| das arestas `entre` com origem em arquivos do módulo *m* entre os snapshots *a* e *b*, após o mapeamento de renomeações. `churn_total` soma as `dentro`. Desfecho principal da RQ3 = `churn_entre`.
+- **`churn_entre(m, a→b)`** = |diferença simétrica| das arestas `entre` com origem em arquivos do módulo *m* entre os snapshots *a* e *b*, após o mapeamento de renomeações. `churn_total` soma as `dentro`. Desfecho principal da RQ3 = `churn_entre`. **`churn_adicionado`** = |arestas `entre` com origem no módulo presentes em *b* e ausentes em *a*|, a metade do `churn_entre` que **cria** acoplamento (secundário da RQ3: separa criar de remover). `churn_entre` só vê arestas de saída do módulo; entradas novas vindas de outros módulos ficam fora (limitação declarada).
 - **Crescimento relativo (RQ4):** `g_{k+1} = (E_{k+1} − E_k)/E_k`, com `E_k > 0`. `E_k = 0`, snapshot ausente ou cobertura < 90% ⇒ `NA`. Truncado em p1/p99 dos pares analisáveis da RQ4. Sensibilidades: sem truncar, p5/p95, `log(E_{k+1}/E_k)`.
 
 **Indisponibilidade (lista completa):** denominador 0; `b_ant`/`E_k` = 0; `Ca+Ce` = 0; 0 PRs revisados (TI/AR); < 10 PRs revisados em repo×janela (RQ4); < 3 PRs em módulo×janela (RQ2/RQ3); módulo ausente no snapshot; snapshot com cobertura de parse < 90%; extrator falhou; PR truncado ou inconsistente. Unidade indisponível sai do teste e é **contada por motivo**, sem imputação.
@@ -446,6 +479,18 @@ O fim é 2026-10-23, sem fim alternativo; o filtro *as-of* local garante que dad
 
 **Estrutura da RQ4:** 12 pares (x_k, g_{k+1}), k = 1…12; a janela 13 só fornece `x₁₃` (entra na sensibilidade contemporânea `g₁₃`). Par válido: `x_k` válido e `g_{k+1}` definido (`E_k > 0`, cobertura ≥ 90% nos dois snapshots). Repositório elegível à RQ4 (A2) com ≥ `k_min` pares válidos; os pares **não precisam ser consecutivos**.
 
+
+### 6.5 Matriz de rastreabilidade
+
+| RQ / hipótese | Variáveis (resposta ← explicativa; controles) | Métrica | Unidade e elegibilidade | Dados necessários | Método (7.1) | Conclusão sustentável | Principais ameaças |
+|---|---|---|---|---|---|---|---|
+| RQ1-D / H1-D | `1 − DR`, TI, AR, NR | DR, TI, AR, NR (6.3) | repositório; N1 RQ1 (A1 ≥ 20) | PRs mesclados, reviews válidos, autor | descritivas e fração agregada | quanto da atividade é nula ou baixa, por repositório | revisão fora do GitHub não é vista; DR conta só reviews formais |
+| RQ1-A / H1-A | {DR, TI, AR, NR, NR/100 PRs} ← {log LOC, log autores de PR, idade, TS, CI} | idem | idem | LOC do snapshot final, metadados | Spearman, IC por bootstrap de repositórios, `q_BH` | associação marginal, sem controle mútuo | 24 testes marginais; características colineares; CI medido na coleta |
+| RQ2-D / H2-D | `E_k` ← tempo | `E_k` (arestas `entre`) | repositório elegível à RQ4, ≥ 8 snapshots | 14 snapshots | Mann-Kendall + `q_BH` | forma da evolução de cada repositório | cobertura de parse varia por snapshot; layout congelado no final |
+| RQ2-A / H2-A | `I` ← SAR encolhido (período) | SAR encolhido, `I` de Martin | módulo com ≥ 3 PRs; repositório com ≥ 8 módulos com SAR e `I` | SAR por módulo, arestas do snapshot final | Spearman por repositório + efeitos aleatórios; parcial por `log(arquivos)` e `log(PRs)` | associação, sem direção | tamanho e atividade do módulo confundem; módulos do mesmo PR compartilham exposição |
+| RQ3 / H3 (C1) | `churn_entre > 0` ← SAR residual do módulo; `log(arquivos em S_{k−1})`, `log(PRs do módulo)`, linguagem | SAR residual, `churn_entre` | módulo × par com ≥ 3 PRs, módulo nos dois snapshots; N1 RQ3 | PRs por módulo, arestas de S_{k−1} e S_k, renomeações | logística, erro padrão agrupado (CR1), *wild bootstrap* < 50 repositórios | associação intra-repositório com **menos alteração**, não com melhor design | volume de mudança, commits fora de PR, prevalência do desfecho, saturação |
+| RQ4 / H4 (C2) | `g_{k+1}` ← `x_k`; `log E_k`, `log(PRs)_k`, linguagem | `x_k`, `g_{k+1}` | repositório × janela com `x_k` válido e `g_{k+1}` definido; ≥ `k_min` pares (A2) | PRs por janela, `E_k` em 14 snapshots | modelo misto; OLS agrupado ao lado | associação intra-repositório defasada | persistência do crescimento, regressão à média, poucos repositórios, confiabilidade de `x_k` |
+
 ---
 
 ## 7. Plano estatístico pré-registrado
@@ -456,13 +501,13 @@ O fim é 2026-10-23, sem fim alternativo; o filtro *as-of* local garante que dad
 |---|---|
 | α e família | α = 0,05 bicaudal. Família confirmatória = {C1 (RQ3-A), C2 (RQ4)}, correção de **Holm**. RQ1, RQ2 e o resto = exploratório, com IC de 95% e coluna `classe`. |
 | SESOI [P] | `|β padronizado| ≥ 0,10`; logística: razão de chances por +1 DP de SAR residual ≥ 1,20 ou ≤ 0,83. Convenção (efeito pequeno), não empírica. |
-| **RQ1** | Spearman (contínuas) e Kruskal–Wallis/Mann–Whitney (categóricas) entre {DR, TI, AR, NR} e as características da 6.3. IC por *bootstrap* de repositórios (B = 2.000, semente 42). Sensibilidades: elegíveis só com A1 ≥ 30; sem arquivados; sem templates; por rodada. |
-| **RQ2** | Spearman SAR encolhido × `I`, por repositório com ≥ 8 módulos válidos. Meta-análise de efeitos aleatórios (z de Fisher, pesos `n−3`, DerSimonian–Laird), I² e estrato por linguagem. Sensibilidade com `b` no lugar de `I`. |
-| **RQ3 (C1)** | SE agrupado por repositório (CR2; *wild cluster bootstrap* se < 50 clusters). **Parte A (principal):** logística de `churn_entre > 0` sobre SAR residual do módulo + `log(arquivos do módulo em S_{k−1})` + linguagem. Parte B: OLS de `log churn_entre | > 0`. ΔI e `churn_total` secundários. Sensibilidades: exposição defasada, par final de 41 d, `so_revisados`, `sem_bots`. |
-| **RQ4 (C2)** | Modelo misto: `g_{k+1} ~ x_k + log E_k + log(nº PRs)_k + linguagem + (1\|repo)`. Sensibilidades: AR(1), SAR encolhido, ranks por repositório, janelas contemporâneas. Mann–Kendall sobre `E_k` (≥ 8 snapshots) é **descritivo**, com FDR de Benjamini–Hochberg. |
-| Poder | Antes da inferência: MDE (80%) com o nº efetivo de repositórios e o ICC medido nos dados finais. MDE > 2×SESOI ⇒ resultado só pode ser "inconclusivo". |
+| **RQ1** | **D:** descritivas de DR, TI, AR, NR e `1 − DR` (por repositório e agregada). **A:** Spearman entre {DR, TI, AR, NR, NR/100 PRs} e as características da 6.3 (com a indicadora de linguagem e de CI, o Spearman equivale ao Mann-Whitney). IC por *bootstrap* de repositórios (B = 2.000, semente 42) e **`q_BH`** dentro de cada conjunto de testes. Sensibilidade no código: elegíveis só com A1 ≥ 30. Sem arquivados, sem templates, por rodada e `DR_todos` são sensibilidades pós-coleta (7.3). |
+| **RQ2** | **A:** Spearman SAR encolhido × `I`, por repositório com ≥ 8 módulos válidos (SAR encolhido e `I` definidos). Meta-análise de efeitos aleatórios (z de Fisher, pesos `n−3`, DerSimonian–Laird), I² e estrato por linguagem. Sensibilidades: `b` no lugar de `I`; Spearman parcial controlando `log(arquivos do módulo)` e `log(PRs do módulo)`. **D:** Mann-Kendall de `E_k` (≥ 8 snapshots) por repositório, descritivo, com `q_BH`. |
+| **RQ3 (C1)** | Erro padrão agrupado por repositório (**CR1**, t com G−1 gl; *wild cluster bootstrap* de escore se < 50 clusters, e é o p dele que entra em Holm). **Parte A (principal):** logística de `churn_entre > 0` sobre SAR residual do módulo + `log(arquivos do módulo em S_{k−1})` + **`log(PRs do módulo na janela)`** + linguagem. **Guarda de viabilidade** (tabela `prevalencia`): prevalência de `churn_entre > 0` entre 10% e 90% e ≥ 10 eventos e 10 não eventos por parâmetro; fora disso o resultado é reportado como "inconclusiva" (nunca se troca o modelo). Parte B: OLS de `log churn_entre | > 0`. Secundários: ΔI, `churn_total` e as **arestas adicionadas** (logística e magnitude). Sensibilidades: exposição defasada, SAR encolhido, par final de 41 d, sem cada linguagem. `so_revisados` e `sem_bots` não se aplicam (a população principal já exclui bots; `DR_todos` é a sensibilidade de 6.2). |
+| **RQ4 (C2)** | Modelo misto: `g_{k+1} ~ x_k + log E_k + log(nº PRs)_k + linguagem + (1\|repo)`, `g` truncado em p1/p99. Sensibilidades: sem truncar, p5/p95, `log(E_{k+1}/E_k)`, **exposição contemporânea** (`x_{k+1}` × `g_{k+1}`), **controle de `g_k`**, sem cada linguagem, e o **OLS com erro padrão agrupado** por repositório (a referência quando há < 50 repositórios, já que o p de Wald do misto é otimista com poucos grupos). AR(1), SAR encolhido e ranks por repositório são sensibilidades pós-coleta (7.3). A tendência de `E_k` é a RQ2-D. |
+| Poder | Antes da inferência: MDE (80%, α = 0,05) com o **n efetivo do delineamento** `N_eff = n / (1 + (m − 1)·ICC)`, `m = Σn²/Σn` (tamanho médio ponderado do repositório), ICC(1) **do desfecho entre repositórios medido nos dados finais**, e nunca abaixo do nº de repositórios. C2: |ρ| mínimo detectável; C1: log da razão de chances por DP mínimo detectável, `(z_α + z_β) / √(N_eff·p·(1−p))`, com `p` a prevalência. MDE > 2×SESOI ⇒ o resultado só pode ser "inconclusiva". |
 | Rótulos | Apoiada · Contrária · Nulo informativo (IC dentro de ±SESOI) · Inconclusiva. Nunca "refutada". |
-| Dependência | n efetivo = nº de repositórios; toda tabela traz `n_repos`, método e IC; cada conclusão cita a unidade. |
+| Dependência | Repetições do mesmo repositório não são independentes: erro padrão agrupado (C1), intercepto aleatório (C2) e bootstrap de repositórios (RQ1). O n efetivo do poder é `N_eff` acima; a dependência temporal entre janelas do mesmo repositório (C2) é checada pelo OLS agrupado e por `g_k`. Toda tabela traz `n_repos`, método e IC; cada conclusão cita a unidade. |
 
 ### 7.2 Confiabilidade da RQ4 (regra de análise, aplicada com os dados reais)
 
@@ -477,7 +522,7 @@ Substitui a calibração por ensaio. Aplicada **depois da coleta e antes de qual
 
 ### 7.3 Sensibilidades pré-declaradas (substituem a calibração prévia)
 
-Os limiares alternativos abaixo são reavaliados **depois da coleta**, sobre a evidência bruta já gravada, e reportados ao lado do resultado principal: T6/A1 ≥ 30 para todas as RQs; S1 ≥ 5 módulos; `n_min` = 8 e `k_min` = 3 na RQ4; S2 com não resolvidas ≤ 30%; exclusão dos arquivados e templates; exclusão dos marcados por U3. Nenhum deles muda o conjunto principal. Elevar limiar não exige nova coleta; **baixar** T6/A1 abaixo do congelado exigiria coletar repositórios rejeitados cedo e só é possível por nova versão antes do primeiro pedido.
+Os limiares alternativos abaixo são reavaliados **depois da coleta**, sobre a evidência bruta já gravada, e reportados ao lado do resultado principal: T6/A1 ≥ 30 para todas as RQs; S1 ≥ 5 módulos; `n_min` = 8 e `k_min` = 3 na RQ4; S2 com não resolvidas ≤ 30%; exclusão dos arquivados e templates; exclusão dos marcados por U3; SAR de média simples e SAR sem um dos fatores. Nenhum deles muda o conjunto principal. Elevar limiar não exige nova coleta; **baixar** T6/A1 abaixo do congelado exigiria coletar repositórios rejeitados cedo e só é possível por nova versão antes do primeiro pedido.
 
 ---
 
@@ -492,10 +537,12 @@ Os limiares alternativos abaixo são reavaliados **depois da coleta**, sobre a e
 - **Retomada:** progresso por unidade, reconstruído do banco, nunca da memória. `--pistas=1` é suportado e é a referência de determinismo.
 - **Concorrência [P]:** uma pista por token; 1 requisição em voo por conta; search com *token bucket* cujo limite é **lido** de `GET /rate_limit`; pool de clone/parse ≤ min(núcleos − 2, 4) (ajustável ao hardware real); escrita SQLite por thread única.
 - **Reatribuição:** se todas as pistas de um membro morrem, a partição fica `bloqueada`; só humano reatribui, com registro em `reatribuicoes`.
+- **Implementação (auditada em 2026-10-16):** a pista é por **conta**: tokens da mesma conta dividem um orçamento e uma pista, e o segundo token só assume se o primeiro for recusado (401); `threads_per_token` threads por pista, com 1 requisição em voo por conta. A pausa é por piso, não por reserva do custo máximo: `rate_limit_floor = 500` (10% de 5.000 pontos). Uma unidade cujos pedidos provocam limite 10 vezes falha e sai da fila; uma pista parada por mais de 5 min deixa uma pista de reserva assumir.
 - **Multithreading por token:** cada token = 1 thread, fila, sessão HTTP, contador de cota e backoff próprios; estado compartilhado proibido, exceto a fila para o escritor único e o `OrcamentoConta`, que **reserva o custo máximo e reconcilia** com `rateLimit { cost remaining resetAt }`, pausando em reserva de 10% [P]. Mais pistas na mesma conta não aumentam a vazão. 401 → `pista_morta`, pendentes redistribuídos dentro do mesmo membro. Token só em variável de ambiente/cofre; logs usam `token_id` e `account_id`.
 
 ### 8.2 Contrato de persistência e idempotência
 
+- **Gravação por chave, sem apagar linha de outra chave:** `evidencia_bruta`, `avaliacao` e `candidatos_decisao` são gravadas com `INSERT OR REPLACE` na chave natural, então repetir a mesma observação ou reavaliar a mesma versão **substitui** a linha (idempotência); nunca se apaga uma chave diferente, e reavaliar com `versao_criterio` nova acrescenta linhas. O histórico de tentativas (cada `FALHA` antes do passe final) fica em `funil_evento`, que tem `tentativa` na chave. Os itens abaixo devem ser lidos assim.
 - **`evidencia_bruta`**: append-only; chave `(repo_id, recurso, escopo, hash_requisicao, formato)`, sem `versao_criterio`; guarda `observado_em`.
 - **`avaliacao`**: append-only; chave `(repo_id, criterio, versao_criterio, escopo)`. A decisão por RQ é visão derivada.
 - **Cache em disco:** chave `(repo_id, recurso, intervalo, página, hash_do_documento, formato)`, nunca cursor opaco; gravação atômica; formato anterior recusado; diretório novo a cada coleta.
@@ -632,7 +679,7 @@ Sem resposta às decisões até 21/10, vale a v1.2 atual (T6 = A1 = 30; S1 ≥ 5
 - **Interna:** confundimento por repositório (efeito fixo/aleatório); causalidade reversa (sensibilidade defasada); eventos externos.
 - **Externa:** repositórios com revisão ativa e que sobreviveram até 2026 (T5); incluir arquivados e templates muda ligeiramente a população (covariável + sensibilidade); estrelas ≥ 50 (e rodada R2/R3 como estrato); só TypeScript e Python; layout congelado no snapshot final atribui `NA` a módulos que só existem depois.
 - **Heterogeneidade:** flexibilizar T6/A1/S1 aumenta a heterogeneidade das unidades; compensada por efeito aleatório por repositório, sensibilidades e quadros de fluxo.
-- **Conclusão estatística:** n efetivo = nº de repositórios; poder e MDE antes da inferência; rótulo "inconclusiva" obrigatório; **1.000 aprovados não garantem poder** para RQ3/RQ4.
+- **Conclusão estatística:** n efetivo do delineamento (`N_eff`, 7.1), nunca abaixo do nº de repositórios; poder e MDE antes da inferência; rótulo "inconclusiva" obrigatório; **1.000 aprovados não garantem poder** para RQ3/RQ4.
 - **Pós-piloto:** parâmetros informados por lições de coleta anterior; por isso esta coleta é nova e o congelamento precede o primeiro pedido. Sem piloto, a validação é intra-coleta, com as regras das seções 7.2 e 7.3.
 
 ---
@@ -652,7 +699,13 @@ Nenhuma é presumida. Sem resposta até 21/10, vale a v1.2 atual.
 | **H-7** | Autorizar **L-primeiro** (coletar PRs só de quem passou na estrutura) como contingência | reduz coletas completas, mas **faz a amostra da RQ1 depender do resultado estrutural** | não usar; vale H-6 |
 | **H-8** | Antecipar congelamento e início (coleta incremental com complemento em 24/10) | até +7 dias; exige código novo (marca-d'água por repositório) | início em 24/10 |
 | **H-9** | Aceitar C-01 e C-02 (operacionalização de RQ3 e RQ4, abaixo) | métricas RQ3/RQ4 congelam | permanece a operacionalização da v1.1 (ΔI degenerado) |
-| **H-10** | Nova versão do GQM alinhada a este documento | evita GQM desatualizado | relatório final bloqueado |
+| **H-10** | Nova versão do GQM alinhada a este documento (RQs e hipóteses de 6.1; a tabela de correspondência já está em 6.1) | evita GQM desatualizado | relatório final bloqueado |
+| **H-11** | Aprovar os pesos do SAR e as justificativas (6.3): comentários 0,30 · abrangência 0,30 · revisores 0,25 · iterações 0,15 | o SAR congela com esses pesos; a média simples vira sensibilidade | vale a média simples (0,25 cada) |
+| **H-12** | Aprovar a revisão das RQs e hipóteses (C-11 a C-19): RQ1 em D e A, RQ2 em A e D, H3 com direção justificada e `log(PRs do módulo)`, `N_eff` do delineamento, contemporânea e `g_k` na RQ4 | 6.1, 6.3 e 7.1 valem como estão; congelam com o `revarq.toml` | vale a 6.1/7.1 anteriores (sem as sensibilidades e com a regra de poder por nº de repositórios) |
+
+**H-11: aprovada pelo grupo (2026-10-16).** Os pesos e as justificativas de 6.3 valem como estão; falta só congelá-los com o `revarq.toml` (hash em `[preflight] expected_config_hash`).
+
+**H-1, H-9 e H-12: aprovadas (2026-10-16), decisão de Marcos Alberto.** Vale esta versão v1.3 como está, e não a v1.2: T6 conta PRs **mesclados** (≥ 20); A1 conta PRs de **autor humano** (≥ 20 na RQ1, ≥ 30 nas RQ2–RQ4), sem exigir revisão; S1 por RQ (6.1 e 3.4). **Não valem** T3 como critério (estrelas servem só à descoberta), T4 (criação até 30/08/2023; aposentado em C-06) nem T6/A1 sobre PRs *revisados* (numerador da DR: selecionaria sobre a variável de resposta, ver 3.3). A pendência P-6 fica encerrada; P-7 (limiar 0,20 do MDE de C2 e guarda de prevalência de C1) continua aberta. Nenhum limiar do `revarq.v13.toml` muda, então o hash congelado segue válido.
 
 Já decidido por você: a meta é 1.000 decisões finais `ELEGIVEL` para ≥ 1 RQ, **sem fase piloto**.
 
@@ -678,6 +731,7 @@ Já decidido por você: a meta é 1.000 decisões finais `ELEGIVEL` para ≥ 1 R
 | F-12 | instrumentação | `funil_evento` e `etapa_resumo` obrigatórios | diagnóstico ↑ |
 | F-13 | calibração | firewall: nenhuma estimativa de efeito antes da coleta | reduz risco |
 | F-14 | quadro de fluxo | por RQ, com `n_repos` e limites inferior/superior | reduz risco |
+| F-15 | A2 | sempre `INDETERMINADO` → medido com os 14 snapshots intermediários (`S_0` a `S_13`, último commit **estritamente** anterior a `T_k`), só para quem passou nos demais critérios da RQ4; a evidência guarda os PRs revisados por janela e o `E_k` por snapshot, e `n_min`/`k_min` das sensibilidades saem dela | A2 `PASSA`/`REPROVA`; custo local ↑ só para quem chega lá |
 
 ### 13.2 Removido por "sem piloto" e pela meta de 1.000
 
@@ -716,12 +770,37 @@ Já decidido por você: a meta é 1.000 decisões finais `ELEGIVEL` para ≥ 1 R
 - **C-07** · RQ1 e RQ2 exploratórias; só C1 e C2 confirmatórias.
 - **C-08** · Fim da janela definitivo (2026-10-23).
 - **C-09** · GQM precisa de nova versão (H-10).
+- **C-10** · SAR: média simples dos ranks → média ponderada com peso e justificativa por fator (H-11); a média simples passa a sensibilidade.
 
 ### 13.5 O que não muda
 
-RQs, hipóteses, métricas (DR, TI, AR, NR, SAR, I, ASI, ΔI, churn, crescimento), janelas (13 × 90 dias + 41), plano estatístico (α, Holm, SESOI), contrato de persistência, orçamento por conta, tri-estado, segredos.
+Janelas (13 × 90 dias + 41), contrato de persistência, orçamento por conta, tri-estado, segredos, α, Holm e SESOI, e as definições de DR, TI, AR, NR, SAR, `I`, `churn_entre` e crescimento relativo. **As RQs e hipóteses não são as do GQM nem as da v1.2**: 6.1 é a fonte e traz a correspondência (a afirmação anterior de que RQs e hipóteses "não mudam" estava errada e foi retirada).
 
----
+### 13.6 Revisão das RQs, hipóteses e métricas (2026-10-16)
+
+| ID | De → Para | Por quê | Código | Comparabilidade |
+|---|---|---|---|---|
+| C-11 | RQs/hipóteses implícitas → 6.1 com H0/H1, estimando e correspondência com o GQM | o texto dizia "não muda" e as RQs eram outras; a sigla DR/TI/AR mudou de sentido | não | explicita a ruptura com o piloto |
+| C-12 | RQ1 → RQ1-D (descritiva, retoma H1) e RQ1-A (associação) | a H1 do GQM (única sustentada no piloto) tinha sumido; "difere conforme" era vaga | `1 − DR` no RQ1 | recupera o baseline do piloto |
+| C-13 | RQ1-A: BH nos testes, `NR/100 PRs`, "autores de PR" no lugar de "contribuidores" | 24 testes sem correção; NR cresce com o nº de PRs; nome enganoso | feito | — |
+| C-14 | RQ2 → RQ2-A (parcial por tamanho e atividade) e RQ2-D (Mann-Kendall de `E_k`) | `I` e SAR dependem do tamanho do módulo; a H2 do GQM ficou sem análise | feito | — |
+| C-15 | C1: `log(PRs do módulo)`, guarda de prevalência, arestas adicionadas, direção justificada, estimando intra-repositório | o churn cresce com o volume de mudança; a direção não tinha justificativa; o churn simétrico mistura criar e remover | feito (coluna `churn_entre_adicionadas` nova em `metricas_modulo_par`) | exige recoletar/recalcular o par |
+| C-16 | C2: sensibilidades contemporânea e `g_k`, OLS agrupado, defasamento justificado | simultaneidade, persistência do crescimento e poucos grupos | feito | — |
+| C-17 | Poder: `N_eff` do delineamento com ICC medido, em escala própria de C1 e C2 | a regra do código (nº de repositórios, limiar 0,20) contradizia a 4.6 | feito | — |
+| C-18 | ASI e ΔI(repositório) saem do plano; ΔI(módulo) e `churn_total` ficam secundários | nenhuma hipótese ou análise os usa | não | — |
+| C-19 | 7.1 alinhada ao código: CR1 (não CR2), Spearman com indicadora (não Mann-Whitney), sensibilidades pós-coleta em 7.3 | texto e código divergiam | não | — |
+
+**Pendências que continuam (código ou decisão humana):**
+
+| # | Pendência | Tipo |
+|---|---|---|
+| P-1 | S1-RQ2 usa o total de módulos do layout, não os "com `I` definido" | código |
+| P-2 | *Wild cluster bootstrap* para a RQ4 com < 50 repositórios (hoje só o OLS agrupado ao lado) | código |
+| P-3 | Sensibilidades pós-coleta de 7.3 e das linhas RQ1 (arquivados, templates, rodada, `DR_todos`, AR(1), SAR encolhido e ranks por repositório na RQ4, `sar_igual` nas RQ3/RQ4) | código |
+| P-4 | Concentração dos fatores brutos por PR (hoje a RQ1-D lê `1 − DR`) | código |
+| P-5 | Nova versão do GQM (H-10) e do README raiz, ainda com as RQs do piloto | documento |
+| P-6 | Aprovação de H-12 antes do congelamento de 21/10 | decisão humana |
+| P-7 | Confirmar que o limiar 0,20 do MDE de C2 (2 × SESOI) e a guarda de prevalência de C1 (10–90%, 10 eventos/parâmetro) são os desejados | decisão humana |
 
 ## Apêndice — Reprodução dos cálculos
 

@@ -1,6 +1,5 @@
 """Carrega ``revarq.toml`` para ``AppConfig``."""
 
-import hashlib
 from dataclasses import Field, fields, replace
 from datetime import date
 from pathlib import Path
@@ -13,6 +12,7 @@ from revarq.config.extractors_config import (
     DEFAULT_GIT_RETRIES,
     ExtractorsConfig,
 )
+from revarq.config.fingerprint import config_fingerprint
 from revarq.config.github_config import (
     DEFAULT_MAX_OUTAGE_SECONDS,
     GitHubConfig,
@@ -35,6 +35,7 @@ from revarq.domain.rules.pull_request_type_table import (
     DEFAULT_PR_TYPE_TABLE,
     PullRequestTypeTable,
 )
+from revarq.domain.study.sar_weights import SAR_FACTORS, SarWeights
 
 __all__ = ["load_config"]
 
@@ -44,14 +45,9 @@ _FLOAT_FIELDS = frozenset({"min_reviewed_ratio", "max_bot_ratio", "min_merged_at
 
 def load_config(path: Path) -> AppConfig:
     root = TomlSection.load(path)
-    config = replace(_parse_root(root, path), config_hash=_file_hash(path))
+    config = replace(_parse_root(root, path), config_hash=config_fingerprint(path))
     _require_consistent(config.selection, config.criteria)
     return config
-
-
-def _file_hash(path: Path) -> str:
-    """SHA-256 do arquivo de configuração, que carimba cada linha gravada."""
-    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def _parse_root(root: TomlSection, path: Path) -> AppConfig:
@@ -309,7 +305,33 @@ def _parse_study(root: TomlSection) -> StudyConfig:
             section, "diff_local_min_agreement", defaults.diff_local_min_agreement
         ),
         large_pr_files=_optional_integer(section, "large_pr_files", defaults.large_pr_files),
+        sar_weights=_parse_sar_weights(section, defaults.sar_weights),
+        snapshot_grid=(
+            section.string("snapshot_grid")
+            if section.has("snapshot_grid")
+            else defaults.snapshot_grid
+        ),
     )
+
+
+def _parse_sar_weights(study: TomlSection, default: SarWeights) -> SarWeights:
+    """``[study.sar]``: um peso e uma justificativa por fator, tudo ou nada.
+
+    Pesos sem justificativa (ou o contrário) não valem: o professor pediu que cada peso venha com
+    o motivo, e um valor [P] pela metade congelaria sem ele. Ausente a seção, valem os pesos
+    declarados no documento v1.3.
+    """
+    if not study.has("sar"):
+        return default
+    section = study.section("sar")
+    reasons = section.section("justifications")
+    try:
+        return SarWeights(
+            **{factor: section.number(factor) for factor in SAR_FACTORS},
+            justifications={factor: reasons.string(factor) for factor in SAR_FACTORS},
+        )
+    except ContractViolation as violation:
+        raise ConfigurationError(f"study.sar: {violation}") from violation
 
 
 def _parse_preflight(root: TomlSection, base_dir: Path) -> PreflightConfig:

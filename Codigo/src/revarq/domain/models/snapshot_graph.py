@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from revarq.domain.errors import ContractViolation
 from revarq.domain.models.import_edges import UnresolvedKind
 from revarq.domain.models.repo_id import RepoId
+from revarq.domain.models.snapshot_coverage_record import SnapshotCoverageRecord
 from revarq.domain.models.snapshot_edge_record import SnapshotEdgeRecord
 from revarq.domain.models.snapshot_module_record import SnapshotModuleRecord
 from revarq.domain.models.unresolved_import_record import UnresolvedImportRecord
@@ -26,9 +27,11 @@ class SnapshotGraph:
     edges: tuple[SnapshotEdgeRecord, ...]
     unresolved: tuple[UnresolvedImportRecord, ...]
     modules: tuple[SnapshotModuleRecord, ...]
+    coverage: SnapshotCoverageRecord | None = None
 
     def __post_init__(self) -> None:
-        for rows in (self.edges, self.unresolved, self.modules):
+        coverage = () if self.coverage is None else (self.coverage,)
+        for rows in (self.edges, self.unresolved, self.modules, coverage):
             for row in rows:
                 if (row.repo_id, row.window) != (self.repo_id, self.window):
                     raise ContractViolation(

@@ -250,3 +250,25 @@ def test_snapshot_ends_must_grow_with_the_window() -> None:
 
     with pytest.raises(ContractViolation, match="end"):
         _rows([_snapshot(1), backwards], [])
+
+
+def test_in_the_calendar_the_snapshot_row_counts_the_prs_of_the_window_that_just_ended() -> None:
+    # o snapshot w é o S_{w-1}: o fim da janela de PRs w - 1
+    snapshots = [_snapshot(1, a=1, b=1, c=1), _snapshot(2, a=1, b=1, c=1)]
+    census = [pull_request_record(1, fixed_window=1), pull_request_record(2, fixed_window=1)]
+    responses = [_pr_edge(1, PrEdgeStatus.OK, ("a",)), _pr_edge(2, PrEdgeStatus.OK, ("a", "b"))]
+
+    rows = module_window_rows(
+        _REPO,
+        _MODULES,
+        snapshots,
+        [],
+        pull_requests=census,
+        pr_edges=responses,
+        pr_window_offset=1,
+    )
+    by_key = {(row.module, row.window): row for row in rows}
+
+    assert by_key[("a", 1)].prs_in_window == 0  # S_0: ainda não houve PR
+    assert (by_key[("a", 2)].prs_in_window, by_key[("a", 2)].prs_touching) == (2, 2)
+    assert by_key[("b", 2)].prs_touching == 1

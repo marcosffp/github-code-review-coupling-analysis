@@ -129,6 +129,13 @@ class _Assessor:
         return StructureAssessment(structure_measures(probe.language))
 
 
+class _NoPairs:
+    """Sem clone: os 14 snapshots têm teste próprio; aqui o A2 fica como antes (indeterminado)."""
+
+    def complete(self, repo: Any, language: Any, measures: Any, pull_requests: Any) -> Any:
+        return measures
+
+
 def _overrides(search: _Search, assessor: _Assessor | None = None) -> ContainerOverrides:
     pilot = Scenario()
     return ContainerOverrides(
@@ -142,6 +149,7 @@ def _overrides(search: _Search, assessor: _Assessor | None = None) -> ContainerO
         pull_requests=_PullRequests(),
         window_commits=_WindowCommits(),
         structure_assessor=assessor or _Assessor(),
+        pair_completer=_NoPairs(),
     )
 
 

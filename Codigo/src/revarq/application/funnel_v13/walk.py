@@ -17,6 +17,7 @@ from revarq.domain.errors import ContractViolation
 from revarq.domain.funnel.eligibility import REQUIRED_CRITERIA
 from revarq.domain.funnel.events import STAGES, FunnelEventRecord, event_result, stage_outcomes
 from revarq.domain.funnel.global_order import global_order, prefix_stop
+from revarq.domain.funnel.prefix_coverage import require_same_configuration
 from revarq.domain.funnel.records import (
     CRITERION_VERSION,
     CriterionEvaluationRecord,
@@ -161,8 +162,11 @@ class FunnelWalk:
         self._finished_units = 0
         self._last_report = now()
         self._report_lock = threading.Lock()
+        self._jobs = 1
 
     def run(self, options: StageOptions) -> RunSummary:
+        self._jobs = options.jobs
+        self._require_same_configuration()
         plan = walk_plan(self._seed, self._lists())
         everyone = tuple((repo, language) for repo, language, _ in plan)
         # a posição é a da ordem global: a mesma em todas as máquinas, tenham ou não a fatia
@@ -216,6 +220,14 @@ class FunnelWalk:
             self._write_resolved_roster(order[:index], positions)
             if walked.has_failures:
                 return summary
+
+    def _require_same_configuration(self) -> None:
+        """Retomar uma pasta gravada com outra configuração científica misturaria critérios."""
+        known = self._stamp.config_hash != UNKNOWN_STAMP.config_hash
+        require_same_configuration(
+            {"saved decisions": self._stores.decision_reader.read_all()},
+            (self._stamp.config_hash, CRITERION_VERSION) if known else None,
+        )
 
     def _evaluate_units(
         self,
@@ -342,10 +354,35 @@ class FunnelWalk:
         decisions: Mapping[RepoId, FunnelDecisionRecord],
         positions: Mapping[RepoId, int],
     ) -> None:
-        for repo, language in walked:
-            record = decisions.get(repo)
-            if record is not None and record.retryable:
-                self._work(repo, language, positions[repo], attempts=record.attempts + 1)
+        """Reavalia uma vez cada retentável. Com pistas, usa o mesmo escalonador do percurso (uma
+        thread por conta, sem duplicar nem perder unidade); sem elas, é serial."""
+        todo = {
+            f"{language.value}:{repo}": (repo, language, decisions[repo])
+            for repo, language in walked
+            if repo in decisions and decisions[repo].retryable
+        }
+        scheduler = None
+        if self._lane_scheduler is not None and self._jobs > 1 and len(todo) > 1:
+            scheduler = self._lane_scheduler(self._jobs)
+
+        def retry(name: str) -> bool:
+            repo, language, record = todo[name]
+            self._work(repo, language, positions[repo], attempts=record.attempts + 1)
+            return True
+
+        if scheduler is None:
+            for name in todo:
+                retry(name)
+            return
+        results = scheduler.run(list(todo), retry)
+        for name, ok in results.items():
+            if not ok:  # a unidade foi abandonada (limite de taxa a cada pedido): conta a tentativa
+                repo, _, record = todo[name]
+                put(
+                    self._stores.decisions,
+                    [replace(record, attempts=record.attempts + 1)],
+                    _same_repo(repo),
+                )
 
     def _minimal_prefix(
         self,
@@ -409,6 +446,10 @@ class FunnelWalk:
             f"roster: {len(approved)} approved, resolved up to global position {covered}; "
             + ", ".join(f"{m.value}={len(shares[m])}" for m in self._members)
         )
+
+
+def _same_repo(repo: RepoId) -> Callable[[FunnelDecisionRecord], bool]:
+    return lambda item: item.repo_id == repo
 
 
 def without_duplicates(

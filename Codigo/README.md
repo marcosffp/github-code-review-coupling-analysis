@@ -61,7 +61,7 @@ Seções de `revarq.example.toml`:
 | `[selection]` | Quantos repositórios buscar, titulares, reservas, releases e PRs da amostra de ΔI (`delta_sample_size`). Funil v1.3: `mode` (`protocol` ou `pilot`), `target_approved` (1.000), `list_min_stars`/`list_max_stars` (rodadas R1 a R3), `excluded_repos_file`, `split` (`round_robin`) e os limiares do funil (`min_merged_prs`, `min_human_prs_rq1`, `min_human_prs_structural`, `min_readable_pr_ratio`, `min_modules_rq2`, `min_modules_rq3_rq4`, `min_cross_edges_rq3_rq4`, `min_parsed_ratio`, `max_unresolved_edge_ratio`, `n_min`, `k_min`) e da estrutura (`min_modules`, `max_modules` etc.); no modo `protocol` a etapa 1 ordena a lista pelo hash da semente 42, avalia do critério mais barato ao mais caro, para pelo prefixo com 1.000 aprovados e grava `dados/candidatos_decisao_Pn.csv`, `candidatos_avaliacao_Pn.csv`, `evidencia_bruta_Pn.csv` e `funil_evento_Pn.csv` (veja [etapas](docs/etapas.md) e [mudanças da coleta](docs/mudancas_da_coleta.md#seleção-do-protocolo-plano-12)). A coleta traz todos os PRs integrados, então não há mais `prs_per_repo` (a chave é recusada). |
 | `[criteria]` | Limiares dos critérios C1 a C12. |
 | `[bots]` | Logins extras tratados como bot (`extra_logins`) e logins de agentes de IA, além da lista padrão (`ai_agent_logins`). |
-| `[study]` | Opcional (vem comentada no exemplo). Parâmetros da medição do protocolo v2: `window_end` (data ISO do último dia da grade de janelas fixas, obrigatória só para as etapas novas e sem padrão), `window_days` (30), `window_count` (24) e os cortes `unresolved_ratio_max` (0,3), `diff_local_gate_prs` (100), `diff_local_min_agreement` (0,95) e `large_pr_files` (100); os marcados `[calibrar]` no exemplo são propostas a confirmar pelo piloto. Sem a seção, o pipeline do piloto roda como antes. Com `window_end`, os scripts de orquestração passam a rodar também as etapas da medição nova. |
+| `[study]` | Opcional (vem comentada no exemplo). Parâmetros da medição: `window_end` (data ISO do último dia observado; no fluxo v1.3 é `2026-10-23`), `snapshot_grid` (`"legacy"`, o padrão, ou `"calendar"`, os 15 snapshots do documento v1.3), `[study.sar]` (pesos e justificativas do SAR) e, só na grade antiga, `window_days` (30), `window_count` (24) e os cortes `unresolved_ratio_max` (0,3), `diff_local_gate_prs` (100), `diff_local_min_agreement` (0,95) e `large_pr_files` (100); os marcados `[calibrar]` no exemplo são propostas a confirmar pelo piloto. Sem a seção, o pipeline do piloto roda como antes. Com `window_end`, os scripts de orquestração passam a rodar também as etapas da medição nova. |
 | `[analysis]` | Opcional (vem comentada no exemplo). Cortes da análise estatística do protocolo: `bootstrap_replicates` (2000), `reliability_min` (0,5, gate G8), `mde_target` (0,15, gate G10), `min_prs_per_unit` (3) e `growth_clip_percentiles` (`[1, 99]`) do RQ4. As análises RQ1 a RQ4 do protocolo só rodam com `[study] window_end`; a semente do bootstrap é `run.seed`. |
 
 Se o arquivo não existe, tem chave faltando ou valor inválido, o comando termina com o código 2 e a mensagem aponta a chave.
@@ -91,6 +91,7 @@ As 11 etapas do piloto:
 | 9 | `revarq-consolidate` | os arquivos `_P1` a `_P6` | `*_consolidado` e `repos_final` (em `dados/*.csv` no CSV; nos bancos `revarq_consolidado.sqlite` e `revarq_final.sqlite` no SQLite) |
 | 9b | `revarq-check-prefix` | `candidatos_decisao_Pn` dos integrantes | nada (confere que todas as máquinas cobrem o prefixo global K; `revarq-consolidate` roda a mesma conferência antes de gravar) |
 | 10 | `revarq-compute-metrics` | `dados/*_consolidado.csv` (para as tabelas do protocolo, também `reviews`, `comentarios_inline`, `comentarios_conversa`, `pr_arestas` e `modulo_janela`) | `metricas/metricas_pr_consolidado.csv` e `metricas/metricas_release_consolidado.csv` (piloto) e, com `[study] window_end`, `metricas/metricas_pr_sar_consolidado.csv` e `metricas/metricas_modulo_janela_consolidado.csv` (SAR por ranks, residual e encolhido) |
+| 10b | `revarq-compute-study-metrics` | `dados/*_consolidado.csv` (`repos`, `pr_dados`, `pr_arquivos`, `reviews`, `comentarios_inline`, `comentarios_conversa`, `commits_pr`) e `candidatos_decisao_Pn` | `metricas/metricas_repositorio_consolidado.csv` (DR, TI, AR, NR), `metricas_pr_v13_consolidado.csv` (fatores, ranks e SAR ponderado), `metricas_repo_janela_consolidado.csv` (`x_k`) e `metricas_confiabilidade_v13_consolidado.csv` (ICC e `R`); métricas do documento v1.3, sem releases |
 | 11 | `revarq-analyze` | `metricas/*_consolidado.csv`, `dados/pr_dados_consolidado.csv`, `dados/repos_consolidado.csv` e, com `[study] window_end`, `dados/pr_arestas_consolidado.csv` | `analise/rq1_*.csv` a `rq4_*.csv`, `analise/poder.csv`, `analise/confiabilidade_sar.csv` (protocolo, com `[study] window_end`), `analise/piloto_*.csv` (exploratórias do piloto, rotuladas na coluna `classe`) e `graficos/*.png` |
 
 A medição nova (Plano 10), em ordem de execução. Exige `[study] window_end` no `revarq.toml`, roda depois de `revarq-collect-prs` e **antes** de `revarq-validate`, e `revarq-export-csv` fecha a sequência:
@@ -107,6 +108,16 @@ A medição nova (Plano 10), em ordem de execução. Exige `[study] window_end` 
 | 8 | `revarq-export-csv` | o armazenamento configurado (todos os esquemas coletados) | `exportacao/<esquema>_<sufixo>.csv` |
 
 Os caminhos `dados/*.csv` das tabelas valem para o adaptador `csv`; com `sqlite` os mesmos registros ficam em tabelas com os mesmos nomes e colunas, e `exportacao/` traz os CSVs. A etapa 1 roda uma vez para o grupo e grava os arquivos dos seis integrantes (o plano atribui a seleção ao P6). Cada integrante copia o seu `repos_Pn.csv` e roda as etapas 2 a 8 com o seu `run.member` (com a medição nova entre a 7 e a 8). A consolidação (etapa 9) precisa dos arquivos dos seis na mesma pasta. As etapas 10 e 11 rodam sobre os consolidados.
+
+## Fluxo da coleta do documento v1.3
+
+É o fluxo da coleta real (funil v1.3, 15 snapshots de 90 dias, métricas e análises v1.3). O `scripts/run_pipeline.sh` e o `.fish`, mais abaixo, são o pipeline do **piloto e do protocolo v2** (releases, grade de 30 dias): não os use para a coleta v1.3.
+
+1. **Configuração congelada.** Copie `revarq.v13.toml` para `revarq.toml` e ajuste só o operacional (`member`, `data_dir`, `jobs`, `smoke_repo`, `accounts_registry`). O arquivo traz `snapshot_grid = "calendar"`, os pesos do SAR aprovados (H-11) e, em `[preflight]`, `expected_config_hash` e `expected_bots_hash`. O hash cobre só os parâmetros científicos (semente e grupo, seleção, critérios, bots, estudo e análise), então é o mesmo em todas as máquinas. Se você mudar um deles, o Preflight recusa a coleta; para congelar de novo (e o grupo aprovar o hash novo): `uv run revarq-freeze-config --write`.
+2. **Em cada máquina:** `scripts/coletar.sh revarq.toml` (Preflight, depois `revarq-select-repos`, que recomeça sozinho se parar) e, com a coleta terminada, `scripts/medir.sh revarq.toml` (`collect-snapshots`, `define-modules` e `extract-snapshot-edges` sobre os 15 snapshots).
+3. **Na máquina que reuniu os arquivos `_P1` a `_P6`:** `scripts/fechar.sh revarq.toml` (`consolidate`, que confere o prefixo global; `compute-study-metrics`; `analyze`; `export-csv`).
+
+Os três scripts recusam rodar sem `snapshot_grid = "calendar"`, e `coletar.sh` também sem os hashes (`REVARQ_ALLOW_UNFROZEN=1` e `REVARQ_SKIP_PREFLIGHT=1` existem só para teste). Cada etapa que sai com código 1 é repetida até `REVARQ_RETRIES` vezes (padrão 2); o código 2 (configuração, trava, Preflight) para na hora. As etapas de validação do contrato antigo (`revarq-validate`, que exige releases) e a medição por PR (`extract-pr-edges`, `validate-diff-local`) não fazem parte deste fluxo.
 
 ## Rodando
 
@@ -213,6 +224,12 @@ uv run revarq-consolidate --config revarq.toml
 
 ```bash
 uv run revarq-compute-metrics --config revarq.toml
+```
+
+Na coleta do funil v1.3 (sem releases) as métricas do documento saem de outra etapa, depois de `revarq-consolidate`:
+
+```bash
+uv run revarq-compute-study-metrics --config revarq.toml
 ```
 
 ```bash

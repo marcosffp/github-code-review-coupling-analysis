@@ -48,6 +48,7 @@ class FunnelDecisionRecord:
     commit_revarq: str = UNKNOWN_STAMP.commit_revarq
     tree_clean: bool = UNKNOWN_STAMP.tree_clean
     config_hash: str = UNKNOWN_STAMP.config_hash
+    criterion_version: str = CRITERION_VERSION
 
     def __post_init__(self) -> None:
         if self.position < 1:

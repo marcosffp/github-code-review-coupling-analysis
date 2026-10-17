@@ -1,0 +1,176 @@
+# Configuração do estudo no documento v1.3 (seção 9), pronta para congelar.
+# Copie para revarq.toml (ignorado pelo git) e ajuste SÓ o que é operacional: "member", "data_dir", "jobs",
+# "smoke_repo" e "accounts_registry". O congelamento (uv run revarq-freeze-config --write) grava em
+# [preflight] o hash dos parâmetros científicos, que é o mesmo em todas as máquinas do grupo.
+
+[run]
+member = "P1"            # P1 a P6 (ou um nome de members)
+# members = ["P1", "P2", "P3", "P4", "P5", "P6"]  # Plano 12: integrantes entre os quais os aceitos são divididos (padrão: P1 a P6)
+data_dir = "../dados_coleta"  # relativo a este arquivo; a coleta nova usa uma pasta nova (../dados é do piloto)
+seed = 42                # semente de todos os sorteios
+# members = ["P1", "P2", "P3", "P4", "P5", "P6"]  # integrantes do grupo, na ordem do rodízio da seleção; "member" deve estar na lista
+jobs = 1                 # threads por etapa (1 a 32); 0 = automático: uma por token + local_workers; --jobs N na linha de comando sobrepõe
+# threads_per_token = 2   # threads por conta, cada uma presa ao token da sua pista; 2 sobrepõe clone/extração à API (1 = estrito)
+# local_workers = 0      # clones/extrações simultâneos (0 = min(núcleos - 2, 4)); vale para qualquer número de threads
+# pr_type_table = "tipo_pr.toml"  # opcional: tabela de tipos de PR (ver tipo_pr.example.toml)
+
+[storage]
+adapter = "sqlite"       # backends: sqlite (padrão, para o censo) ou csv (reescreve arquivos inteiros por PR)
+
+[github]
+tokens_env = "GITHUB_TOKENS"          # um ou mais tokens, separados por vírgula
+api_url = "https://api.github.com"
+graphql_url = "https://api.github.com/graphql"
+rate_limit_floor = 500                # abaixo disso, troca de token ou espera o reset (10% do limite de 5.000 pontos, doc v1.3 8.1)
+max_retries = 5
+max_rate_limit_waits = 10
+timeout_seconds = 30
+pull_request_page_size = 25
+disabled_tokens = []                 # token_id (8 hex, impresso pelo Preflight) de tokens a deixar de fora, sem mexer em GITHUB_TOKENS
+max_lanes = 0                        # contas trabalhando ao mesmo tempo (0 = todas); as demais ficam de reserva e substituem uma conta que cair
+max_outage_seconds = 21600           # rede fora do ar: espera até 6 h a conexão voltar (0 = falha na hora)
+
+[github.strategies]                   # hoje só existe: repository_search = "rest"; as demais = "graphql"
+repository_search = "rest"
+repository_info = "graphql"
+releases = "graphql"
+pull_requests = "graphql"
+
+[github.manifest_files]               # C2: arquivos na raiz da branch padrão
+typescript = ["package.json"]
+python = ["pyproject.toml", "setup.py", "setup.cfg"]
+
+[extractors]
+dependency_cruiser_version = "18.5.0"               # roda via npx, só exige Node
+typescript_version = "5.9.3"                        # typescript ao lado do dependency-cruiser (5.x)
+npx_executable = "npx"
+git_executable = "git"
+command_timeout_seconds = 1800
+clone_timeout_seconds = 1800
+git_concurrency = 2   # checkouts (rede) ao mesmo tempo, de 1 a 16; o GitHub derruba muitas conexões SSH simultâneas
+git_retries = 3       # tentativas por checkout com falha de rede passageira (1 = sem repetir), de 1 a 10
+
+[selection]
+search_limit = 1000         # repositórios mais estrelados avaliados por linguagem (máx. 1000)
+starters_per_language = 20  # titulares por linguagem (par: dois integrantes)
+reserves_per_language = 4   # reservas por linguagem
+releases_per_repo = 6       # releases estáveis sorteadas por repositório (define as janelas)
+delta_sample_size = 3       # PRs da amostra de ΔI por repositório (escolhidos entre os elegíveis; a coleta traz todos os PRs)
+stop_when_ready = false      # para quando já houver titulares e reservas por linguagem
+## Seleção do protocolo (funil v1.3; `revarq_documento_unico_v1.3.md`): vale com [study] configurado, ou com mode = "protocol".
+## A etapa 1 descobre os candidatos (rodada R1: estrelas >= list_min_stars, sem filtrar arquivado nem template), ordena TypeScript e
+## Python juntos por SHA-256(run.seed || repo_id) e avalia em ordem, do critério mais barato ao mais caro (T1, T2, T5, T6, A1, A3,
+## depois a estrutura S2, S1). Para pelo menor prefixo da ordem com target_approved aprovados (elegíveis à RQ1) todos resolvidos.
+## Falha técnica nunca reprova: vira FALHA e é reavaliada uma vez (passe final). Lista esgotada não é erro.
+## "pilot" mantém a seleção do piloto (C1 a C12, sorteio de titulares e reservas, divisão por paridade). Sem mode, vale "protocol"
+## quando [study] está configurado. Os aceitos vão um a um (rodízio, split = "round_robin") para os integrantes de [run] members.
+## Saídas: dados/candidatos_decisao_<integrante>.csv (decisão por RQ) e dados/candidatos_avaliacao_<integrante>.csv (cada critério).
+mode = "protocol"          # "protocol" (padrão com [study]) ou "pilot" (sorteio do piloto, C1 a C12)
+target_approved = 1000     # meta: decisões finais ELEGIVEL para a RQ1 (as duas linguagens juntas)
+split = "round_robin"      # divisão dos aprovados entre os integrantes de [run] members; "hash" = SHA-256(sal | repo_id) mod nº de integrantes
+partition_salt = ""        # sal da partição por hash (obrigatório com split = "hash"; diferente do sal da ordem e da atribuição de pista)
+own_partition = false      # várias máquinas: true = este processo avalia só a fatia do seu "member" (exige split = "hash" e o MESMO partition_salt, members e seed em todas)
+partition_margin = 0.25    # sobra da meta de cada máquina (meta própria = ceil(target_approved / nº de integrantes x (1 + margem)))
+list_min_stars = 50        # rodada R1; para R2 use 20 (com list_max_stars = 49) e R3 use 10 (list_max_stars = 19)
+# list_max_stars = 49        # limite superior das rodadas de reserva (vazio na R1)
+list_dates = ["2026-10-24"] # versões datadas da lista, em ordem; abrir R2/R3 = acrescentar uma data nova
+excluded_repos_file = "../Artefatos/repos_antigos.csv"  # repositórios já usados (H-5)
+pushed_since = 2023-07-01           # T5: atalho derivado de T6
+min_merged_prs = 20                 # T6: PRs mesclados na janela, de qualquer autor
+clone_gate_merged_prs = 30          # gate do ramo local: só extrai a estrutura quem tem pelo menos isto
+min_human_prs_rq1 = 20              # A1 para a RQ1: PRs mesclados de autor humano
+min_human_prs_structural = 30       # A1 para RQ2 a RQ4
+min_readable_pr_ratio = 0.95        # A3: PRs legíveis depois do reparo
+min_modules_rq2 = 8                 # S1 da RQ2: módulos com I definido
+min_modules_rq3_rq4 = 3             # S1 da RQ3/RQ4: módulos
+min_cross_edges_rq3_rq4 = 10        # S1 da RQ3/RQ4: arestas entre módulos
+min_parsed_ratio = 0.90             # S2: arquivos de produção parseados
+max_unresolved_edge_ratio = 0.50    # S2: arestas não resolvidas sobre arestas medidas
+n_min = 10                          # A2 (RQ4): PRs revisados mínimos por janela
+k_min = 4                           # A2 (RQ4): pares válidos mínimos
+## Estrutura (medição do snapshot final, usada por S1/S2; mesmas chaves de [selection]):
+## Piloto por candidato: o primeiro e o último snapshot da grade de [study] e até pilot_prs PRs (com pai, merge e lista de arquivos).
+## A medição de cada candidato fica na evidência bruta (recurso structure) e a decisão por RQ em candidatos_decisao_<integrante>.csv.
+# min_modules = 8                             # módulos no último snapshot: mínimo
+# max_modules = 60                            # e máximo
+# max_module_share = 0.40                     # nenhum módulo com mais desta fração dos arquivos de produção
+# min_cross_edge_share = 0.20                 # [calibrar] arestas que cruzam fronteira de módulo
+# min_retained_share = 0.80                   # módulos do último snapshot que já têm arquivos no primeiro
+# min_edge_coverage = 0.90                    # Python: arquivos com import interno que têm >= 1 aresta de saída
+# max_unresolved_ratio = 0.30                 # TypeScript: razão de não resolvidos / arestas medidas
+# max_extraction_seconds = 60                 # tempo de extração por commit (o maior dos dois snapshots)
+# min_diff_agreement = 0.90                   # git diff --name-only pai merge igual à lista de arquivos do PR
+# pilot_prs = 20                              # PRs do piloto por candidato
+
+## Preflight (revarq-preflight; documento v1.3, seção 9.1): a verificação única antes da coleta. A seção é opcional.
+## Aborta com código 2 se qualquer verificação falhar e não grava nada no conjunto de dados.
+[preflight]
+expected_bots_hash = "b0b629b2058440e34ff5637a9cf8a6df2bf26debdd4e19770ec80103756f32ff"
+expected_config_hash = "d165773b7d407fda10ca7618be54f2cf01f31642dde241b7f37ca267d844b0b0"
+min_cpu_count = 4                   # núcleos mínimos da máquina de extração (P5)
+min_free_disk_gb = 20               # disco livre mínimo na pasta de dados
+required_node_major = 22            # versão principal do Node
+# expected_config_hash = ""           # SHA-256 do revarq.toml congelado (o Preflight o imprime); vazio = só informa
+# expected_bots_hash = ""             # SHA-256 da lista de bots e agentes congelada; vazio = só informa
+# smoke_repo = "owner__name"          # repositório pequeno e real do teste de fumaça (obrigatório para passar)
+# accounts_registry = "contas.csv"    # CSV compartilhado "integrante,account_id"; uma conta em dois integrantes aborta
+
+[criteria]                   # limiares de C1 a C12 (padrões do plano piloto)
+min_stars = 1000             # C3
+min_merged_prs_total = 500   # C3
+active_months = 6            # C4: meses de atividade recente
+min_merged_prs_24m = 100     # C4
+min_stable_releases = 6      # C5
+min_distinct_reviewers = 5   # C6
+min_reviewed_ratio = 0.5     # C7: fração de PRs com revisão ou comentário humano
+max_bot_ratio = 0.5          # C8: fração máxima de PRs de bots
+min_eligible_prs = 20        # C9
+min_prs_per_window = 2       # C9: por janela
+min_merged_at_ratio = 0.8    # C10: fração de PRs com merged_at
+min_modules = 5              # C11
+window_count = 5             # número de janelas entre releases
+
+[bots]
+extra_logins = []        # logins tratados como bot além dos detectados (ex.: "meu-ci-user")
+ai_agent_logins = []     # logins de agentes de IA além da lista padrão (marcados em autor_e_agente_ia)
+
+## Medição do protocolo v2 (Plano 10). A seção é opcional: sem ela o pipeline do piloto roda como antes.
+#window_end liga a medição nova: collect-snapshots o exige, a coleta de PRs passa a preencher a janela
+## fixa, e scripts/run_pipeline.sh e .fish rodam as seis etapas novas (collect-snapshots, define-modules,
+## extract-snapshot-edges, extract-pr-edges, aggregate-module-windows e validate-diff-local) antes de revarq-validate.
+## Os cortes marcados [calibrar] são propostas do protocolo que viraram padrão, a confirmar pelo piloto.
+[study]
+window_end = "2026-10-23"        # último dia observado (inclusive): o corte as-of é 2026-10-24T00:00Z
+# window_days = 30                 # largura de cada janela, em dias (60 é só sensibilidade)   # só da grade "legacy"
+# window_count = 24                # número de janelas (24 meses)   # só da grade "legacy"
+unresolved_ratio_max = 0.3       # [calibrar] G4: razão máxima de imports não resolvidos / arestas medidas
+diff_local_gate_prs = 100        # [calibrar] G6: PRs por linguagem para comparar a extração local ao diff com a completa
+diff_local_min_agreement = 0.95  # [calibrar] G6: concordância mínima entre as duas extrações
+large_pr_files = 100             # PR com pelo menos este número de arquivos é marcado como grande
+snapshot_grid = "calendar"      # os 15 snapshots do documento v1.3 (S_0 a S_13 a cada 90 dias e o final)
+
+## Peso de cada fator do SAR (nível de atividade de revisão, de 0 a 1), com a justificativa de cada um (documento v1.3, 6.3).
+## O SAR do PR é a média ponderada dos ranks percentis dos quatro fatores; os pesos somam 1 e valem [P]: congelam com este
+## arquivo. A seção é tudo ou nada (4 pesos e 4 justificativas); ausente, valem os pesos abaixo. A média simples (0,25 cada)
+## é a sensibilidade pré-declarada e fica na tabela metricas_pr_v13 como sar_igual.
+[study.sar]
+comments = 0.30
+iterations = 0.15
+coverage = 0.30
+reviewers = 0.25
+[study.sar.justifications]
+comments = "Volume de discussão por arquivo de produção: o vestígio mais direto de que alguém examinou a mudança. É também o que mais acontece e o mais fácil de inflar (um revisor prolixo, uma conversa de ida e volta), por isso fica em 0,30 e não mais."
+iterations = "Commits depois do primeiro review por dia aberto: mostra que a revisão mexeu no código. É o fator mais ruidoso (o autor também empurra commits por conta própria, e um rebase reescreve committed_at) e é zero na maioria dos PRs, então discrimina pouco: 0,15."
+coverage = "Fração dos arquivos de produção com comentário inline: mede a amplitude do exame. É limitada a [0, 1] por definição e não cresce com a quantidade de comentários nem com rebase: 0,30."
+reviewers = "Revisores humanos distintos: olhares independentes sobre a mesma mudança. Em repositórios pequenos reflete mais o tamanho da equipe do que o cuidado da revisão, e quase todo PR tem 0 ou 1 revisor: 0,25."
+
+## Análise estatística do protocolo (Plano 11). A seção é opcional: ausente, valem os padrões abaixo (os mesmos que estão comentados).
+## As análises RQ1 a RQ4 do protocolo e as tabelas metricas_pr_sar e metricas_modulo_janela só existem com [study].window_end
+## definido; a semente do bootstrap e dos splits da confiabilidade é run.seed. G8 e G10 só informam (ok / abaixo ou acima do corte)
+## e não interrompem a análise. Os cortes marcados [calibrar] são propostas do protocolo, a confirmar com dados reais.
+[analysis]
+bootstrap_replicates = 2000  # reamostragens do bootstrap de repositórios inteiros (inteiro >= 1)
+reliability_min = 0.5        # [calibrar] G8: confiabilidade split-half mínima do SAR por unidade (confiabilidade_sar.csv), em (0, 1]
+mde_target = 0.15            # [calibrar] G10: ρ mínimo detectável conservador aceitável (poder.csv), entre 0 e 1
+min_prs_per_unit = 3         # [calibrar] RQ4: mínimo de PRs por unidade módulo x janela (inteiro >= 1)
+growth_clip_percentiles = [1, 99]  # [calibrar] RQ4: percentis em que o crescimento relativo é limitado (dois números crescentes entre 0 e 100)

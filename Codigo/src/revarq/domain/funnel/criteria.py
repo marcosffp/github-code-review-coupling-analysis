@@ -29,8 +29,11 @@ def _unmeasured(code: str, failed: bool, what: str) -> CriterionOutcome:
     return CriterionOutcome(code, state, f"{what} not measured", None, None)
 
 
-def _compare(code: str, name: str, value: float, minimum: float) -> CriterionOutcome:
-    ok = value >= minimum
+def _compare(
+    code: str, name: str, value: float, minimum: float, *, exact: float | None = None
+) -> CriterionOutcome:
+    """``exact`` é a razão sem arredondar: o limiar vale sobre ela, o texto mostra ``value``."""
+    ok = (value if exact is None else exact) >= minimum
     state = CriterionState.PASSA if ok else CriterionState.REPROVA
     sign = ">=" if ok else "<"
     return CriterionOutcome(
@@ -76,8 +79,10 @@ def evaluate_a3(
     """A3: >= 95% dos PRs legíveis, **depois** do reparo. Sem PRs, não é mensurável."""
     if readable_prs is None or total_prs is None or total_prs == 0:
         return _unmeasured("A3", failed, "readable_pr_ratio")
-    ratio = round(readable_prs / total_prs, 4)
-    return _compare("A3", "readable_pr_ratio", ratio, thresholds.min_readable_pr_ratio)
+    exact = readable_prs / total_prs  # 94,996% não vira 95% por arredondamento
+    return _compare(
+        "A3", "readable_pr_ratio", round(exact, 4), thresholds.min_readable_pr_ratio, exact=exact
+    )
 
 
 def evaluate_s1(
@@ -117,7 +122,7 @@ def _unresolved_ratio(coverage: ExtractionCoverage) -> float:
     unresolved = coverage.unresolved_edges or 0
     if not coverage.edges:
         return 0.0 if unresolved == 0 else float("inf")
-    return round(unresolved / coverage.edges, 4)
+    return unresolved / coverage.edges
 
 
 def evaluate_s2(
@@ -128,13 +133,15 @@ def evaluate_s2(
         return _unmeasured("S2", failed, "parse coverage")
     if coverage.production_files == 0:
         return _unmeasured("S2", False, "production files")
-    parsed = round(coverage.parsed_files / coverage.production_files, 4)
+    exact_parsed = coverage.parsed_files / coverage.production_files
+    parsed = round(exact_parsed, 4)
     unresolved = _unresolved_ratio(coverage)
     min_parsed, max_unresolved = thresholds.min_parsed_ratio, thresholds.max_unresolved_edge_ratio
-    detail = f"parsed={parsed} (>= {min_parsed}), unresolved={unresolved} (<= {max_unresolved})"
-    ok = parsed >= min_parsed and unresolved <= max_unresolved
+    shown = unresolved if unresolved == float("inf") else round(unresolved, 4)
+    detail = f"parsed={parsed} (>= {min_parsed}), unresolved={shown} (<= {max_unresolved})"
+    ok = exact_parsed >= min_parsed and unresolved <= max_unresolved
     state = CriterionState.PASSA if ok else CriterionState.REPROVA
-    return CriterionOutcome("S2", state, detail, f"{parsed}/{unresolved}", None)
+    return CriterionOutcome("S2", state, detail, f"{parsed}/{shown}", None)
 
 
 def evaluate_t1(*, is_fork: bool, is_mirror: bool, unavailable: bool = False) -> CriterionOutcome:

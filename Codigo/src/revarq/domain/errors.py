@@ -61,7 +61,8 @@ class TokenUnavailable(RevarqError):
     Não é erro do candidato nem transitório de rede: o trabalhador devolve a unidade à fila (outro
     trabalhador a assume, sem repetir o que já foi gravado) e fica parado até ``ready_at``. Com
     ``permanent``, o token foi desabilitado (credencial recusada) e não volta. ``ready_at`` é um
-    instante UTC, ou ``None`` se a API não informou quando a cota volta.
+    instante UTC, ou ``None`` se a API não informou quando a cota volta. ``after_request`` diz que o
+    limite veio de uma resposta ao pedido desta unidade (e não de um orçamento já conhecido).
     """
 
     def __init__(
@@ -71,8 +72,10 @@ class TokenUnavailable(RevarqError):
         ready_at: datetime | None = None,
         *,
         permanent: bool = False,
+        after_request: bool = False,
     ) -> None:
         super().__init__(f"token {token_id} unavailable: {reason}")
+        self.after_request = after_request
         self.token_id = token_id
         self.reason = reason
         self.ready_at = ready_at

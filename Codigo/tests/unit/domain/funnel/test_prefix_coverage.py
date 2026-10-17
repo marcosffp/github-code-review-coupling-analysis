@@ -1,7 +1,9 @@
+from dataclasses import replace
+
 import pytest
 
 from revarq.domain.errors import ContractViolation
-from revarq.domain.funnel.prefix_coverage import check_global_prefix
+from revarq.domain.funnel.prefix_coverage import check_global_prefix, require_same_configuration
 from revarq.domain.funnel.records import FunnelDecisionRecord
 from revarq.domain.funnel.states import Decision
 from revarq.domain.models.language import Language
@@ -113,3 +115,28 @@ def test_a_slice_not_fully_resolved_still_counts_as_stopped_early() -> None:
     report = check_global_prefix({"P1": a, "P2": b}, target=4, slice_sizes={"P1": 9, "P2": 4})
 
     assert report.short == {"P2": 2}
+
+
+def test_members_with_different_configuration_hashes_are_refused() -> None:
+    a = [replace(_record(1), config_hash="aaaa")]
+    b = [replace(_record(2), config_hash="bbbb")]
+
+    with pytest.raises(ContractViolation, match="different configurations"):
+        require_same_configuration({"P1": a, "P2": b})
+
+
+def test_decisions_from_another_configuration_than_the_current_one_are_refused() -> None:
+    saved = {"P1": [replace(_record(1), config_hash="aaaa")]}
+
+    version = saved["P1"][0].criterion_version
+    require_same_configuration(saved, ("aaaa", version))
+    with pytest.raises(ContractViolation, match="current configuration"):
+        require_same_configuration(saved, ("bbbb", version))
+
+
+def test_decisions_made_under_another_criterion_version_are_refused() -> None:
+    old = replace(_record(1), criterion_version="v1.2.0")
+    new = replace(_record(2), criterion_version="v1.3.0")
+
+    with pytest.raises(ContractViolation, match="different configurations"):
+        require_same_configuration({"P1": [old], "P2": [new]})

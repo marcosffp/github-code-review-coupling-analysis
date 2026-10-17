@@ -20,6 +20,7 @@ from revarq.domain.models.file_edge import FileEdge
 from revarq.domain.models.frozen_layout import FrozenLayout
 from revarq.domain.models.import_edges import UnresolvedKind
 from revarq.domain.models.repo_id import RepoId
+from revarq.domain.models.snapshot_coverage_record import SnapshotCoverageRecord
 from revarq.domain.models.snapshot_edge_record import SnapshotEdgeKind, SnapshotEdgeRecord
 from revarq.domain.models.snapshot_extraction import SnapshotExtraction, UnresolvedImport
 from revarq.domain.models.snapshot_graph import SnapshotGraph
@@ -52,6 +53,7 @@ def build_snapshot_graph(
         _edge_rows(repo, window, extraction, tracked, layout),
         _log_rows(repo, window, extraction.unresolved, layout, tracked),
         _module_rows(repo, window, tracked, layout),
+        _coverage_row(repo, window, extraction, tracked, layout),
     )
 
 
@@ -126,3 +128,18 @@ def _module_rows(
         SnapshotModuleRecord(repo, window, module.name, counts.get(module.name, 0))
         for module in layout.modules
     )
+
+
+def _coverage_row(
+    repo: RepoId,
+    window: int,
+    extraction: SnapshotExtraction,
+    tracked: frozenset[str],
+    layout: FrozenLayout,
+) -> SnapshotCoverageRecord:
+    """Arquivos de produção com módulo e os que o extrator não leu (erro de sintaxe)."""
+    production = sum(layout.module_of(path) is not None for path in tracked)
+    unparsed = sum(
+        path in tracked and layout.module_of(path) is not None for path in extraction.unparsed
+    )
+    return SnapshotCoverageRecord(repo, window, production, unparsed)

@@ -1,3 +1,5 @@
+from typing import Any
+
 import httpx
 import pytest
 
@@ -12,9 +14,9 @@ _REQUEST = HttpRequest("GET", "https://api.github.com/x", "s")
 
 
 def _client(
-    script: list,
+    script: list[Any],
     max_outage: int = 3600,
-    notes: list[str] | None = None,  # type: ignore[type-arg]
+    notes: list[str] | None = None,
 ) -> tuple[OutageWaitingClient, FakeHttpClient, FakeSleeper]:
     fake = FakeHttpClient(script)
     sleeper = FakeSleeper(FakeClock())

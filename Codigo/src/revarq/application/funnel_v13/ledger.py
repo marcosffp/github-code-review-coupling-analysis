@@ -7,7 +7,7 @@ observação (mesma chave) é idempotente.
 
 import hashlib
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from datetime import datetime
 
 from revarq.application.funnel_v13 import evidence_codec as codec
@@ -26,7 +26,13 @@ from revarq.domain.models.repository_metadata import RepositoryMetadata
 from revarq.domain.models.run_stamp import UNKNOWN_STAMP, RunStamp
 from revarq.ports.storage import RecordReader, RecordWriter
 
-__all__ = ["EvidenceLedger", "RecordingEvidence", "request_hash"]
+__all__ = [
+    "EvidenceLedger",
+    "RecordingEvidence",
+    "recorded_metadata",
+    "recorded_structures",
+    "request_hash",
+]
 
 _WINDOW = f"{STUDY_START.date()}..{STUDY_END.date()}"  # [início, corte)
 
@@ -62,6 +68,34 @@ class EvidenceLedger:
             self._rows[key] = row
 
 
+def recorded_structures(rows: Iterable[RawEvidenceRecord]) -> dict[RepoId, StructuralMeasures]:
+    """A medição estrutural gravada de cada repositório (a mais recente, se houver repetida).
+
+    É o que as métricas v1.3 leem para o crescimento ``g_{k+1}`` da RQ4, sem refazer extração.
+    """
+    scope = STUDY_END.date().isoformat()
+    latest: dict[RepoId, RawEvidenceRecord] = {}
+    for row in rows:
+        if row.resource != "structure" or row.scope != scope or row.format != codec.FORMAT:
+            continue
+        kept = latest.get(row.repo_id)
+        if kept is None or row.observed_at > kept.observed_at:
+            latest[row.repo_id] = row
+    return {repo: codec.decode_structure(row.payload) for repo, row in latest.items()}
+
+
+def recorded_metadata(rows: Iterable[RawEvidenceRecord]) -> dict[RepoId, RepositoryMetadata]:
+    """Os metadados gravados de cada repositório (o mais recente): idade e presença de CI da RQ1."""
+    latest: dict[RepoId, RawEvidenceRecord] = {}
+    for row in rows:
+        if row.resource != "repository_metadata" or row.format != codec.FORMAT:
+            continue
+        kept = latest.get(row.repo_id)
+        if kept is None or row.observed_at > kept.observed_at:
+            latest[row.repo_id] = row
+    return {repo: codec.decode_metadata(row.payload) for repo, row in latest.items()}
+
+
 def _key(row: RawEvidenceRecord) -> tuple[RepoId, str, str, str, str]:
     return (row.repo_id, row.resource, row.scope, row.request_hash, row.format)
 
@@ -70,7 +104,8 @@ class RecordingEvidence:
     """Decorador de ``CandidateEvidence``: consulta o livro antes da rede e grava o que observou.
 
     Falha técnica nunca é gravada: só entra no livro o que foi de fato medido. Uma medição de
-    estrutura que falhou (``failure``) também não entra, para a retentativa medir de novo.
+    estrutura que falhou (``failure``), ou cujos 14 snapshots falharam (``pair_failure``), também
+    não entra, para a retentativa medir de novo.
     """
 
     def __init__(  # noqa: PLR0913, PLR0917 - cada colaborador é uma dependência distinta
@@ -123,7 +158,7 @@ class RecordingEvidence:
             self._inner.structure,
             codec.encode_structure,
             codec.decode_structure,
-            storable=lambda value: value.failure is None,
+            storable=lambda value: value.failure is None and value.pair_failure is None,
         )
 
     def _through[T](  # noqa: PLR0913, PLR0917 - um par codificar/decodificar por recurso

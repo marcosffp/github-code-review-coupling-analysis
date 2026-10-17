@@ -11,7 +11,7 @@ from revarq.domain.models.review_state import ReviewState
 from revarq.domain.rules.ai_agent_detector import AiAgentDetector
 from revarq.domain.rules.bot_detector import BotDetector
 
-__all__ = ["ReviewSplit", "is_human_author", "split_reviews"]
+__all__ = ["ReviewSplit", "is_human_author", "is_other_human", "split_reviews"]
 
 _ALWAYS_COUNT = frozenset({ReviewState.APPROVED, ReviewState.CHANGES_REQUESTED})
 
@@ -45,7 +45,7 @@ def split_reviews(
     valid: list[Review] = []
     post_merge: list[Review] = []
     for review in pr.reviews:
-        if not _is_other_human(review.author, pr, bots, ai_agents) or not _counts(review, pr):
+        if not is_other_human(review.author, pr, bots, ai_agents) or not _counts(review, pr):
             continue
         if review.submitted_at >= cutoff:
             continue
@@ -56,7 +56,7 @@ def split_reviews(
     return ReviewSplit(tuple(valid), tuple(post_merge))
 
 
-def _is_other_human(
+def is_other_human(
     who: Account | None, pr: PullRequest, bots: BotDetector, ai_agents: AiAgentDetector
 ) -> bool:
     if who is None or who.login.lower() == "ghost":

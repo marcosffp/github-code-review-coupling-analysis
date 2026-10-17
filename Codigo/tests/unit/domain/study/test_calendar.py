@@ -86,3 +86,12 @@ def test_unknown_window_is_a_contract_violation() -> None:
         CAL.bounds(14)
     with pytest.raises(ContractViolation):
         CAL.bounds(0)
+
+
+def test_the_pr_search_span_is_the_study_period_in_the_open_closed_convention() -> None:
+    first, last = CAL.span()
+
+    assert first == CAL.start - timedelta(seconds=1)
+    assert last == CAL.cutoff - timedelta(seconds=1)
+    # (first, last] contém exatamente [início, corte) com datas de resolução de segundo
+    assert first < CAL.start <= last < CAL.cutoff

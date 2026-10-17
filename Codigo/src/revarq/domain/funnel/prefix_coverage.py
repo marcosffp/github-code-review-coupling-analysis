@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from revarq.domain.errors import ContractViolation
 from revarq.domain.funnel.records import FunnelDecisionRecord
 
-__all__ = ["PrefixCoverage", "check_global_prefix"]
+__all__ = ["PrefixCoverage", "check_global_prefix", "require_same_configuration"]
 
 _EXHAUSTED = 10**12
 """Fronteira de quem resolveu a fatia inteira."""
@@ -85,6 +85,32 @@ def check_global_prefix(
     frontiers = {name: _frontier(records, sizes.get(name)) for name, records in per_member.items()}
     short = {} if prefix is None else {n: f for n, f in frontiers.items() if f < prefix}
     return PrefixCoverage(target, approved, prefix, frontiers, short, dropped)
+
+
+def require_same_configuration(
+    per_member: Mapping[str, Sequence[FunnelDecisionRecord]],
+    expected: tuple[str, str] | None = None,
+) -> None:
+    """Recusa decisões gravadas com configurações ou versões de critério diferentes (8.2 e 9.3).
+
+    ``config_hash`` cobre os limiares e ``criterion_version`` a versão dos critérios; misturar
+    integrantes, ou retomar uma pasta de dados, com valores diferentes juntaria resultados de
+    critérios diferentes. ``expected`` é o par (hash, versão) da configuração atual: com ele,
+    toda decisão precisa ser dela.
+    """
+    found = {
+        (record.config_hash, record.criterion_version): member
+        for member, records in per_member.items()
+        for record in records
+    }
+    if expected is not None:
+        found.setdefault(expected, "")
+    if len(found) > 1:
+        shown = ", ".join(
+            f"{digest[:12]}/{version} ({member or 'current configuration'})"
+            for (digest, version), member in sorted(found.items())
+        )
+        raise ContractViolation(f"decisions come from different configurations: {shown}")
 
 
 def _frontier(records: Sequence[FunnelDecisionRecord], slice_size: int | None) -> int:

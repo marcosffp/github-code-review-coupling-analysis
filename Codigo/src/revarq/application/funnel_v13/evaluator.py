@@ -165,6 +165,7 @@ def _structural(
         measures.production_files, measures.parsed_files, measures.edges, measures.unresolved_edges
     )
     failed = measures.failure is not None
+    pair_failed = measures.pair_failure is not None
     empty = measures.production_files == 0
     for rq in (Rq.RQ2, Rq.RQ3, Rq.RQ4):
         outcomes = per_rq[rq]
@@ -174,5 +175,9 @@ def _structural(
             modules = None
         s1 = evaluate_s1(rq, modules, measures.cross_edges, thresholds, failed=failed)
         outcomes["S1"] = _with_reason(s1, measures)
-    a2 = evaluate_a2(measures.valid_pairs, thresholds, failed=failed)
-    per_rq[Rq.RQ4]["A2"] = _with_reason(a2, measures)
+    # a falha dos 14 snapshots só afeta o A2: o S1 e o S2 do snapshot final já foram medidos
+    a2 = evaluate_a2(measures.valid_pairs, thresholds, failed=failed or pair_failed)
+    reason = measures.pair_failure
+    if reason is not None:
+        a2 = replace(a2, detail=f"{a2.detail}: {reason}")
+    per_rq[Rq.RQ4]["A2"] = a2 if pair_failed else _with_reason(a2, measures)

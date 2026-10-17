@@ -12,6 +12,7 @@ from revarq.adapters.github.http.http_types import HttpResponse
 from revarq.domain.errors import (
     ConfigurationError,
     ContractViolation,
+    FailFastAbort,
     PermanentError,
     TransientError,
 )
@@ -201,7 +202,7 @@ def test_a_client_permanent_error_propagates() -> None:
 
 
 def test_a_client_error_while_paging_propagates() -> None:
-    with pytest.raises(PermanentError, match="HTTP 400"):
+    with pytest.raises(FailFastAbort, match="HTTP 400"):
         _run(_count(1), json_response({}, status=400))
 
 

@@ -5,6 +5,7 @@ import pytest
 from revarq.config.study_config import StudyConfig
 from revarq.domain.errors import ConfigurationError
 from revarq.domain.rules.fixed_window_grid import FixedWindowGrid
+from revarq.domain.study.calendar import STUDY_CALENDAR
 from tests.fakes.study_config_builders import build_study_config
 
 
@@ -73,3 +74,9 @@ def test_agreement_of_one_is_allowed() -> None:
 def test_configured_grid_is_none_without_window_end_and_the_grid_with_it() -> None:
     assert StudyConfig().configured_grid() is None
     assert build_study_config().configured_grid() == build_study_config().grid()
+
+
+def test_the_collection_windows_follow_the_snapshot_grid_mode() -> None:
+    assert StudyConfig().collection_windows() is None
+    assert build_study_config().collection_windows() == build_study_config().grid()
+    assert build_study_config(snapshot_grid="calendar").collection_windows() is STUDY_CALENDAR

@@ -7,7 +7,7 @@ from revarq.domain.models.commit_point import CommitPoint
 from revarq.domain.models.repo_id import RepoId
 from revarq.domain.models.sha import Sha
 from revarq.domain.models.snapshot_record import SnapshotRecord
-from revarq.domain.rules.fixed_window_grid import FixedWindowGrid
+from revarq.domain.rules.snapshot_plan import SnapshotPlan
 from revarq.domain.validation.contract_dataset import ContractDataset
 from revarq.domain.validation.violation import Violation
 
@@ -29,7 +29,7 @@ class SnapshotsCoverTheGrid:
 
     code = "snapshots_cover_the_grid"
 
-    def __init__(self, grid: FixedWindowGrid | None = None) -> None:
+    def __init__(self, grid: SnapshotPlan | None = None) -> None:
         self._grid = grid
 
     def check(self, dataset: ContractDataset) -> list[Violation]:

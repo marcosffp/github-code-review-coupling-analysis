@@ -1,10 +1,22 @@
+from dataclasses import replace
 from datetime import UTC, datetime
 
 import pytest
 
+from revarq.application.funnel_v13 import evidence_codec as codec
 from revarq.application.funnel_v13.evaluator import evaluate_candidate
-from revarq.application.funnel_v13.evidence import PullRequestHarvest, StructuralMeasures
-from revarq.application.funnel_v13.ledger import EvidenceLedger, RecordingEvidence
+from revarq.application.funnel_v13.evidence import (
+    STUDY_END,
+    PairInputs,
+    PullRequestHarvest,
+    StructuralMeasures,
+)
+from revarq.application.funnel_v13.ledger import (
+    EvidenceLedger,
+    RecordingEvidence,
+    recorded_structures,
+    request_hash,
+)
 from revarq.domain.errors import ContractViolation, TransientError
 from revarq.domain.funnel.records import RawEvidenceRecord
 from revarq.domain.funnel.states import Decision, Rq
@@ -140,9 +152,47 @@ def test_a_structure_measurement_that_failed_is_never_recorded() -> None:
     assert store.read_all() == []
 
 
+def test_a_structure_whose_snapshots_failed_is_not_recorded_either() -> None:
+    ledger, store = _ledger()
+
+    class _PairsBroken(_Source):
+        def structure(self) -> StructuralMeasures:
+            return StructuralMeasures(5, 5, 25, 100, 100, 50, 0, None, pair_failure="clone died")
+
+    _recording(_PairsBroken(), ledger).structure()
+
+    assert store.read_all() == []  # a retentativa mede de novo os 14 snapshots
+
+
 def test_an_unknown_format_is_refused() -> None:
     ledger, _ = _ledger()
     row = RawEvidenceRecord(_REPO, "x", "y", "h", "v99", _NOW, "{}")
 
     with pytest.raises(ContractViolation, match="unsupported"):
         ledger.record(row)
+
+
+def test_recorded_structures_keep_the_latest_structure_row_of_each_repository() -> None:
+    scope = STUDY_END.date().isoformat()
+    older = StructuralMeasures(5, 5, 25, 100, 100, 50, 0, 1)
+    newer = replace(older, valid_pairs=4, pairs=PairInputs((0,) * 13, (None,) * 14))
+    repo = RepoId("o", "r")
+
+    def row(
+        measures: StructuralMeasures, hour: int, resource: str = "structure"
+    ) -> RawEvidenceRecord:
+        return RawEvidenceRecord(
+            repo,
+            resource,
+            scope,
+            request_hash(resource, scope),
+            codec.FORMAT,
+            datetime(2026, 10, 24, hour, tzinfo=UTC),
+            codec.encode_structure(measures),
+        )
+
+    rows = [row(newer, 10), row(older, 9), row(older, 11, "other"), row(older, 12, "metadata")]
+    loaded = recorded_structures(rows)
+
+    assert set(loaded) == {repo}
+    assert loaded[repo] == newer

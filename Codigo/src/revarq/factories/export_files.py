@@ -38,11 +38,20 @@ from revarq.adapters.storage.schemas.release_metrics import RELEASE_METRICS_SCHE
 from revarq.adapters.storage.schemas.releases import RELEASES_SCHEMA
 from revarq.adapters.storage.schemas.repos import REPOS_SCHEMA
 from revarq.adapters.storage.schemas.snapshot_edges import (
+    SNAPSHOT_COVERAGE_SCHEMA,
     SNAPSHOT_EDGES_SCHEMA,
     SNAPSHOT_MODULES_SCHEMA,
     UNRESOLVED_IMPORTS_SCHEMA,
 )
 from revarq.adapters.storage.schemas.snapshots import SNAPSHOTS_SCHEMA
+from revarq.adapters.storage.schemas.study_metrics import (
+    MODULE_PAIR_SCHEMA,
+    MODULE_TOTAL_SCHEMA,
+    RELIABILITY_SCHEMA,
+    REPOSITORY_REVIEW_SCHEMA,
+    REPOSITORY_WINDOW_SCHEMA,
+    STUDY_PULL_REQUEST_SCHEMA,
+)
 from revarq.domain.models.member import Member
 from revarq.ports.csv_export import ExportFile
 
@@ -69,6 +78,7 @@ _MEMBER_SCHEMAS: Final[tuple[Schema[Any], ...]] = (
     DELTAS_SCHEMA,
     MODULES_SCHEMA,
     MODULE_SUMMARIES_SCHEMA,
+    SNAPSHOT_COVERAGE_SCHEMA,
     SNAPSHOT_EDGES_SCHEMA,
     UNRESOLVED_IMPORTS_SCHEMA,
     SNAPSHOT_MODULES_SCHEMA,
@@ -82,6 +92,12 @@ _CONSOLIDATED_SCHEMAS: Final[tuple[Schema[Any], ...]] = (
     RELEASE_METRICS_SCHEMA,
     PULL_REQUEST_SAR_SCHEMA,
     MODULE_WINDOW_SAR_SCHEMA,
+    MODULE_PAIR_SCHEMA,
+    MODULE_TOTAL_SCHEMA,
+    REPOSITORY_REVIEW_SCHEMA,
+    STUDY_PULL_REQUEST_SCHEMA,
+    REPOSITORY_WINDOW_SCHEMA,
+    RELIABILITY_SCHEMA,
 )
 _FINAL_SCHEMAS: Final[tuple[Schema[Any], ...]] = (REPOS_SCHEMA,)
 
@@ -91,6 +107,12 @@ EXPORTED_SCHEMAS: Final[tuple[Schema[Any], ...]] = (
     RELEASE_METRICS_SCHEMA,
     PULL_REQUEST_SAR_SCHEMA,
     MODULE_WINDOW_SAR_SCHEMA,
+    MODULE_PAIR_SCHEMA,
+    MODULE_TOTAL_SCHEMA,
+    REPOSITORY_REVIEW_SCHEMA,
+    STUDY_PULL_REQUEST_SCHEMA,
+    REPOSITORY_WINDOW_SCHEMA,
+    RELIABILITY_SCHEMA,
 )
 
 

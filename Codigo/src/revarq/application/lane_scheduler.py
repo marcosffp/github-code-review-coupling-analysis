@@ -19,6 +19,10 @@ _PARK_SLICE: Final = 30.0
 _IDLE_SLICE: Final = 1.0
 _UNKNOWN_WAIT: Final = timedelta(seconds=60)
 """A API não disse quando a cota volta: espera um minuto em vez de insistir."""
+MAX_HANDBACKS: Final = 10
+"""Limites que o pedido de uma mesma unidade provocou: passado disso, ela é a causa, não a cota."""
+_LONG_PARK: Final = timedelta(minutes=5)
+"""Uma pista parada por mais que isto deixa uma pista de reserva assumir o trabalho."""
 
 
 @dataclass(slots=True)
@@ -32,6 +36,7 @@ class _Run:
     standby: deque[str] = field(default_factory=deque)
     threads: list[threading.Thread] = field(default_factory=list)
     retired: set[str] = field(default_factory=set)
+    handbacks: dict[str, int] = field(default_factory=dict)
 
 
 class LaneScheduler:
@@ -50,6 +55,14 @@ class LaneScheduler:
     - **Concorrência.** ``threads_per_lane`` threads por pista (padrão 1: a regra estrita). Mais
       de uma só ajuda a sobrepor o trabalho local ao da API, e cada uma segue presa à sua pista;
       o gate por conta mantém uma requisição em voo.
+    - **Unidade que trava as pistas.** Se o pedido de uma mesma unidade provoca um limite
+      ``MAX_HANDBACKS`` vezes (a resposta traz o limite, mesmo com a cota já renovada), o problema
+      é ela, não a cota: ela falha (``False``) e não gasta mais cota. Devolução por orçamento
+      já conhecido (a pista nem pediu) nunca conta, então uma cota esgotada em todas as pistas
+      não derruba unidade nenhuma.
+    - **Cota esgotada.** Uma pista parada por mais de ``_LONG_PARK`` deixa uma pista de reserva viva
+      assumir o trabalho; a parada volta a trabalhar quando a cota volta (o limite de pistas vale
+      para quem começa, não para quem volta).
     """
 
     def __init__(  # noqa: PLR0913 - portas e parâmetros do coordenador
@@ -134,13 +147,19 @@ class LaneScheduler:
         try:
             ok = execute(unit)
         except TokenUnavailable as unavailable:
-            self._give_back(run, unit)
             self._logger.info(
                 f"{label}: {unit} handed back ({unavailable.reason}); "
                 f"{'lane retired' if unavailable.permanent else 'lane parked'}"
             )
+            if unavailable.after_request and self._is_poison(run, unit):
+                self._fail_unit(run, unit)
+                return
+            self._give_back(run, unit)
             if not unavailable.permanent:
-                self._park(run, unavailable.ready_at or self._clock.now() + _UNKNOWN_WAIT)
+                until = unavailable.ready_at or self._clock.now() + _UNKNOWN_WAIT
+                if until - self._clock.now() > _LONG_PARK:
+                    self._promote(run, execute)
+                self._park(run, until)
             return
         except BaseException as error:  # repassada ao chamador depois que tudo parar
             with run.condition:
@@ -156,6 +175,32 @@ class LaneScheduler:
         if ok:
             self._lanes.unit_done(lane)
         self._logger.info(f"{label}: {unit} {'done' if ok else 'failed'}")
+
+    def _is_poison(self, run: _Run, unit: str) -> bool:
+        """O pedido desta unidade já provocou um limite ``MAX_HANDBACKS`` vezes."""
+        with run.condition:
+            count = run.handbacks.get(unit, 0) + 1
+            run.handbacks[unit] = count
+            return count >= MAX_HANDBACKS
+
+    def _fail_unit(self, run: _Run, unit: str) -> None:
+        self._logger.failure(
+            unit, f"given up: its requests hit the rate limit {MAX_HANDBACKS} times"
+        )
+        with run.condition:
+            run.results[unit] = False
+            run.in_flight.discard(unit)
+            run.condition.notify_all()
+
+    def _promote(self, run: _Run, execute: Callable[[str], bool]) -> None:
+        """Põe a primeira pista de reserva viva para trabalhar enquanto esta espera a cota."""
+        with run.condition:
+            while run.standby:
+                substitute = run.standby.popleft()
+                if self._lanes.alive(substitute):
+                    self._logger.info(f"{self._lanes.label(substitute)} takes over a parked lane")
+                    self._start(run, substitute, execute)
+                    return
 
     def _take(self, run: _Run) -> str | None:
         """A próxima unidade, ou ``None`` quando não resta nada nem em voo (fim do trabalho)."""

@@ -24,6 +24,7 @@ Itens da seção 3.9 que não viram regra aqui, e onde cada um é garantido:
 """
 
 from revarq.domain.rules.fixed_window_grid import FixedWindowGrid
+from revarq.domain.rules.snapshot_plan import SnapshotPlan
 from revarq.domain.validation.child_rows_have_pull_request import ChildRowsHavePullRequest
 from revarq.domain.validation.comment_count_matches_rows import CommentCountMatchesRows
 from revarq.domain.validation.delta_sample_consistency import DeltaSampleConsistency
@@ -32,7 +33,10 @@ from revarq.domain.validation.edge_commits_are_known import EdgeCommitsAreKnown
 from revarq.domain.validation.edge_paths_are_relative import EdgePathsAreRelative
 from revarq.domain.validation.extractor_consistent_per_repo import ExtractorConsistentPerRepo
 from revarq.domain.validation.file_count_matches_rows import FileCountMatchesRows
-from revarq.domain.validation.fixed_window_matches_merge_date import FixedWindowMatchesMergeDate
+from revarq.domain.validation.fixed_window_matches_merge_date import (
+    FixedWindowMatchesMergeDate,
+    WindowOf,
+)
 from revarq.domain.validation.instability_matches_coupling import InstabilityMatchesCoupling
 from revarq.domain.validation.minimum_pull_requests import MinimumPullRequests
 from revarq.domain.validation.module_window_complete import ModuleWindowComplete
@@ -54,9 +58,13 @@ def default_validation_rules(
     grid: FixedWindowGrid | None = None,
     unresolved_ratio_max: float = 0.3,
     diff_local_min_agreement: float = 0.95,
+    snapshots: SnapshotPlan | None = None,
+    pr_windows: WindowOf | None = None,
 ) -> tuple[ValidationRule, ...]:
     """As regras da 3.9; ``grid`` (``[study]``) liga a cobertura dos snapshots.
 
+    ``snapshots`` (o plano de snapshots, se diferente da grade) tem prioridade na cobertura dos
+    snapshots; ``pr_windows`` (o calendário v1.3) vale no lugar da grade para a janela dos PRs.
     ``unresolved_ratio_max`` é o corte de ``[study] unresolved_ratio_max`` da regra de
     extratibilidade; ``diff_local_min_agreement`` é o de ``[study] diff_local_min_agreement`` do
     gate da extração local ao diff.
@@ -74,8 +82,11 @@ def default_validation_rules(
         CommentCountMatchesRows(),
         FileCountMatchesRows(),
         TruncationIsMarked(),
-        SnapshotsCoverTheGrid(grid),
-        FixedWindowMatchesMergeDate(grid),
+        SnapshotsCoverTheGrid(snapshots if snapshots is not None else grid),
+        FixedWindowMatchesMergeDate(
+            pr_windows if pr_windows is not None else grid,
+            allow_unwindowed=pr_windows is not None,
+        ),
         ModulesCoverTheLayout(),
         NoContainerModule(),
         UnresolvedRatioWithinLimit(unresolved_ratio_max),

@@ -1,7 +1,6 @@
 """Comando ``preflight``: a verificação única antes da coleta (documento v1.3, seção 9.1)."""
 
 import argparse
-import hashlib
 import os
 import sys
 from collections.abc import Mapping, Sequence
@@ -18,7 +17,7 @@ from revarq.adapters.runner.subprocess_runner import SubprocessRunner
 from revarq.application.preflight.preflight import Preflight, PreflightInputs, bots_hash
 from revarq.config.app_config import AppConfig
 from revarq.config.loader import load_config
-from revarq.domain.errors import ConfigurationError, RevarqError
+from revarq.domain.errors import RevarqError
 from revarq.domain.preflight.report import EXIT_ABORT
 from revarq.domain.rules.ai_agent_detector import AiAgentDetector
 from revarq.factories.github_http_stack import read_tokens
@@ -49,7 +48,7 @@ def _preflight(config: AppConfig, config_path: Path, environ: Mapping[str, str])
     inputs = PreflightInputs(
         config=config.preflight,
         member=config.run.member,
-        config_hash=_file_hash(config_path),
+        config_hash=config.config_hash,
         bots_digest=bots_hash(logins),
         bots_count=len({login.lower() for login in logins}),
         data_dir=config.run.data_dir,
@@ -58,6 +57,7 @@ def _preflight(config: AppConfig, config_path: Path, environ: Mapping[str, str])
         node_executable="node",
         uv_executable="uv",
         registry=load_account_registry(config.preflight.accounts_registry),
+        registry_problem=_registry_problem(config.preflight.accounts_registry),
     )
     http = httpx.Client(timeout=config.github.timeout_seconds)
     return Preflight(
@@ -71,8 +71,15 @@ def _preflight(config: AppConfig, config_path: Path, environ: Mapping[str, str])
     )
 
 
-def _file_hash(path: Path) -> str:
-    try:
-        return hashlib.sha256(path.read_bytes()).hexdigest()
-    except OSError as error:
-        raise ConfigurationError(f"cannot read {path}: {error}") from error
+def _registry_problem(path: Path | None) -> str | None:
+    """Por que o registro de contas não serve, ou ``None``: sem ele a decisão 8 não se verifica."""
+    if path is None:
+        return (
+            "preflight.accounts_registry is not configured: "
+            "accounts shared between members cannot be checked"
+        )
+    if not path.exists():
+        return (
+            f"accounts registry not found: {path} (create it with the line 'integrante,account_id')"
+        )
+    return None

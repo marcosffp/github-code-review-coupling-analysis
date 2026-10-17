@@ -5,6 +5,7 @@ from revarq.domain.study.structure import (
     InstabilityChange,
     between_edges,
     boundary,
+    churn_added,
     churn_between,
     mean_instability,
     relative_growth,
@@ -49,6 +50,15 @@ def test_churn_is_the_symmetric_difference_of_the_module_between_edges() -> None
     assert churn_between(before, after, "a", _module_of) == 2  # saiu y→w, entrou x→w
     assert churn_between(before, before, "a", _module_of) == 0
     assert churn_between(before, after, "b", _module_of) == 0  # b não tem arestas de saída
+
+
+def test_added_churn_is_the_half_of_the_between_churn_that_creates_edges() -> None:
+    before = [("a/x.py", "b/z.py"), ("a/y.py", "c/w.py")]
+    after = [("a/x.py", "b/z.py"), ("a/x.py", "c/w.py")]
+
+    assert churn_added(before, after, "a", _module_of) == 1  # só entrou x→w
+    assert churn_added(after, before, "a", _module_of) == 1  # no sentido inverso, y→w entra
+    assert churn_added(before, before, "a", _module_of) == 0
 
 
 def test_renamed_files_do_not_count_as_churn() -> None:

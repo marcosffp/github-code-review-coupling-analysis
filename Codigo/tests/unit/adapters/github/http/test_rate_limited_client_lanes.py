@@ -49,6 +49,7 @@ def test_an_exhausted_primary_limit_cools_the_token_and_hands_the_work_back() ->
     assert caught.value.ready_at is not None
     assert caught.value.ready_at >= datetime.fromtimestamp(_START + 900, UTC)
     assert not caught.value.permanent
+    assert caught.value.after_request  # o limite veio da resposta a este pedido
     assert rig.sleeper.sleeps == []  # a thread dedicada não dorme dentro do cliente
     assert "points limit" in rig.events[0]
     assert "tok-a" not in "".join(rig.events)
@@ -76,6 +77,7 @@ def test_a_budget_below_the_floor_is_known_before_the_next_request() -> None:
         rig.client.send(_GRAPHQL)
 
     assert caught.value.ready_at == datetime.fromtimestamp(_START + 600, UTC)
+    assert not caught.value.after_request  # orçamento já conhecido: a pista nem pediu
     assert len(rig.fake.requests) == 1
 
 

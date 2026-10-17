@@ -135,3 +135,25 @@ def test_transient_error_is_falha_not_reprova() -> None:
 def test_unavailable_repository_rejects_t1() -> None:
     verdict = evaluate_candidate(FakeEvidence(unavailable=True), T)
     assert verdict.decisions[Rq.RQ1] == (Decision.NAO_ELEGIVEL, "T1")
+
+
+def test_a_failure_measuring_the_pairs_is_falha_for_the_a2_only() -> None:
+    broken = StructuralMeasures(10, 10, 40, 100, 98, 200, 20, None, pair_failure="clone died")
+
+    verdict = evaluate_candidate(FakeEvidence(structure=broken), T)
+
+    a2 = verdict.outcomes[Rq.RQ4]["A2"]
+    assert a2.state is CriterionState.FALHA
+    assert "clone died" in a2.detail
+    assert verdict.outcomes[Rq.RQ4]["S1"].state is CriterionState.PASSA
+    assert verdict.outcomes[Rq.RQ4]["S2"].state is CriterionState.PASSA
+    assert verdict.decisions[Rq.RQ3][0] is Decision.ELEGIVEL
+    assert verdict.decisions[Rq.RQ4][0] is Decision.NAO_DETERMINADO
+
+
+def test_pairs_not_measured_leave_the_a2_indeterminate_not_rejected() -> None:
+    unmeasured = StructuralMeasures(10, 10, 40, 100, 98, 200, 20, None)
+
+    verdict = evaluate_candidate(FakeEvidence(structure=unmeasured), T)
+
+    assert verdict.outcomes[Rq.RQ4]["A2"].state is CriterionState.INDETERMINADO

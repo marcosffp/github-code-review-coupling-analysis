@@ -4,7 +4,11 @@ import json
 from datetime import datetime
 from typing import Any, Final
 
-from revarq.application.funnel_v13.evidence import PullRequestHarvest, StructuralMeasures
+from revarq.application.funnel_v13.evidence import (
+    PairInputs,
+    PullRequestHarvest,
+    StructuralMeasures,
+)
 from revarq.domain.errors import ContractViolation
 from revarq.domain.models.repo_id import RepoId
 from revarq.domain.models.repository_metadata import RepositoryMetadata
@@ -129,21 +133,34 @@ _STRUCTURE_FIELDS: Final = (
     "unresolved_edges",
     "valid_pairs",
 )
-_OPTIONAL_STRUCTURE_FIELDS: Final = ("production_loc",)
+_OPTIONAL_STRUCTURE_FIELDS: Final = ("production_loc", "pair_failure")
 
 
 def encode_structure(measures: StructuralMeasures) -> str:
+    pairs = measures.pairs
     return _dump(
         {
-            name: getattr(measures, name)
-            for name in (*_STRUCTURE_FIELDS, *_OPTIONAL_STRUCTURE_FIELDS)
+            **{
+                name: getattr(measures, name)
+                for name in (*_STRUCTURE_FIELDS, *_OPTIONAL_STRUCTURE_FIELDS)
+            },
+            "pairs": None
+            if pairs is None
+            else {
+                "reviewed_by_window": list(pairs.reviewed_by_window),
+                "edges_by_snapshot": list(pairs.edges_by_snapshot),
+            },
         }
     )
 
 
 def decode_structure(payload: str) -> StructuralMeasures:
     v = _load(payload)
+    pairs = v.get("pairs")
     return StructuralMeasures(
         **{name: v[name] for name in _STRUCTURE_FIELDS},
         **{name: v.get(name) for name in _OPTIONAL_STRUCTURE_FIELDS},
+        pairs=None
+        if pairs is None
+        else PairInputs(tuple(pairs["reviewed_by_window"]), tuple(pairs["edges_by_snapshot"])),
     )

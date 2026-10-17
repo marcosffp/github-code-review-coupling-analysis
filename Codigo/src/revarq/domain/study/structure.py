@@ -13,10 +13,13 @@ __all__ = [
     "InstabilityChange",
     "between_edges",
     "boundary",
+    "churn_added",
     "churn_between",
+    "churn_total",
     "mean_instability",
     "relative_growth",
     "truncate",
+    "within_edges",
 ]
 
 type Edge = tuple[str, str]
@@ -53,6 +56,21 @@ def boundary(edges: Collection[Edge], module_of: ModuleOf) -> Mapping[str, int]:
     return dict(counts)
 
 
+def _between_sets(
+    before: Collection[Edge],
+    after: Collection[Edge],
+    module: str,
+    module_of: ModuleOf,
+    renames: Mapping[str, str] | None,
+) -> tuple[set[Edge], set[Edge]]:
+    """As arestas ``entre`` com origem no módulo antes (já com as renomeações) e depois."""
+    moved = renames or {}
+    renamed = {(moved.get(s, s), moved.get(t, t)) for s, t in before}
+    old = {e for e in between_edges(renamed, module_of) if module_of(e[0]) == module}
+    new = {e for e in between_edges(after, module_of) if module_of(e[0]) == module}
+    return old, new
+
+
 def churn_between(
     before: Collection[Edge],
     after: Collection[Edge],
@@ -64,11 +82,46 @@ def churn_between(
     arquivos do módulo ``m``, depois de mapear as renomeações (``git diff -M``, 50%) de ``a`` para
     ``b``. ``module_of`` é o layout congelado do snapshot final.
     """
+    old, new = _between_sets(before, after, module, module_of, renames)
+    return len(old ^ new)
+
+
+def churn_added(
+    before: Collection[Edge],
+    after: Collection[Edge],
+    module: str,
+    module_of: ModuleOf,
+    renames: Mapping[str, str] | None = None,
+) -> int:
+    """Metade do ``churn_entre`` que cria acoplamento: as arestas ``entre`` com origem no módulo que
+    existem em ``b`` e não existiam em ``a``. ``churn_entre`` = adicionadas + removidas."""
+    old, new = _between_sets(before, after, module, module_of, renames)
+    return len(new - old)
+
+
+def within_edges(edges: Iterable[Edge], module_of: ModuleOf) -> frozenset[Edge]:
+    """As arestas ``dentro``: origem e destino no mesmo módulo."""
+    kept: set[Edge] = set()
+    for source, target in edges:
+        a, b = module_of(source), module_of(target)
+        if a is not None and a == b:
+            kept.add((source, target))
+    return frozenset(kept)
+
+
+def churn_total(
+    before: Collection[Edge],
+    after: Collection[Edge],
+    module: str,
+    module_of: ModuleOf,
+    renames: Mapping[str, str] | None = None,
+) -> int:
+    """``churn_total(m, a→b)``: o ``churn_entre`` mais o das arestas ``dentro`` do módulo."""
     moved = renames or {}
     renamed = {(moved.get(s, s), moved.get(t, t)) for s, t in before}
-    old = {e for e in between_edges(renamed, module_of) if module_of(e[0]) == module}
-    new = {e for e in between_edges(after, module_of) if module_of(e[0]) == module}
-    return len(old ^ new)
+    old = {e for e in within_edges(renamed, module_of) if module_of(e[0]) == module}
+    new = {e for e in within_edges(after, module_of) if module_of(e[0]) == module}
+    return churn_between(before, after, module, module_of, renames) + len(old ^ new)
 
 
 def relative_growth(edges_before: int, edges_after: int) -> float | None:

@@ -24,6 +24,7 @@ dev = [
 
 [project.scripts]
 revarq-monitor = "revarq.cli.monitor:main"
+revarq-freeze-config = "revarq.cli.freeze_config:main"
 revarq-preflight = "revarq.cli.preflight:main"
 revarq-select-repos = "revarq.cli.select_repos:main"
 revarq-collect-releases = "revarq.cli.collect_releases:main"
@@ -37,6 +38,7 @@ revarq-validate = "revarq.cli.validate:main"
 revarq-consolidate = "revarq.cli.consolidate:main"
 revarq-check-prefix = "revarq.cli.check_prefix:main"
 revarq-compute-metrics = "revarq.cli.compute_metrics:main"
+revarq-compute-study-metrics = "revarq.cli.compute_study_metrics:main"
 revarq-analyze = "revarq.cli.analyze:main"
 revarq-export-csv = "revarq.cli.export_csv:main"
 revarq-define-modules = "revarq.cli.define_modules:main"

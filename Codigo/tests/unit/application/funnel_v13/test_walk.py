@@ -16,7 +16,7 @@ from revarq.application.funnel_v13.walk import (
 )
 from revarq.application.lane_scheduler import LaneScheduler
 from revarq.application.stage_options import StageOptions
-from revarq.domain.errors import TokenUnavailable
+from revarq.domain.errors import ContractViolation, TokenUnavailable
 from revarq.domain.funnel.eligibility import REQUIRED_CRITERIA, decide
 from revarq.domain.funnel.global_order import global_order
 from revarq.domain.funnel.records import CriterionEvaluationRecord, FunnelDecisionRecord
@@ -25,6 +25,7 @@ from revarq.domain.models.language import Language
 from revarq.domain.models.member import Member
 from revarq.domain.models.repo_id import RepoId
 from revarq.domain.models.repository_record import RepositoryRecord
+from revarq.domain.models.run_stamp import UNKNOWN_STAMP, RunStamp
 from revarq.domain.rules.hash_partition import hash_slot, split_by_hash
 from revarq.domain.rules.round_robin import split_round_robin
 from tests.fakes.fake_clock import FakeClock
@@ -51,7 +52,11 @@ def _verdict(state: CriterionState) -> CandidateVerdict:
 
 class _Harness:
     def __init__(
-        self, states: Mapping[str, list[CriterionState]], target: int, split: Split | None = None
+        self,
+        states: Mapping[str, list[CriterionState]],
+        target: int,
+        split: Split | None = None,
+        stamp: RunStamp = UNKNOWN_STAMP,
     ) -> None:
         self.calls: list[str] = []
         self.states = {name: list(items) for name, items in states.items()}
@@ -79,6 +84,7 @@ class _Harness:
             members=_MEMBERS,
             now=clock.now,
             split=split_round_robin if split is None else split,
+            stamp=stamp,
         )
 
     def _evaluate(self, repo: RepoId, language: Language) -> CandidateVerdict:
@@ -190,6 +196,29 @@ def test_a_second_run_does_not_evaluate_again_what_was_decided() -> None:
     harness.run()
 
     assert harness.calls == first
+
+
+def _stamp(digest: str) -> RunStamp:
+    return RunStamp("exec", "run", "abc123", True, digest)
+
+
+def test_resuming_a_data_folder_saved_under_another_configuration_is_refused() -> None:
+    harness = _Harness(_all(CriterionState.PASSA, 6), target=3, stamp=_stamp("hash-antigo"))
+    harness.run()
+    resumed = _Harness(_all(CriterionState.PASSA, 6), target=3, stamp=_stamp("hash-novo"))
+    resumed.decisions.overwrite(harness.decisions.read_all())
+
+    with pytest.raises(ContractViolation, match="different configurations"):
+        resumed.run()
+
+    assert resumed.calls == []  # nada foi avaliado com o critério novo sobre o dado velho
+
+
+def test_resuming_under_the_same_configuration_is_allowed() -> None:
+    harness = _Harness(_all(CriterionState.PASSA, 6), target=3, stamp=_stamp("hash"))
+    harness.run()
+
+    harness.run()
 
 
 def test_the_target_must_be_positive() -> None:
@@ -327,3 +356,17 @@ def test_with_lanes_the_roster_is_the_same_as_the_serial_one() -> None:
     lanes.walk.run(StageOptions(jobs=2))
 
     assert lanes.roster() == serial.roster()
+
+
+def test_the_final_pass_also_runs_on_the_lanes_and_evaluates_each_retry_once() -> None:
+    harness = _LaneHarness(target=4, exhaust_first=False)
+    flaky = [repo.name for repo in _ordered(12)[:3]]  # três falhas seguidas: abaixo do fail-fast
+    for name in flaky:
+        harness.states[name] = [CriterionState.FALHA, CriterionState.PASSA]
+
+    harness.walk.run(StageOptions(jobs=2))
+
+    # `bound_token()` exige pista: um passe final serial falharia aqui
+    assert sorted(name for name in harness.calls if name in flaky) == sorted(flaky * 2)
+    assert harness.roster() == {repo.name for repo in _ordered(12)[:4]}
+    assert all(token is not None for token in harness.tokens_used)

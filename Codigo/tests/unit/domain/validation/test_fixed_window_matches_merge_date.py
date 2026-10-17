@@ -4,6 +4,7 @@ from typing import Any
 from revarq.domain.models.pull_request_record import PullRequestRecord
 from revarq.domain.models.window_index import WindowIndex
 from revarq.domain.rules.fixed_window_grid import FixedWindowGrid
+from revarq.domain.study.calendar import STUDY_CALENDAR as CAL
 from revarq.domain.validation.fixed_window_matches_merge_date import FixedWindowMatchesMergeDate
 from tests.fakes.contract_builders import dataset, pull_request_record
 
@@ -71,3 +72,22 @@ def test_offset_instants_are_compared_in_utc() -> None:
     local = datetime(2024, 3, 31, 21, 0, tzinfo=timezone(timedelta(hours=-3)))  # = _END
 
     assert _check(_pr(1, local, fixed_window=3)) == []
+
+
+def test_the_v13_calendar_checks_the_90_day_windows_and_accepts_the_41_day_remainder() -> None:
+    inside = CAL.bounds(3)[0] + timedelta(days=1)
+    remainder = CAL.remainder_bounds()[0] + timedelta(days=2)
+
+    def check(*prs: PullRequestRecord) -> list[str]:
+        rule = FixedWindowMatchesMergeDate(CAL, allow_unwindowed=True)
+        return [f"{v.key}: {v.message}" for v in rule.check(dataset(pull_requests=prs))]
+
+    assert check(_pr(1, inside, fixed_window=3, window=None)) == []
+    assert check(_pr(2, remainder, fixed_window=None, window=None)) == []  # sem janela, é legítimo
+    assert check(_pr(3, inside, fixed_window=4, window=None)) == [
+        "o__r#3: fixed window is W04, the grid gives W03"
+    ]
+    # a grade antiga continua exigindo ao menos uma janela
+    assert FixedWindowMatchesMergeDate(CAL).check(
+        dataset(pull_requests=[_pr(4, remainder, fixed_window=None, window=None)])
+    )

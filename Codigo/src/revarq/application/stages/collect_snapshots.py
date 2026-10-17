@@ -10,7 +10,7 @@ from revarq.domain.errors import ContractViolation
 from revarq.domain.models.repo_id import RepoId
 from revarq.domain.models.repository_record import RepositoryRecord
 from revarq.domain.models.snapshot_record import SnapshotRecord
-from revarq.domain.rules.fixed_window_grid import FixedWindowGrid
+from revarq.domain.rules.snapshot_plan import SnapshotPlan
 from revarq.ports.progress_store import ProgressStore
 from revarq.ports.run_logger import RunLogger
 from revarq.ports.snapshot_source import WindowCommitSource
@@ -50,7 +50,7 @@ class CollectSnapshots:
         *,
         roster_reader: RecordReader[RepositoryRecord],
         source: WindowCommitSource,
-        grid: FixedWindowGrid,
+        grid: SnapshotPlan,
         writer: RecordWriter[SnapshotRecord],
         progress: ProgressStore,
         logger: RunLogger,

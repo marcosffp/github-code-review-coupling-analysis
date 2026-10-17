@@ -7,6 +7,7 @@ from revarq.adapters.github.http.http_client import HttpClient
 from revarq.adapters.github.http.http_types import HttpRequest, HttpResponse
 from revarq.domain.errors import (
     ConfigurationError,
+    FailFastAbort,
     PermanentError,
     RepositoryUnavailable,
     TransientError,
@@ -18,6 +19,8 @@ _UNAUTHORIZED: Final = 401
 _CLIENT_ERROR_FLOOR: Final = 400
 _SERVER_ERROR_FLOOR: Final = 500
 _SUCCESS_STATUS: Final = 200
+_EXPECTED_CLIENT_ERRORS: Final = frozenset({403, 404, 410, 429, 451})
+"""Respostas 4xx que têm tratamento próprio (permissão, repositório ausente, limite)."""
 _TRANSIENT_TYPES: Final = frozenset({"RATE_LIMITED", "TIMEOUT", "INTERNAL"})
 
 
@@ -27,6 +30,12 @@ def _check_status(response: HttpResponse) -> None:
         raise ConfigurationError("GitHub rejected the token")
     if status >= _SERVER_ERROR_FLOOR:
         raise TransientError(f"GitHub GraphQL server error (HTTP {status})")
+    if (
+        _CLIENT_ERROR_FLOOR <= status < _SERVER_ERROR_FLOOR
+        and status not in _EXPECTED_CLIENT_ERRORS
+    ):
+        # 400, 422 e afins: a consulta ou o pedido está errado, o que repetir não conserta (3.9)
+        raise FailFastAbort(f"GitHub GraphQL: unexpected HTTP {status}; the request is malformed")
     if status != _SUCCESS_STATUS:
         kind = "client error" if status >= _CLIENT_ERROR_FLOOR else "unexpected status"
         raise PermanentError(f"GitHub GraphQL {kind} (HTTP {status})")

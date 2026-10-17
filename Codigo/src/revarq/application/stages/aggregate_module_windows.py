@@ -77,7 +77,9 @@ class AggregateModuleWindows:
         *,
         progress: ProgressStore,
         logger: RunLogger,
+        pr_window_offset: int = 0,
     ) -> None:
+        self._pr_window_offset = pr_window_offset
         self._inputs = inputs
         self._writer = writer
         self._progress = progress
@@ -139,6 +141,7 @@ class AggregateModuleWindows:
                     data.edges,
                     pull_requests=data.pull_requests,
                     pr_edges=data.pr_edges,
+                    pr_window_offset=self._pr_window_offset,
                 )
             except ContractViolation as violation:
                 raise ContractViolation(f"{violation}; {_HINT}") from violation

@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 import pytest
 
 from revarq.application.stages.check_prefix import CheckPrefix
@@ -48,3 +50,14 @@ def test_without_funnel_decisions_there_is_nothing_to_check() -> None:
     stage.run()
 
     assert logger.infos == []
+
+
+def test_a_member_collected_under_another_configuration_makes_the_stage_refuse() -> None:
+    rows = {
+        Member.P1: InMemoryRecords([replace(_record(1), config_hash="aaaa")]),
+        Member.P2: InMemoryRecords([replace(_record(2), config_hash="bbbb")]),
+    }
+    stage = CheckPrefix((Member.P1, Member.P2), lambda m: rows[m], 2, FakeRunLogger())
+
+    with pytest.raises(ContractViolation, match="different configurations"):
+        stage.run()

@@ -4,6 +4,7 @@ from revarq.adapters.github.graphql.graphql_client import GraphQLClient
 from revarq.adapters.github.http.http_types import HttpResponse
 from revarq.domain.errors import (
     ConfigurationError,
+    FailFastAbort,
     PermanentError,
     RepositoryUnavailable,
     TransientError,
@@ -39,7 +40,7 @@ def test_401_is_configuration_error() -> None:
         _execute(json_response({"message": "Bad credentials"}, status=401))
 
 
-@pytest.mark.parametrize("status", [400, 403, 404, 410, 422])
+@pytest.mark.parametrize("status", [403, 404, 410])
 def test_other_4xx_is_permanent_error_with_status(status: int) -> None:
     with pytest.raises(PermanentError, match=str(status)):
         _execute(json_response({"message": "nope"}, status=status))
@@ -160,3 +161,9 @@ def test_missing_data_is_permanent_error(body: dict[str, object]) -> None:
 def test_non_json_body_is_permanent_error() -> None:
     with pytest.raises(PermanentError):
         _execute(HttpResponse(200, {}, b"<html>"))
+
+
+@pytest.mark.parametrize("status", [400, 422])
+def test_a_malformed_query_aborts_the_stage(status: int) -> None:
+    with pytest.raises(FailFastAbort, match=str(status)):
+        _execute(json_response({"message": "nope"}, status=status))

@@ -28,7 +28,8 @@ Um PR toca o módulo se altera pelo menos um arquivo de produção sob o prefixo
 
 - `I` por módulo: o S1 da RQ2 usa o total de módulos do layout, não o de módulos com `I` calculado.
 - Cobertura de parse do Python: razão de arquivos com import interno que têm ao menos uma aresta de saída.
-- A2 (pares válidos) só existe depois dos 14 snapshots; no funil é `INDETERMINADO` até lá.
+- A2 (pares válidos) é medido com os 14 snapshots intermediários para quem passou nos demais critérios da RQ4 (`PASSA` ou `REPROVA`); `INDETERMINADO` só se a medição ainda não rodou.
+- A análise da RQ2 usa módulos com SAR encolhido (3 PRs ou mais no período) **e** `I`; o `A_RQ2` do funil é, portanto, um limite superior do N analisável (pendência P-1 do documento v1.3, 13.6).
 
 ## Decisão que continua em aberto
 

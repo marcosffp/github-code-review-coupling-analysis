@@ -207,3 +207,61 @@ def test_a_failed_unit_is_reported_as_failed_not_retried() -> None:
 
     assert scheduler.run(["u"], execute) == {"u": False}
     assert calls == ["u"]
+
+
+def test_a_unit_that_always_trips_the_limit_is_given_up_while_the_others_finish() -> None:
+    scheduler, _, clock, _, logger = _scheduler(["a", "b"])
+    attempts = {"poison": 0}
+
+    def execute(unit: str) -> bool:
+        if unit == "poison":
+            attempts["poison"] += 1
+            raise TokenUnavailable(
+                "t",
+                "secondary rate limit",
+                clock.now() + timedelta(seconds=5),
+                after_request=True,
+            )
+        return True
+
+    results = scheduler.run(["poison", *[f"u{i}" for i in range(6)]], execute)
+
+    assert results["poison"] is False
+    assert all(results[f"u{i}"] for i in range(6))
+    assert attempts["poison"] <= 12  # MAX_HANDBACKS + folga: não insiste para sempre
+    assert any("given up" in reason for _, reason in logger.failures)
+
+
+def test_a_quota_wide_outage_never_counts_as_a_poison_unit() -> None:
+    scheduler, _, clock, _, _ = _scheduler(["a"])
+    calls = {"n": 0}
+
+    def execute(unit: str) -> bool:
+        calls["n"] += 1
+        if calls["n"] <= 30:  # 30 recusas seguidas, nenhuma outra unidade terminou
+            raise TokenUnavailable("t", "limit", clock.now() + timedelta(seconds=5))
+        return True
+
+    assert scheduler.run(["u"], execute) == {"u": True}
+
+
+def test_a_lane_parked_for_the_hour_hands_the_work_to_a_standby_lane() -> None:
+    scheduler, pool, clock, _, logger = _scheduler(["a", "b"], max_lanes=1)
+    state = {"first": True}
+    ran_on: dict[str, str | None] = {}
+
+    def execute(unit: str) -> bool:
+        token = pool.bound_token()
+        if state["first"]:
+            state["first"] = False
+            assert token is not None
+            pool.cool(token, clock.now() + timedelta(hours=1), "graphql points limit exhausted")
+            raise TokenUnavailable("a", "exhausted", clock.now() + timedelta(hours=1))
+        ran_on[unit] = token
+        return True
+
+    results = scheduler.run(["u1", "u2"], execute)
+
+    assert results == {"u1": True, "u2": True}
+    assert "b" in ran_on.values()
+    assert any("takes over a parked lane" in line for line in logger.infos)

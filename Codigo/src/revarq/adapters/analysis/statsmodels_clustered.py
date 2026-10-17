@@ -90,6 +90,33 @@ class StatsmodelsClusteredRegression:
             return _failure(problem, "separation", "logit response has a single class")
         return _fit(problem, _fit_logit)
 
+    def wild_cluster_score_pvalue(  # noqa: PLR0913, PLR0917 - o ajuste e a semente do sorteio
+        self,
+        y: Sequence[float],
+        predictors: Mapping[str, Sequence[float | str]],
+        clusters: Sequence[str],
+        term: str,
+        replicates: int,
+        seed: int,
+    ) -> float | None:
+        """p do ``term`` da logística pelo *wild cluster bootstrap* de escore (restrito).
+
+        Ajusta a logística sem o termo, forma o escore do termo (resíduo ``y - p0`` vezes o termo
+        já ortogonalizado às demais colunas, com os pesos ``p0 (1 - p0)``), soma por repositório e
+        sorteia pesos de Rademacher por repositório. A estatística é ``soma(w_g u_g) / raiz(soma
+        u_g²)`` e o p é a fração das reamostragens com ``|t*| >= |t|``. É o teste que se usa com
+        poucos repositórios, onde o erro padrão agrupado é otimista. ``None`` se o termo não existe,
+        o ajuste restrito falha ou o escore não varia.
+        """
+        if any(value not in (0, 1) for value in y):
+            raise ContractViolation("logit response must contain only 0 and 1")
+        problem = _prepare("logit", y, predictors, clusters)
+        if isinstance(problem, RegressionFit) or term not in problem.design.columns:
+            return None
+        if len(set(y)) == 1:  # uma classe só: não há o que testar
+            return None
+        return _wild_score_p(problem, term, replicates, seed)
+
 
 def _prepare(
     kind: RegressionKind,
@@ -241,3 +268,25 @@ def _term(
         coefficient + margin,
         p_value,
     )
+
+
+def _wild_score_p(problem: _Problem, term: str, replicates: int, seed: int) -> float | None:
+    restricted = problem.design.drop(columns=[term]).to_numpy(dtype=float)
+    x = problem.design[term].to_numpy(dtype=float)
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            p0 = sm.Logit(problem.y, restricted).fit(disp=0, maxiter=_MAX_ITERATIONS).predict()
+    except (PerfectSeparationError, numpy.linalg.LinAlgError, ValueError):
+        return None
+    weight = numpy.sqrt(p0 * (1 - p0))
+    beta = numpy.linalg.lstsq(restricted * weight[:, None], x * weight, rcond=None)[0]
+    score = (problem.y - p0) * (x - restricted @ beta)
+    by_cluster = numpy.bincount(problem.codes, weights=score)
+    scale = float(numpy.sqrt(numpy.sum(by_cluster**2)))
+    if scale <= 0:
+        return None
+    observed = abs(float(by_cluster.sum())) / scale
+    signs = numpy.random.default_rng(seed).choice([-1.0, 1.0], size=(replicates, len(by_cluster)))
+    extreme = numpy.abs(signs @ by_cluster) / scale >= observed - 1e-12
+    return float((1 + extreme.sum()) / (replicates + 1))

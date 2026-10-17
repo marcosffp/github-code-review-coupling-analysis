@@ -24,7 +24,8 @@ class StampFields(TypedDict):
 class RunStamp:
     """``execution_id`` identifica a coleta inteira (sobrevive a reinícios); ``run_id``, este
     processo. ``commit_revarq`` e ``tree_clean`` dizem qual código rodou e se havia alteração
-    fora do commit; ``config_hash`` é o SHA-256 do ``revarq.toml``."""
+    fora do commit; ``config_hash`` é o SHA-256 dos parâmetros científicos do ``revarq.toml``
+    (``config.fingerprint``)."""
 
     execution_id: str = UNKNOWN
     run_id: str = UNKNOWN

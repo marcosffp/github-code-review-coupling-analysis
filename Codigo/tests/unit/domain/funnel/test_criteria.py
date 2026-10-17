@@ -82,3 +82,12 @@ def test_thresholds_reject_inconsistent_values() -> None:
         FunnelV13Thresholds(min_human_prs_rq1=40)
     with pytest.raises(ContractViolation):
         FunnelV13Thresholds(min_parsed_ratio=1.5)
+
+
+def test_a_ratio_just_below_the_threshold_is_not_rounded_up_to_pass() -> None:
+    assert evaluate_a3(94_996, 100_000, T).state is CriterionState.REPROVA  # 94,996% < 95%
+    assert evaluate_a3(95_000, 100_000, T).state is CriterionState.PASSA
+    almost = ExtractionCoverage(100_000, 89_996, 100_000, 0)  # 89,996% < 90%
+    assert evaluate_s2(almost, T).state is CriterionState.REPROVA
+    unresolved = ExtractionCoverage(100_000, 100_000, 100_000, 50_004)  # 50,004% > 50%
+    assert evaluate_s2(unresolved, T).state is CriterionState.REPROVA

@@ -77,13 +77,23 @@ from revarq.adapters.storage.schemas.release_metrics import RELEASE_METRICS_SCHE
 from revarq.adapters.storage.schemas.releases import RELEASES_SCHEMA
 from revarq.adapters.storage.schemas.repos import REPOS_SCHEMA
 from revarq.adapters.storage.schemas.snapshot_edges import (
+    SNAPSHOT_COVERAGE_SCHEMA,
     SNAPSHOT_EDGES_SCHEMA,
     SNAPSHOT_MODULES_SCHEMA,
     UNRESOLVED_IMPORTS_SCHEMA,
 )
 from revarq.adapters.storage.schemas.snapshots import SNAPSHOTS_SCHEMA
+from revarq.adapters.storage.schemas.study_metrics import (
+    MODULE_PAIR_SCHEMA,
+    MODULE_TOTAL_SCHEMA,
+    RELIABILITY_SCHEMA,
+    REPOSITORY_REVIEW_SCHEMA,
+    REPOSITORY_WINDOW_SCHEMA,
+    STUDY_PULL_REQUEST_SCHEMA,
+)
 from revarq.adapters.storage.snapshot_graph_store import StorageSnapshotGraphStore
 from revarq.adapters.storage.study_analysis_loader import StudyAnalysisLoader
+from revarq.adapters.storage.study_v13_loader import StudyV13Loader
 from revarq.adapters.synchronized import (
     SynchronizedProgressStore,
     SynchronizedRecordReader,
@@ -106,7 +116,12 @@ from revarq.application.funnel_v13.evidence import (
 from revarq.application.funnel_v13.fail_fast import FailFastGuard
 from revarq.application.funnel_v13.guarded import DiscardGuardEvidence
 from revarq.application.funnel_v13.instrumented import InstrumentedEvidence
-from revarq.application.funnel_v13.ledger import EvidenceLedger, RecordingEvidence
+from revarq.application.funnel_v13.ledger import (
+    EvidenceLedger,
+    RecordingEvidence,
+    recorded_metadata,
+    recorded_structures,
+)
 from revarq.application.funnel_v13.monitoring import MonitoringReport, build_report
 from revarq.application.funnel_v13.walk import (
     CandidateLists,
@@ -127,6 +142,10 @@ from revarq.application.selection.candidate_list import CandidateListBuilder, ca
 from revarq.application.selection.candidate_structure import CandidateStructureAssessor
 from revarq.application.selection.draw import DrawRepositories
 from revarq.application.selection.github_evidence import GitHubEvidence
+from revarq.application.selection.intermediate_snapshots import (
+    IntermediateSnapshots,
+    PairCompleter,
+)
 from revarq.application.selection.selection_criteria import selection_criteria
 from revarq.application.selection.structure_measurer import StructureMeasurer
 from revarq.application.snapshot_source import SnapshotSource
@@ -151,6 +170,12 @@ from revarq.application.stages.compute_metrics import (
     SarMetricsOutputs,
     SarMetricsSetup,
 )
+from revarq.application.stages.compute_study_metrics import (
+    ComputeStudyMetrics,
+    StudyMetricsInputs,
+    StudyMetricsOutputs,
+    StudyMetricsRules,
+)
 from revarq.application.stages.consolidate import Consolidate
 from revarq.application.stages.define_modules import DefineModules
 from revarq.application.stages.export_csv import ExportCsv
@@ -160,6 +185,7 @@ from revarq.application.stages.extract_snapshot_edges import ExtractSnapshotEdge
 from revarq.application.stages.select_repositories import EvaluateCandidates, SelectRepositories
 from revarq.application.stages.validate_data import ExtractabilityOutput, ValidateData
 from revarq.application.stages.validate_diff_local import ValidateDiffLocal
+from revarq.application.study_structure import StudyStructureInputs
 from revarq.application.unit_of_work import RunSummary
 from revarq.config.app_config import AUTO, AppConfig
 from revarq.config.data_paths import DataPaths
@@ -167,14 +193,17 @@ from revarq.config.selection_config import SelectionMode
 from revarq.domain.criteria.criterion import RepositoryCriterion
 from revarq.domain.criteria.repository_evidence import RepositoryEvidence
 from revarq.domain.errors import ConfigurationError, RevarqError
+from revarq.domain.funnel.records import FunnelDecisionRecord
 from revarq.domain.models.invariants import MAX_JOBS, MIN_JOBS
 from revarq.domain.models.language import Language
 from revarq.domain.models.member import Member
 from revarq.domain.models.progress_status import ProgressStatus
 from revarq.domain.models.pull_request import PullRequest
 from revarq.domain.models.repo_id import RepoId
+from revarq.domain.models.repository_metadata import RepositoryMetadata
 from revarq.domain.models.run_metadata import HttpActivity
-from revarq.domain.models.run_stamp import RunStamp
+from revarq.domain.models.run_stamp import UNKNOWN_STAMP, RunStamp
+from revarq.domain.models.sha import Sha
 from revarq.domain.rules.ai_agent_detector import AiAgentDetector
 from revarq.domain.rules.bot_detector import BotDetector
 from revarq.domain.rules.fixed_window_grid import FixedWindowGrid
@@ -246,6 +275,7 @@ _CONSOLIDATED_SCHEMAS: Final[tuple[Schema[Any], ...]] = (
     DELTAS_SCHEMA,
     MODULES_SCHEMA,
     MODULE_SUMMARIES_SCHEMA,
+    SNAPSHOT_COVERAGE_SCHEMA,
     SNAPSHOT_EDGES_SCHEMA,
     UNRESOLVED_IMPORTS_SCHEMA,
     SNAPSHOT_MODULES_SCHEMA,
@@ -289,6 +319,7 @@ class ContainerOverrides:
     snapshot_index: LastSnapshotIndex | None = None
     environment: RunEnvironmentProbe | None = None
     structure_assessor: StructureAssessor | None = None
+    pair_completer: PairCompleter | None = None
     accounts: Mapping[str, str] | None = None
 
 
@@ -302,6 +333,11 @@ def _synchronized_writer[R](writer: RecordWriter[R]) -> RecordWriter[R]:
 
 def _chosen[T](override: T | None, build: Callable[[], T]) -> T:
     return override if override is not None else build()
+
+
+def _known_hash(digest: str) -> str | None:
+    """O hash da configuração atual, ou ``None`` se o ``AppConfig`` não veio de um arquivo."""
+    return None if digest == UNKNOWN_STAMP.config_hash else digest
 
 
 class Container:
@@ -657,12 +693,29 @@ class Container:
 
         slots = self._structure_slots
 
+        intermediates = _chosen(
+            self._overrides.pair_completer,
+            lambda: IntermediateSnapshots(
+                commits=window_commits,
+                checkout=self.checkout,
+                layouts=FrozenLayoutFactory().for_language,
+                extractors=self.snapshot_extractors,
+                thresholds=thresholds,
+                bots=self._bots,
+                ai_agents=self._ai_agents,
+            ),
+        )
+
         def measure_locally(
-            measurer: StructureMeasurer, prs: tuple[PullRequest, ...]
+            measurer: StructureMeasurer,
+            prs: tuple[PullRequest, ...],
+            repo: RepoId,
+            language: Language,
         ) -> StructuralMeasures:
             # clone e parse gastam disco e CPU: poucos por vez, qualquer que seja o nº de threads
             with slots:
-                return structural_from_assessment(measurer.measure(prs))
+                final = structural_from_assessment(measurer.measure(prs))
+                return intermediates.complete(repo, language, final, prs)
 
         def evaluate(repo: RepoId, language: Language) -> CandidateVerdict:
             measurer = StructureMeasurer(
@@ -675,7 +728,7 @@ class Container:
                 pull_requests,
                 self._bots,
                 self._ai_agents,
-                lambda prs: measure_locally(measurer, prs),
+                lambda prs: measure_locally(measurer, prs, repo, language),
             )
             guarded = DiscardGuardEvidence(evidence, repo, self.activity, self._guard)
             recording = RecordingEvidence(
@@ -731,11 +784,11 @@ class Container:
         )
 
     def collect_snapshots(self) -> CollectSnapshots:
-        grid = self._config.study.grid()  # a configuração é conferida antes dos tokens
+        plan = self._config.study.snapshot_plan()  # a configuração é conferida antes dos tokens
         return CollectSnapshots(
             roster_reader=self._reader(REPOS_SCHEMA),
             source=self._window_commit_source,
-            grid=grid,
+            grid=plan,
             writer=self._writer(SNAPSHOTS_SCHEMA),
             progress=self.progress,
             logger=self.logger,
@@ -777,7 +830,7 @@ class Container:
             logger=self.logger,
             search_tally=self.search_tally,
             qc_store=self._qc_store,
-            grid=study.configured_grid(),
+            grid=study.collection_windows(),
             large_pr_files=study.large_pr_files,
         )
 
@@ -857,6 +910,8 @@ class Container:
             self._writer(MODULE_WINDOWS_SCHEMA),
             progress=self.progress,
             logger=self.logger,
+            # no calendário v1.3 o snapshot w é o S_{w-1}: fim da janela de PRs w - 1
+            pr_window_offset=1 if self._config.study.snapshot_grid == "calendar" else 0,
         )
 
     def extract_pr_edges(self) -> ExtractPrEdges:
@@ -904,6 +959,8 @@ class Container:
                 self._config.study.configured_grid(),
                 self._config.study.unresolved_ratio_max,
                 self._config.study.diff_local_min_agreement,
+                self._config.study.configured_snapshot_plan(),
+                self._config.study.pr_windows(),
             ),
             report_writer(self.paths.validation_report(member)),
             justifications_reader(self.paths.justifications(member)),
@@ -932,6 +989,7 @@ class Container:
             self._config.selection.target_approved,
             self.logger,
             self._slice_size,
+            config_hash=_known_hash(self._config.config_hash),
         )
 
     def _slice_size(self, member: Member) -> int | None:
@@ -967,6 +1025,88 @@ class Container:
             ),
         )
         return ComputeMetrics(inputs, outputs, self._sar_setup())
+
+    def compute_study_metrics(self) -> ComputeStudyMetrics:
+        """As métricas v1.3 (DR, TI, AR, NR, SAR ponderado, ``x_k``, confiabilidade)."""
+        config = self._config
+
+        def reader[R](schema: Schema[R]) -> RecordReader[R]:
+            return _synchronized_reader(self.storage.reader(schema, CONSOLIDATED_SUFFIX))
+
+        def writer[R](schema: Schema[R]) -> RecordWriter[R]:
+            return _synchronized_writer(self.storage.writer(schema, CONSOLIDATED_SUFFIX))
+
+        def decisions() -> list[FunnelDecisionRecord]:
+            return [
+                record
+                for member in config.run.members
+                for record in self.storage.reader(
+                    CANDIDATE_DECISION_SCHEMA, member.value
+                ).read_all()
+            ]
+
+        def renames(repo: RepoId, before: Sha, after: Sha) -> dict[str, str]:
+            """Caminho antigo -> novo entre dois snapshots, pelo ``git diff -M`` do clone."""
+            root = self.checkout.checkout(repo, after)
+            found = self._rename_resolver.renames(root, before.value, after.value)
+            return {old: new for new, old in found.items()}
+
+        def metadata() -> dict[RepoId, RepositoryMetadata]:
+            rows = [
+                row
+                for member in config.run.members
+                for row in self.storage.reader(RAW_EVIDENCE_SCHEMA, member.value).read_all()
+            ]
+            return recorded_metadata(rows)
+
+        def structures() -> dict[RepoId, StructuralMeasures]:
+            rows = [
+                row
+                for member in config.run.members
+                for row in self.storage.reader(RAW_EVIDENCE_SCHEMA, member.value).read_all()
+            ]
+            return recorded_structures(rows)
+
+        return ComputeStudyMetrics(
+            StudyMetricsInputs(
+                repositories=reader(REPOS_SCHEMA),
+                pull_requests=reader(PULL_REQUESTS_SCHEMA),
+                files=reader(PULL_REQUEST_FILES_SCHEMA),
+                reviews=reader(REVIEWS_SCHEMA),
+                inline_comments=reader(INLINE_COMMENTS_SCHEMA),
+                conversation_comments=reader(CONVERSATION_COMMENTS_SCHEMA),
+                commits=reader(PULL_REQUEST_COMMITS_SCHEMA),
+                decisions=decisions,
+                structures=structures,
+                snapshots=StudyStructureInputs(
+                    snapshots=reader(SNAPSHOTS_SCHEMA),
+                    edges=reader(SNAPSHOT_EDGES_SCHEMA),
+                    modules=reader(SNAPSHOT_MODULES_SCHEMA),
+                    coverage=reader(SNAPSHOT_COVERAGE_SCHEMA),
+                    renames=renames,
+                ),
+                layouts=StorageFrozenLayoutSource(reader(MODULES_SCHEMA)),
+                metadata=metadata,
+            ),
+            StudyMetricsOutputs(
+                repositories=writer(REPOSITORY_REVIEW_SCHEMA),
+                pull_requests=writer(STUDY_PULL_REQUEST_SCHEMA),
+                windows=writer(REPOSITORY_WINDOW_SCHEMA),
+                reliability=writer(RELIABILITY_SCHEMA),
+                module_pairs=writer(MODULE_PAIR_SCHEMA),
+                module_totals=writer(MODULE_TOTAL_SCHEMA),
+            ),
+            StudyMetricsRules(
+                calendar=STUDY_CALENDAR,
+                weights=config.study.sar_weights,
+                n_min=config.selection.thresholds.n_min,
+                bots=self._bots,
+                ai_agents=self._ai_agents,
+                min_parsed_ratio=config.selection.thresholds.min_parsed_ratio,
+            ),
+            StatsmodelsResiduals(),
+            self.logger,
+        )
 
     def _sar_setup(self) -> SarMetricsSetup | None:
         """A parte nova do ``compute-metrics``; sem ``[study].window_end`` ela é pulada."""
@@ -1031,7 +1171,13 @@ class Container:
         if self._config.study.window_end is None:
             return None
         loader = StudyAnalysisLoader(self.storage, CONSOLIDATED_SUFFIX)
-        return StudySetup(loader, statistics, self._config.analysis, self._config.run.seed)
+        return StudySetup(
+            loader,
+            statistics,
+            self._config.analysis,
+            self._config.run.seed,
+            StudyV13Loader(self.storage, CONSOLIDATED_SUFFIX),
+        )
 
     def record_run_metadata(self, stage: str, summary: RunSummary) -> None:
         """Grava em ``logs/metadados_Pn.json`` o resultado da execução da etapa (protocolo 7.11)."""
@@ -1208,8 +1354,11 @@ class Container:
         try:
             identities = probe.identify()
         except RevarqError as error:
-            self.logger.failure("accounts", f"quota stays per token: {error}")
-            return None
+            # sem saber a conta de cada token, tokens da mesma conta contariam cotas separadas e
+            # a coleta esgotaria a de verdade (decisão 8): não segue com o orçamento por token
+            raise ConfigurationError(
+                f"cannot tell which account each token belongs to: {error}"
+            ) from error
         return {
             token: identity.account_id for token, identity in zip(tokens, identities, strict=True)
         }

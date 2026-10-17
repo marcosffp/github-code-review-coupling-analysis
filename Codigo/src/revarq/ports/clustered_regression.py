@@ -35,3 +35,18 @@ class ClusteredRegression(Protocol):
         Não convergência e separação perfeita voltam em ``status``, sem exceção.
         """
         ...
+
+    def wild_cluster_score_pvalue(  # noqa: PLR0913, PLR0917 - o ajuste e a semente do sorteio
+        self,
+        y: Sequence[float],
+        predictors: Mapping[str, Sequence[float | str]],
+        clusters: Sequence[str],
+        term: str,
+        replicates: int,
+        seed: int,
+    ) -> float | None:
+        """p do ``term`` da logística pelo *wild cluster bootstrap* de escore, ou ``None``.
+
+        Para poucos repositórios (menos de 50), onde o erro padrão agrupado é otimista.
+        """
+        ...

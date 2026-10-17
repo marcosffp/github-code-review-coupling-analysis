@@ -104,7 +104,7 @@ def _inputs(**overrides: object) -> PreflightInputs:
         git_executable="git",
         node_executable="node",
         uv_executable="uv",
-        registry={},
+        registry={"100": Member.P1},
     )
     return replace(base, **overrides)  # type: ignore[arg-type]
 
@@ -172,6 +172,20 @@ def test_a_changed_config_hash_fails_against_the_frozen_one() -> None:
 def test_an_account_owned_by_another_member_fails() -> None:
     inputs = _inputs(registry={"100": Member.P2})
     assert "belongs to P2" in _failed(_preflight(inputs))["accounts"]
+
+
+def test_an_account_missing_from_the_registry_fails_with_the_line_to_add() -> None:
+    inputs = _inputs(registry={"999": Member.P2})
+
+    assert "add the line(s): P1,100" in _failed(_preflight(inputs))["accounts"]
+
+
+def test_without_a_usable_registry_the_accounts_check_fails_instead_of_passing() -> None:
+    problem = "preflight.accounts_registry is not configured"
+
+    failed = _failed(_preflight(_inputs(registry={}, registry_problem=problem)))
+
+    assert failed["accounts"] == problem
 
 
 def test_tokens_of_one_account_pass_but_are_reported_as_shared_quota() -> None:

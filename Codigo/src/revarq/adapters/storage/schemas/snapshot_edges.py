@@ -7,11 +7,17 @@ from revarq.adapters.storage.codecs.shared import INTEGER, JSON_TEXT_LIST, REPO_
 from revarq.adapters.storage.column import Column
 from revarq.adapters.storage.schema import Schema
 from revarq.domain.models.import_edges import UnresolvedKind
+from revarq.domain.models.snapshot_coverage_record import SnapshotCoverageRecord
 from revarq.domain.models.snapshot_edge_record import SnapshotEdgeKind, SnapshotEdgeRecord
 from revarq.domain.models.snapshot_module_record import SnapshotModuleRecord
 from revarq.domain.models.unresolved_import_record import UnresolvedImportRecord
 
-__all__ = ["SNAPSHOT_EDGES_SCHEMA", "SNAPSHOT_MODULES_SCHEMA", "UNRESOLVED_IMPORTS_SCHEMA"]
+__all__ = [
+    "SNAPSHOT_COVERAGE_SCHEMA",
+    "SNAPSHOT_EDGES_SCHEMA",
+    "SNAPSHOT_MODULES_SCHEMA",
+    "UNRESOLVED_IMPORTS_SCHEMA",
+]
 
 SNAPSHOT_EDGES_SCHEMA: Final = Schema(
     name="arestas_snapshot",
@@ -55,4 +61,17 @@ SNAPSHOT_MODULES_SCHEMA: Final = Schema(
         Column("n_arquivos", "file_count", INTEGER),
     ),
     key=("repo_id", "janela", "modulo"),
+)
+
+SNAPSHOT_COVERAGE_SCHEMA: Final = Schema(
+    name="snapshot_cobertura",
+    folder="dados",
+    record_type=SnapshotCoverageRecord,
+    columns=(
+        Column("repo_id", "repo_id", REPO_ID),
+        Column("janela", "window", INTEGER),
+        Column("n_arquivos_producao", "production_files", INTEGER),
+        Column("n_nao_lidos", "unparsed_files", INTEGER),
+    ),
+    key=("repo_id", "janela"),
 )

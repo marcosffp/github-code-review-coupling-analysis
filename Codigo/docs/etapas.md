@@ -2,6 +2,19 @@
 
 Esta página descreve cada uma das 11 etapas do piloto, as seis etapas da medição nova (Plano 10) e o comando de exportação: o que faz, o comando, o que lê e escreve e as decisões do plano piloto que aplica. As etapas 10 (métricas) e 11 (análise) também têm a parte do protocolo (Plano 11: SAR por ranks, tabelas `metricas_pr_sar` e `metricas_modulo_janela` e as análises RQ1 a RQ4 novas), descrita nas seções delas. Tudo aqui foi conferido no código. Voltar para o [README](../README.md). O que a coleta corrigida muda em relação ao piloto, como começar um `data_dir` novo e o que ainda está em aberto estão resumidos em [mudanças da coleta](mudancas_da_coleta.md).
 
+## Congelar a configuração (`freeze-config`)
+
+```bash
+uv run revarq-freeze-config --config revarq.toml          # só mostra os hashes
+uv run revarq-freeze-config --config revarq.toml --write  # grava em [preflight]
+```
+
+Calcula `expected_config_hash`, o SHA-256 dos **parâmetros científicos** (`run.seed` e `run.members`, `[selection]`, `[criteria]`, `[bots]`, `[study]` com os pesos do SAR e `[analysis]`), e `expected_bots_hash`, o da lista de bots e agentes de IA. Não entram no hash o integrante e a pasta de dados, o paralelismo, o GitHub, o armazenamento, as ferramentas e a seção `[preflight]`, que guarda o próprio hash; por isso o hash é o mesmo em todas as máquinas e escrevê-lo no arquivo não o muda. O mesmo hash carimba cada linha gravada (`hash_config`), e o `revarq-preflight` recusa a coleta se o do arquivo difere do congelado. A configuração pronta do estudo é o `revarq.v13.toml`.
+
+## Os scripts do fluxo v1.3
+
+`scripts/coletar.sh` (Preflight e `revarq-select-repos`, com recomeço automático), `scripts/medir.sh` (`collect-snapshots`, `define-modules` e `extract-snapshot-edges` sobre os 15 snapshots) e `scripts/fechar.sh` (`consolidate`, `compute-study-metrics`, `analyze` e `export-csv`). Veja o [README](../README.md#fluxo-da-coleta-do-documento-v13). Todos exigem `snapshot_grid = "calendar"`.
+
 ## Opções e comportamento comum
 
 Todo comando de etapa aceita as mesmas quatro opções (`revarq-export-csv` é a exceção: só `--config` e `--only ESQUEMA`, veja a seção dele):
@@ -635,6 +648,75 @@ Casos de borda do `sar_encolhido`: unidade sem PR fica vazia; unidade com 1 PR �
 
 Sem `[study].window_end`, ou sem PRs com janela fixa, a parte nova é pulada com um aviso (`modulo_janela` ou `pr_arestas` vazios pulam só a segunda tabela).
 
+## Métricas v1.3 (`compute-study-metrics`)
+
+**O que faz.** Calcula, sobre os PRs que o funil já gravou, as métricas do documento v1.3 (seções 6.3 e 7.2): DR, TI, AR e NR do repositório (RQ1), o nível de atividade de revisão (SAR, de 0 a 1) de cada PR, a exposição `x_k` do repositório em cada janela de 90 dias (RQ4) e a confiabilidade dessa exposição. Não usa releases nem a grade de 30 dias das etapas anteriores: o calendário é o `STUDY_CALENDAR` (13 janelas `[início, fim)` de 90 dias a partir de 2023-07-01 mais o resto de 41 dias, corte *as-of* em 2026-10-24T00:00Z).
+
+```bash
+uv run revarq-compute-study-metrics --config revarq.toml
+```
+
+**Lê.** Os consolidados `repos`, `pr_dados`, `pr_arquivos`, `reviews`, `comentarios_inline`, `comentarios_conversa` e `commits_pr` (rode `revarq-consolidate` antes) e `candidatos_decisao_Pn` de cada integrante, para saber quem é elegível a RQ2, RQ3 ou RQ4. Sem PRs consolidados ou sem decisões, aborta (`ContractViolation`): sem as decisões a população de ajuste dos ranks não existe e adivinhá-la mudaria o SAR. Ignora `--only` e `--force`.
+
+**Escreve** (por inteiro a cada execução; as mesmas entradas dão os mesmos bytes):
+
+| Tabela | Uma linha por | Colunas principais |
+|---|---|---|
+| `metricas_repositorio` | repositório titular | `n_prs_humanos`, `n_prs_revisados`, `dr`, `ti_horas`, `ar`, `nr` e as características da RQ1: `linhas_producao` (snapshot final), `idade_anos` (em 2026-10-24), `tem_ci` e `n_autores_prs` (autores humanos de PR no período, o proxy de contribuidores; vazias sem a evidência) |
+| `metricas_pr_v13` | PR da população de ajuste | `janela` (vazia no resto de 41 dias), `c_pr`, `i_pr`, `a_pr`, `n_pr`, `n_reviews_validos`, `rank_c/i/a/n`, `sar`, `sar_igual`, `sar_residual` |
+| `metricas_repo_janela` | repositório e janela (1 a 13) | `n_prs`, `n_prs_revisados`, `x_k` (vazio abaixo de `n_min` PRs revisados), `elegivel_rq4` |
+| `metricas_modulo_total` | módulo do layout (RQ2) | `n_prs`, `sar_medio`, `sar_encolhido` (período inteiro, 3 PRs ou mais), `i_final`, `b_final`, `n_arquivos_final` (snapshot final, vazios se ele não vale) |
+| `metricas_confiabilidade_v13` | escopo (`rq4`) | `n_unidades`, `n_observacoes`, `icc`, `tamanho_mediano`, `confiabilidade`, `veredito` |
+
+**Repositório (período inteiro, PRs de autor humano mesclados em `[2023-07-01, 2026-10-24)`).** `DR` = PRs com ao menos um review válido ÷ PRs; `TI` = mediana, em horas, de `createdAt` ao primeiro review válido; `AR` = reviews válidos ÷ PRs revisados; `NR` = revisores humanos distintos. Denominador zero é vazio (`NA`), nunca 0. **Review válido:** de humano que não é o autor, nem bot, agente de IA ou `ghost`, com `submittedAt` até o merge e antes do corte; `APPROVED` e `CHANGES_REQUESTED` sempre contam, `COMMENTED` conta com corpo ou comentário inline, `DISMISSED` e `PENDING` não.
+
+**Os quatro fatores do PR** (só PRs de autor humano com ao menos um arquivo de produção; arquivo de produção é o gravado em `pr_arquivos.producao`):
+
+| Fator | Definição |
+|---|---|
+| `c_pr` (comentários) | comentários humanos que não são do autor (inline, corpo de review válido e conversa), até o merge, ÷ arquivos de produção alterados |
+| `i_pr` (iterações) | commits depois do primeiro review válido ÷ `max(dias abertos, 1)`; 0 sem review válido |
+| `a_pr` (abrangência) | arquivos de produção com comentário inline humano ÷ arquivos de produção; um comentário no caminho antigo de um arquivo renomeado cobre o novo |
+| `n_pr` (revisores) | revisores humanos distintos nos reviews válidos |
+
+**SAR: média ponderada, com peso e justificativa por fator.** Cada fator vira rank percentil `(r − 1) / (n − 1)` (empate = média dos ranks) sobre a **população de ajuste**: PRs humanos mesclados no período, com ao menos um arquivo de produção, dos repositórios elegíveis a RQ2, RQ3 ou RQ4. O SAR do PR é `Σ peso × rank`, em [0, 1]. Os pesos ficam em `[study.sar]` do `revarq.toml` e **cada um traz a sua justificativa** (a seção é tudo ou nada; pesos sem justificativa ou que não somam 1 recusam a configuração). Os valores declarados no documento:
+
+| Fator | Peso | Por quê |
+|---|---|---|
+| comentários | 0,30 | o vestígio mais direto de exame da mudança, mas é o que mais acontece e o mais fácil de inflar (revisor prolixo, conversa de ida e volta): não passa de 0,30 |
+| abrangência | 0,30 | amplitude do exame; limitada a [0, 1] e não cresce com a quantidade de comentários nem com rebase |
+| revisores | 0,25 | olhares independentes; em repositório pequeno reflete mais o tamanho da equipe, e quase todo PR tem 0 ou 1 |
+| iterações | 0,15 | mostra que a revisão mexeu no código, mas é o mais ruidoso (o autor também empurra commits, o rebase reescreve `committed_at`) e é zero na maioria dos PRs |
+
+O rank já tira a escala dos fatores; o peso é a forma explícita e auditável de dizer que o que acontece mais (comentários) não deve sobressair ao que acontece menos. `sar_igual` é a média simples (0,25 cada), a sensibilidade pré-declarada. `sar_residual` é o resíduo do OLS de `sar` sobre `log1p(linhas alteradas)`, `log1p(arquivos de produção)`, nº de módulos tocados e efeito fixo de repositório (o tipo do PR só entra como sensibilidade); repositório com um só PR na população fica sem resíduo.
+
+**Janela e RQ4.** `x_k` é a média do `sar_residual` dos PRs mesclados na janela `k`; só vale com ao menos `n_min` (10) PRs revisados na janela. A confiabilidade (7.2) é o ICC(1) do `sar` dentro de repositório e janela, centrado por repositório, e `R = n·ICC / (1 + (n−1)·ICC)` com `n` a mediana dos PRs das unidades válidas: `R ≥ 0,5` confirmatória, `0,3 ≤ R < 0,5` confirmatória com atenuação, `R < 0,3` exploratória.
+
+### Estrutura por módulo e par de snapshots (RQ3) e crescimento (RQ4)
+
+Com `[study] snapshot_grid = "calendar"`, `revarq-collect-snapshots` grava 15 snapshots em vez da grade de 30 dias: a janela `w` da tabela é o `S_{w-1}`, ou seja, `S_0` a `S_13` (a cada 90 dias a partir de 2023-07-01) e o final `S_14`; cada um é o último commit **estritamente anterior** a `T_k`. `revarq-define-modules` congela o layout no `S_14` e `revarq-extract-snapshot-edges` grava, por snapshot, as arestas, os arquivos por módulo e a nova tabela `snapshot_cobertura` (arquivos de produção e arquivos que o extrator não leu). Um snapshot com cobertura de parse abaixo de 90% vale `NA`.
+
+Com essas tabelas consolidadas, `revarq-compute-study-metrics` grava também:
+
+| Tabela | Uma linha por | Colunas principais |
+|---|---|---|
+| `metricas_modulo_par` | módulo do layout e par `p` de 1 a 14 | `n_prs`, `sar_medio`, `sar_encolhido`, `sar_residual` (todos vazios com menos de 3 PRs), `n_arquivos_anterior`, `churn_entre`, `churn_total`, `i_anterior`, `i_posterior`, `motivo_na` |
+
+O par `p` (1 a 13) vai de `S_{p-1}` a `S_p` e usa os PRs mesclados na janela `p`; o par 14 é o final de 41 dias (`S_13` a `S_14`), só sensibilidade. Só entram os repositórios elegíveis à RQ3.
+
+- **`churn_entre(m)`** é o tamanho da diferença simétrica das arestas entre módulos que saem de arquivos de `m`, depois de mapear as renomeações do `git diff -M` (50%). **`churn_total`** soma as arestas dentro de `m`. A instabilidade `I = Ce / (Ca + Ce)` conta módulos distintos; `ΔI = i_posterior − i_anterior`, vazio se `Ca + Ce = 0` em um dos dois.
+- **`NA`, nunca 0:** módulo sem arquivo de produção em um dos snapshots (`modulo_ausente`) ou snapshot ausente ou com cobertura abaixo de 90% (`snapshot_indisponivel`).
+- **SAR encolhido por repositório:** cada observação perde a média do próprio repositório, `τ²` e `σ²` saem dos resíduos de todos os repositórios (ANOVA, sem iteração) e a média do repositório volta no fim. A unidade é puxada para o seu repositório, não para a média geral.
+- **`metricas_repo_janela`** passa a trazer `arestas_entre` (`E_k`, do `S_k` ao fim da janela) e `crescimento` (`g_{k+1}`) para qualquer repositório com snapshots gravados, com a mesma regra de cobertura; sem snapshots, valem os insumos da evidência do funil (só para quem chegou ao A2).
+
+O módulo de cada arquivo de PR vem do layout congelado (`modulos`), o mesmo que atribui o módulo às arestas. A grade antiga ainda é o padrão (`snapshot_grid = "legacy"`) e é a do `piloto_*`. No modo `calendar`, `revarq-aggregate-module-windows` continua valendo e conta, na linha do snapshot `w` (o `S_{w-1}`), os PRs da janela `w - 1`, o fim da qual o snapshot foi tirado (a linha do `S_0` não tem PRs), e `revarq-validate` confere a `janela_fixa` de cada PR contra o calendário de 90 dias: o PR dos 41 dias finais, depois da janela 13, fica sem janela e não é violação (não há janela por release).
+
+### Os 14 snapshots intermediários e o A2
+
+O A2 (RQ4: ao menos `k_min` = 4 pares `(x_k, g_{k+1})` válidos) deixou de ser sempre `INDETERMINADO`. No funil, depois do snapshot final, `IntermediateSnapshots` mede `S_0` a `S_13` (`T_k = 2023-07-01 + 90·k` dias; último commit **estritamente anterior** a `T_k`) com o layout congelado do snapshot final. Só roda para o repositório que já passou em A1, A3, S1 e S2 da RQ4: nos demais o custo (até 14 extrações) não mudaria a decisão. Cada snapshot com cobertura de parse abaixo de 90% vale `NA`; repositório mais novo que o snapshot também. Falha permanente de clone ou extração vira `FALHA` só do A2 (reavaliada no passe final), nunca `REPROVA`.
+
+A evidência bruta guarda os insumos, não só a contagem: os PRs revisados de cada janela e o `E_k` de cada snapshot. Com eles, as sensibilidades `n_min = 8` e `k_min = 3` (7.3) saem sem nova extração.
+
 ## Etapa 11: analisar (RQ1 a RQ4)
 
 **O que faz.** Responde às perguntas de pesquisa com tabelas e gráficos, a partir dos arquivos consolidados e das métricas.
@@ -644,6 +726,25 @@ uv run revarq-analyze --config revarq.toml
 ```
 
 **Lê.** Para as análises do piloto: `metricas/metricas_pr_consolidado.csv`, `metricas/metricas_release_consolidado.csv`, `dados/pr_dados_consolidado.csv` e `dados/repos_consolidado.csv` (só os titulares). Para as do protocolo (só com `[study] window_end`): `metricas/metricas_pr_sar_consolidado.csv`, `metricas/metricas_modulo_janela_consolidado.csv` e `dados/pr_arestas_consolidado.csv`. Sem `[study] window_end`, qualquer arquivo do piloto ausente ou vazio aborta a etapa com `run revarq-compute-metrics first` e código 1, antes de qualquer análise. Com `window_end`, a falta dos dados do piloto (comum numa coleta nova, sem `delta_pr`) só pula as análises do piloto, com um aviso. Ignora `--only` e `--force`.
+
+**RQ3 e RQ4 do documento v1.3 (`*_v13`).** Quando `revarq-compute-study-metrics` já rodou, a etapa também analisa as tabelas `metricas_modulo_par` e `metricas_repo_janela`; sem elas, essas análises são puladas e o resto não muda. O resultado vai para `analise/`:
+
+| Arquivo | Conteúdo |
+|---|---|
+| `rq1_v13_descritivas` / `rq1_v13_associacoes` | RQ1 (descritiva e exploratória): descritivas de DR, TI, AR, NR, `nr_por_100_prs` e da fração de PRs sem revisão (`sem_revisao_por_repo`, `sem_revisao_agregada`); Spearman de cada métrica com `log(linhas)`, `log(autores de PR)`, idade, linguagem e CI, com IC por *bootstrap* de repositórios e `q_bh` (Benjamini-Hochberg dentro de cada conjunto); a sensibilidade `a1_30` fica só com repositórios de 30 ou mais PRs humanos |
+| `rq2_v13_por_repositorio` / `rq2_v13_meta` | RQ2-A (exploratória): Spearman entre o SAR encolhido do módulo e `I` por repositório com 8 ou mais módulos válidos, e a meta-análise de efeitos aleatórios (DerSimonian-Laird, z de Fisher), com `I²` e um estrato por linguagem. Sensibilidades: `fronteira_b` e `instabilidade_i_parcial` (Spearman parcial por `log(arquivos)` e `log(PRs)` do módulo, sem p por repositório) |
+| `rq2_v13_evolucao_e_k` | RQ2-D (descritiva): Mann-Kendall de `E_k` por repositório com 8 ou mais snapshots válidos, `tau`, `p` e `q_bh` |
+| `rq3_v13_principal` | C1, parte A: logística de `churn_entre > 0` sobre o SAR residual do módulo, `log(arquivos em S_{k-1})` e linguagem, erro padrão agrupado por repositório; com menos de 50 repositórios, uma linha extra `parte_a_wild_bootstrap` traz o p do *wild cluster bootstrap* de escore (é ele que entra em Holm). O modelo leva também `log(PRs do módulo na janela)`, porque o churn cresce com o volume de mudança |
+| `rq3_v13_prevalencia` | a guarda de viabilidade da logística: prevalência de `churn_entre > 0` (e de `churn_adicionado > 0`), eventos por parâmetro e `guarda` (`ok` com prevalência entre 10% e 90% e ao menos 10 eventos por parâmetro) |
+| `rq3_v13_secundarias` | parte B (OLS de `log churn_entre` entre os pares com churn), ΔI, `churn_total` e as arestas adicionadas (`arestas_adicionadas_logit` e `_magnitude`) |
+| `rq3_v13_robustez` | SAR encolhido, exposição defasada, par final de 41 dias e sem cada linguagem |
+| `rq4_v13_principal` | C2: modelo misto `g_{k+1} ~ x_k + log E_k + log(nº PRs)_k + linguagem + (1\|repo)`, `g` truncado em p1/p99 |
+| `rq4_v13_secundarias` / `rq4_v13_robustez` | sem truncar, p5/p95, `log(E_{k+1}/E_k)`, `exposicao_contemporanea` (`x_{k+1}` × `g_{k+1}`), `controle_crescimento_anterior` (`g_k` como controle) e sem cada linguagem |
+| `rq4_v13_ols_agrupado` | o modelo principal em OLS com erro padrão agrupado por repositório (CR1): a referência quando há menos de 50 repositórios |
+| `confirmatorias_v13` | estimativa e IC na escala do SESOI, `p` e `p_holm` (Holm entre C1 e C2) e o rótulo: apoiada, contrária, nulo informativo ou inconclusiva |
+| `poder_v13` | n efetivo, rho mínimo detectável e confiabilidade, como em `poder` |
+
+O efeito de C1 é a razão de chances por +1 DP de SAR residual (em log; SESOI `OR ≤ 0,83` ou `≥ 1,20`) e o de C2 é o β padronizado (SESOI `|β| ≥ 0,10`). Preveem-se efeitos **negativos** (H3, H4). O resultado é "inconclusiva" sempre que o efeito mínimo detectável (80%) passa do dobro do SESOI, com o n efetivo do delineamento `N_eff = n / (1 + (m − 1)·ICC)` (ICC do desfecho medido nos dados, nunca abaixo do nº de repositórios); em C1 o efeito é o log da razão de chances por DP, em C2 o rho. Se a confiabilidade da exposição (seção 7.2) rebaixa a RQ4 (`R < 0,3`, ou não estimável), C2 sai de Holm, sai sem rótulo e a classe das tabelas dele é `exploratoria`. O teste de C1 usa erro padrão agrupado e o bootstrap de repositórios das demais análises; o *wild cluster bootstrap* do documento (menos de 50 repositórios) ainda não existe.
 
 **Escreve.** Em `analise/`, as análises do protocolo: `rq1_descritivas.csv`, `rq1_concentracao.csv`, `rq2_arestas_por_janela.csv`, `rq2_modelos.csv`, `rq2_comparacao.csv`, `rq2_tendencia_por_repo.csv`, `rq2_resumo_linguagem.csv`, `rq3_principal.csv`, `rq3_secundarias.csv`, `rq3_robustez.csv`, `rq4_principal.csv`, `rq4_secundarias.csv`, `rq4_robustez.csv`, `poder.csv` e `confiabilidade_sar.csv`; e as do piloto, exploratórias e com o mesmo cálculo de antes: `piloto_rq1_descritivas.csv`, `piloto_rq1_concentracao.csv`, `piloto_rq2_asi_por_release.csv`, `piloto_rq2_tendencia_por_repo.csv`, `piloto_rq2_resumo_linguagem.csv`, `piloto_rq3_correlacao.csv`, `piloto_rq3_regressao.csv`, `piloto_rq4_correlacao.csv` e `piloto_rq4_regressao.csv`. Em `graficos/`: `rq1_hist_*.png`, `rq2_arestas_linhas.png`, `rq3_sar_residual_churn.png`, `rq4_sar_encolhido_crescimento.png` e os `piloto_rq*` equivalentes aos de antes.
 

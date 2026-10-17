@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from revarq.application.selection.structure_measurer import StructureMeasurer, pilot_pull_requests
 from revarq.application.selection.structure_probe import StructureProbe
@@ -56,7 +56,10 @@ def test_the_probe_uses_the_first_and_last_snapshot_of_the_grid() -> None:
     measurer.measure((_pr(1),))  # type: ignore[arg-type]
 
     probe = assessor.probes[0]
-    assert commits.moments == [GRID.snapshot_moment(1), GRID.snapshot_moment(4)]
+    assert commits.moments == [
+        GRID.snapshot_moment(1),
+        GRID.snapshot_moment(4) - timedelta(seconds=1),  # estritamente antes do corte
+    ]
     assert (probe.first_sha, probe.last_sha) == (Sha("1" * 40), Sha("2" * 40))
     assert probe.language is Language.PYTHON
 

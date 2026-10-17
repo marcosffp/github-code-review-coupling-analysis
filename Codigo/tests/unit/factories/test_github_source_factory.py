@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 
 import pytest
 
+from revarq.adapters.github.fallback_merged_count import FallbackMergedCount
 from revarq.adapters.github.graphql.commit_activity_source import GraphQLCommitActivitySource
 from revarq.adapters.github.graphql.in_memory_search_tally import InMemorySearchTally
 from revarq.adapters.github.graphql.pull_request_source import GraphQLPullRequestSource
@@ -131,5 +132,5 @@ def test_the_protocol_selection_sources_have_no_strategy_key() -> None:
     factory = _factory()
 
     assert isinstance(factory.candidate_search(), RestCandidateSearch)
-    assert isinstance(factory.merged_counts(), GraphQLRepositoryInfoSource)
+    assert isinstance(factory.merged_counts(), FallbackMergedCount)
     assert isinstance(factory.commit_activity(), GraphQLCommitActivitySource)

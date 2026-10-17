@@ -24,7 +24,11 @@ class _Probe:
 def _container(tmp_path: Path) -> Container:
     config = build_app_config(tmp_path, Member.P3)
     environ = {config.github.tokens_env: f"{_TOKEN},{_SECOND_TOKEN}"}
-    transport = httpx.MockTransport(lambda request: httpx.Response(200, json={"data": {}}))
+    transport = httpx.MockTransport(
+        lambda request: httpx.Response(
+            200, json={"data": {"viewer": {"databaseId": 7, "login": "ana"}}}
+        )
+    )
     overrides = ContainerOverrides(clock=FakeClock(), transport=transport, environment=_Probe())
     return Container(config, environ, overrides)
 

@@ -6,8 +6,14 @@ from datetime import date
 
 from revarq.domain.errors import ConfigurationError
 from revarq.domain.rules.fixed_window_grid import FixedWindowGrid
+from revarq.domain.rules.pr_windows import PrWindows
+from revarq.domain.rules.snapshot_plan import CalendarSnapshotPlan, SnapshotPlan
+from revarq.domain.study.calendar import STUDY_CALENDAR, StudyCalendar
+from revarq.domain.study.sar_weights import DEFAULT_SAR_WEIGHTS, SarWeights
 
-__all__ = ["StudyConfig"]
+SNAPSHOT_GRIDS = ("legacy", "calendar")
+
+__all__ = ["SNAPSHOT_GRIDS", "StudyConfig"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -26,16 +32,42 @@ class StudyConfig:
     diff_local_gate_prs: int = 100
     diff_local_min_agreement: float = 0.95
     large_pr_files: int = 100
+    sar_weights: SarWeights = DEFAULT_SAR_WEIGHTS
+    snapshot_grid: str = "legacy"
 
     def __post_init__(self) -> None:
         for name in ("window_days", "window_count", "diff_local_gate_prs", "large_pr_files"):
             _require_minimum(f"study.{name}", getattr(self, name), 1)
         _require_ratio_max(self.unresolved_ratio_max)
         _require_agreement(self.diff_local_min_agreement)
+        if self.snapshot_grid not in SNAPSHOT_GRIDS:
+            raise ConfigurationError(
+                f"study.snapshot_grid must be one of {', '.join(SNAPSHOT_GRIDS)}"
+            )
 
     def configured_grid(self) -> FixedWindowGrid | None:
         """A grade, ou ``None`` se ``window_end`` não foi configurado (sem erro)."""
         return None if self.window_end is None else self.grid()
+
+    def snapshot_plan(self) -> SnapshotPlan:
+        """Onde tirar os snapshots: a grade antiga ou os 15 snapshots do calendário v1.3."""
+        if self.snapshot_grid == "calendar":
+            return CalendarSnapshotPlan()
+        return self.grid()
+
+    def collection_windows(self) -> PrWindows | None:
+        """As janelas da coleta de PRs: o calendário v1.3 ou a grade antiga (``None`` sem elas)."""
+        return STUDY_CALENDAR if self.snapshot_grid == "calendar" else self.configured_grid()
+
+    def pr_windows(self) -> StudyCalendar | None:
+        """O calendário que dá a janela dos PRs no modo ``calendar``; ``None`` na grade antiga."""
+        return STUDY_CALENDAR if self.snapshot_grid == "calendar" else None
+
+    def configured_snapshot_plan(self) -> SnapshotPlan | None:
+        """O plano, ou ``None`` se não há calendário e ``window_end`` não foi configurado."""
+        if self.snapshot_grid == "calendar":
+            return CalendarSnapshotPlan()
+        return self.configured_grid()
 
     def grid(self) -> FixedWindowGrid:
         """A grade de janelas fixas; erro claro se ``window_end`` não foi configurado."""

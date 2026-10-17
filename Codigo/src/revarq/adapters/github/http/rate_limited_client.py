@@ -150,7 +150,7 @@ class RateLimitedClient:
             self._pool.forbidden(token, hit=False)
             until, reason = self._cooldown(token, resource, response, status)
             self._pool.cool(token, until, reason)
-            raise TokenUnavailable(tid, reason, until)
+            raise TokenUnavailable(tid, reason, until, after_request=True)
         if response.status == _FORBIDDEN:
             # sem cabeçalho de limite: é permissão, não cota. Não troca de conta para contornar
             if self._pool.forbidden(token, hit=True) >= MAX_FORBIDDEN_STRIKES:

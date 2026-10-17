@@ -38,6 +38,7 @@ CANDIDATE_DECISION_SCHEMA: Final = Schema(
         Column("criterio_reprovado_rq1", "failed_criterion", TEXT, optional=True),
         Column("tentativas", "attempts", INTEGER),
         Column("id_repositorio", "database_id", INTEGER, optional=True),
+        Column("versao_criterio", "criterion_version", TEXT),
         *RUN_STAMP_COLUMNS,
     ),
     key=("repo_id",),

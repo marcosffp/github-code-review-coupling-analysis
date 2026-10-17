@@ -16,6 +16,7 @@ from revarq.domain.models.timestamps import require_aware
 __all__ = ["STUDY_CALENDAR", "StudyCalendar"]
 
 _ONE_DAY: Final = timedelta(days=1)
+_ONE_SECOND: Final = timedelta(seconds=1)
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,6 +71,14 @@ class StudyCalendar:
     def remainder_bounds(self) -> tuple[datetime, datetime]:
         """``[fim da última janela, corte)``: o par final do RQ3, só como sensibilidade."""
         return self.start + self.count * timedelta(days=self.days), self.cutoff
+
+    def span(self) -> tuple[datetime, datetime]:
+        """O intervalo ``(início, fim]`` da busca de PRs: um segundo antes do início e do corte.
+
+        A busca do GitHub filtra ``(início, fim]``; o período do estudo é ``[início, corte)``, então
+        recuar um segundo nos dois extremos dá exatamente o mesmo conjunto de PRs.
+        """
+        return self.start - _ONE_SECOND, self.cutoff - _ONE_SECOND
 
     def snapshot_moment(self, index: int) -> datetime:
         """``T_k`` para ``k`` de 0 a ``count`` (14 snapshots S0…S13); ``count + 1`` é o final."""

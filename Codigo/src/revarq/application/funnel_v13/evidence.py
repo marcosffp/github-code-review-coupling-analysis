@@ -26,6 +26,7 @@ __all__ = [
     "STUDY_START",
     "CandidateEvidence",
     "GitHubCandidateEvidence",
+    "PairInputs",
     "PullRequestHarvest",
     "StructuralMeasures",
     "StructureFn",
@@ -55,6 +56,20 @@ class PullRequestHarvest:
 
 
 @dataclass(frozen=True, slots=True)
+class PairInputs:
+    """Os insumos brutos dos pares ``(x_k, g_{k+1})`` da RQ4, gravados como evidência.
+
+    ``reviewed_by_window[k - 1]`` são os PRs revisados da janela ``k`` (13 valores) e
+    ``edges_by_snapshot[k]`` é ``E_k`` do snapshot ``S_k`` (14 valores, de ``S_0`` a ``S_13``),
+    ``None`` se o snapshot falta ou a cobertura de parse é menor que 90%. Com eles, ``n_min`` e
+    ``k_min`` das sensibilidades (7.3) são reavaliados sem nova extração.
+    """
+
+    reviewed_by_window: tuple[int, ...]
+    edges_by_snapshot: tuple[int | None, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class StructuralMeasures:
     """Medidas do snapshot final para S1, S2 e A2 (``None`` = não medido)."""
 
@@ -68,6 +83,8 @@ class StructuralMeasures:
     valid_pairs: int | None
     failure: str | None = None
     production_loc: int | None = None
+    pairs: PairInputs | None = None
+    pair_failure: str | None = None
 
 
 type StructureFn = Callable[[tuple[PullRequest, ...]], StructuralMeasures]
@@ -160,8 +177,9 @@ class GitHubCandidateEvidence:
 def structural_from_assessment(assessment: StructureAssessment) -> StructuralMeasures:
     """Traduz a medição do snapshot final para as entradas de S1, S2 e A2.
 
-    ``valid_pairs`` só existe depois dos 14 snapshots intermediários, então fica vazio aqui
-    (A2 ``INDETERMINADO``).
+    ``valid_pairs`` só existe depois dos 14 snapshots intermediários, medidos por
+    ``IntermediateSnapshots`` só para quem passou nos demais critérios da RQ4; sem eles fica
+    vazio (A2 ``INDETERMINADO``).
     """
     measures = assessment.measures
     if measures is None:

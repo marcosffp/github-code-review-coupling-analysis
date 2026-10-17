@@ -3,8 +3,12 @@
 from collections.abc import Callable, Sequence
 
 from revarq.domain.errors import ContractViolation
-from revarq.domain.funnel.prefix_coverage import PrefixCoverage, check_global_prefix
-from revarq.domain.funnel.records import FunnelDecisionRecord
+from revarq.domain.funnel.prefix_coverage import (
+    PrefixCoverage,
+    check_global_prefix,
+    require_same_configuration,
+)
+from revarq.domain.funnel.records import CRITERION_VERSION, FunnelDecisionRecord
 from revarq.domain.models.member import Member
 from revarq.ports.run_logger import RunLogger
 from revarq.ports.storage import RecordReader
@@ -18,14 +22,16 @@ class CheckPrefix:
     Sem decisões do funil (coleta do piloto), não há o que conferir e a etapa não faz nada.
     """
 
-    def __init__(
+    def __init__(  # noqa: PLR0913, PLR0917 - uma porta ou parâmetro por conferência
         self,
         members: Sequence[Member],
         reader_of: Callable[[Member], RecordReader[FunnelDecisionRecord]],
         target: int,
         logger: RunLogger,
         slice_size: Callable[[Member], int | None] | None = None,
+        config_hash: str | None = None,
     ) -> None:
+        self._config_hash = config_hash
         self._members = tuple(members)
         self._reader_of = reader_of
         self._target = target
@@ -36,6 +42,8 @@ class CheckPrefix:
         per_member = {m.value: self._reader_of(m).read_all() for m in self._members}
         if not any(per_member.values()):
             return None
+        expected = None if self._config_hash is None else (self._config_hash, CRITERION_VERSION)
+        require_same_configuration(per_member, expected)
         sizes: dict[str, int] = {}
         if self._slice_size is not None:
             for member in self._members:

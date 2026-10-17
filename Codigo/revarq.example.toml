@@ -142,6 +142,22 @@ ai_agent_logins = []     # logins de agentes de IA além da lista padrão (marca
 # diff_local_gate_prs = 100        # [calibrar] G6: PRs por linguagem para comparar a extração local ao diff com a completa
 # diff_local_min_agreement = 0.95  # [calibrar] G6: concordância mínima entre as duas extrações
 # large_pr_files = 100             # PR com pelo menos este número de arquivos é marcado como grande
+# snapshot_grid = "legacy"        # "calendar" = os 15 snapshots do documento v1.3 (S_0 a S_13 a cada 90 dias e o final, em 2026-10-24); "legacy" = a grade de window_days
+
+## Peso de cada fator do SAR (nível de atividade de revisão, de 0 a 1), com a justificativa de cada um (documento v1.3, 6.3).
+## O SAR do PR é a média ponderada dos ranks percentis dos quatro fatores; os pesos somam 1 e valem [P]: congelam com este
+## arquivo. A seção é tudo ou nada (4 pesos e 4 justificativas); ausente, valem os pesos abaixo. A média simples (0,25 cada)
+## é a sensibilidade pré-declarada e fica na tabela metricas_pr_v13 como sar_igual.
+# [study.sar]
+# comments = 0.30
+# iterations = 0.15
+# coverage = 0.30
+# reviewers = 0.25
+# [study.sar.justifications]
+# comments = "Volume de discussão por arquivo de produção: o vestígio mais direto de que alguém examinou a mudança. É também o que mais acontece e o mais fácil de inflar (um revisor prolixo, uma conversa de ida e volta), por isso fica em 0,30 e não mais."
+# iterations = "Commits depois do primeiro review por dia aberto: mostra que a revisão mexeu no código. É o fator mais ruidoso (o autor também empurra commits por conta própria, e um rebase reescreve committed_at) e é zero na maioria dos PRs, então discrimina pouco: 0,15."
+# coverage = "Fração dos arquivos de produção com comentário inline: mede a amplitude do exame. É limitada a [0, 1] por definição e não cresce com a quantidade de comentários nem com rebase: 0,30."
+# reviewers = "Revisores humanos distintos: olhares independentes sobre a mesma mudança. Em repositórios pequenos reflete mais o tamanho da equipe do que o cuidado da revisão, e quase todo PR tem 0 ou 1 revisor: 0,25."
 
 ## Análise estatística do protocolo (Plano 11). A seção é opcional: ausente, valem os padrões abaixo (os mesmos que estão comentados).
 ## As análises RQ1 a RQ4 do protocolo e as tabelas metricas_pr_sar e metricas_modulo_janela só existem com [study].window_end

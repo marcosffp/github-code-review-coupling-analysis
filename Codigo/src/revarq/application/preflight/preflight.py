@@ -49,6 +49,7 @@ class PreflightInputs:
     node_executable: str
     uv_executable: str
     registry: Mapping[str, Member]
+    registry_problem: str | None = None
 
 
 def bots_hash(logins: Sequence[str]) -> str:
@@ -142,9 +143,18 @@ class Preflight:
         identities = self._accounts.identify()
         if not identities:
             raise ValueError("no token resolved to an account")
+        if self._in.registry_problem is not None:
+            # sem o registro compartilhado, "a mesma conta em dois integrantes" não é verificável
+            raise ValueError(self._in.registry_problem)
         conflicts = account_conflicts(identities, self._in.registry, self._in.member)
         if conflicts:
             raise ValueError("; ".join(conflicts))
+        missing = sorted(
+            {i.account_id for i in identities if i.account_id not in self._in.registry}
+        )
+        if missing:
+            lines = ", ".join(f"{self._in.member.value},{account}" for account in missing)
+            raise ValueError(f"account(s) not in the registry, add the line(s): {lines}")
         shared = shared_accounts(identities)
         notes = f"; shared quota: {len(shared)} account(s) with several tokens" if shared else ""
         accounts = sorted({identity.account_id for identity in identities})

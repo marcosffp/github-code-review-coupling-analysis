@@ -15,6 +15,8 @@
 #   REVARQ_FIRST_WAIT     espera antes do primeiro reinício, em segundos (padrão 120); dobra a
 #                         cada reinício seguido sem avanço, até 1800.
 #   REVARQ_JOBS           vira "--jobs N" (padrão: o de [run] jobs; 0 no toml = automático).
+#   REVARQ_SKIP_PREFLIGHT 1 pula o revarq-preflight que roda uma vez antes da coleta.
+#   REVARQ_ALLOW_UNFROZEN 1 deixa rodar sem expected_config_hash/expected_bots_hash (só para testes).
 #
 # "Avanço" = o número de linhas de candidatos_decisao cresceu desde a tentativa anterior.
 # Log: <data_dir>/logs/coletar.log
@@ -60,11 +62,25 @@ decided() {
     printf '%s' "$total"
 }
 
+source "$(dirname "$0")/_comum.sh"
+# A coleta real exige a configuração congelada (hash em [preflight]) e o calendário v1.3.
+v13_require_frozen
+v13_require_calendar
+
 keep_awake=()
 if command -v caffeinate >/dev/null 2>&1; then
     keep_awake=(caffeinate -dimsu)
 elif command -v systemd-inhibit >/dev/null 2>&1; then
     keep_awake=(systemd-inhibit --what=idle:sleep --why="revarq collection")
+fi
+
+# Preflight (documento v1.3, 9.1): ambiente, contas, cotas, configuração congelada. Código 2 aborta.
+if [[ ${REVARQ_SKIP_PREFLIGHT-0} != 1 ]]; then
+    say "running revarq-preflight"
+    if ! uv run revarq-preflight --config "$config_path"; then
+        say "preflight failed; nothing was collected"
+        exit 2
+    fi
 fi
 
 restarts=0
