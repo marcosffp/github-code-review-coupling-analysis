@@ -44,6 +44,18 @@ class StudyConfig:
             raise ConfigurationError(
                 f"study.snapshot_grid must be one of {', '.join(SNAPSHOT_GRIDS)}"
             )
+        if (
+            self.snapshot_grid == "calendar"
+            and self.window_end is not None
+            and self.window_end != STUDY_CALENDAR.last_day
+        ):
+            # as datas do funil e do calendário são fixas no código (6.4); o arquivo tem de
+            # concordar, senão a coleta mediria um período e o hash congelaria outro
+            raise ConfigurationError(
+                f"study.window_end = {self.window_end} disagrees with the study calendar "
+                f"({STUDY_CALENDAR.last_day}); the period of the funnel and of the 13 windows is "
+                "fixed in code (document v1.3, 6.4)"
+            )
 
     def configured_grid(self) -> FixedWindowGrid | None:
         """A grade, ou ``None`` se ``window_end`` não foi configurado (sem erro)."""

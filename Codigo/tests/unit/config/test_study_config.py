@@ -79,4 +79,10 @@ def test_configured_grid_is_none_without_window_end_and_the_grid_with_it() -> No
 def test_the_collection_windows_follow_the_snapshot_grid_mode() -> None:
     assert StudyConfig().collection_windows() is None
     assert build_study_config().collection_windows() == build_study_config().grid()
-    assert build_study_config(snapshot_grid="calendar").collection_windows() is STUDY_CALENDAR
+    calendar = build_study_config(snapshot_grid="calendar", window_end=STUDY_CALENDAR.last_day)
+    assert calendar.collection_windows() is STUDY_CALENDAR
+
+
+def test_the_calendar_grid_refuses_a_window_end_that_disagrees_with_the_study_period() -> None:
+    with pytest.raises(ConfigurationError, match="disagrees with the study calendar"):
+        build_study_config(snapshot_grid="calendar", window_end=date(2024, 12, 31))
