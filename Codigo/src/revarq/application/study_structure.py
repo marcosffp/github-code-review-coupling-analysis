@@ -52,6 +52,11 @@ class RepoSnapshots:
     module_of: Callable[[str], str | None]
     modules: tuple[str, ...]
 
+    def edges_at_start(self) -> int | None:
+        """``E_0`` do ``S_0``; ``None`` se o snapshot falta ou não vale."""
+        view = self.views.get(0)
+        return len(view.edges) if view is not None and view.usable else None
+
     def edges_between(self, calendar: StudyCalendar = STUDY_CALENDAR) -> dict[int, int | None]:
         """``E_k`` de ``S_1`` a ``S_count``; ``None`` se o snapshot falta ou não vale."""
         found: dict[int, int | None] = {}

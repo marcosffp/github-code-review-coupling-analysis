@@ -118,13 +118,17 @@ def _per_repository(
 
 
 def _evolution(context: AnalysisContext, data: StudyV13Input) -> list[list[Cell]]:
-    """RQ2-D, descritiva: Mann-Kendall de ``E_k`` (arestas entre módulos) por repositório com ao
-    menos 8 snapshots válidos, com q de Benjamini-Hochberg. É o retrato da evolução do acoplamento
-    que dá o contexto da RQ4; não testa hipótese."""
+    """RQ2-D, descritiva: Mann-Kendall de ``E_k`` (arestas entre módulos, ``S_0`` a ``S_13``) por
+    repositório elegível à RQ4 com ao menos 8 snapshots válidos, com q de Benjamini-Hochberg. É o
+    retrato da evolução do acoplamento que dá o contexto da RQ4; não testa hipótese."""
     series: dict[str, list[float | None]] = defaultdict(list)
     language: dict[str, str] = {}
-    for row in sorted(data.repository_windows, key=lambda r: (r.repo_id.value, r.window)):
-        series[row.repo_id.value].append(None if row.edges is None else float(row.edges))
+    windows = (row for row in data.repository_windows if row.eligible_rq4)
+    for row in sorted(windows, key=lambda r: (r.repo_id.value, r.window)):
+        values = series[row.repo_id.value]
+        if not values:  # E_0 entra uma vez por repositório, antes de E_1
+            values.append(None if row.edges_start is None else float(row.edges_start))
+        values.append(None if row.edges is None else float(row.edges))
         language[row.repo_id.value] = row.language.value
     found = [
         (repo, sum(v is not None for v in values), context.stats.trend(values))

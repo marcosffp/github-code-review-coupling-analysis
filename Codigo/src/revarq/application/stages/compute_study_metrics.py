@@ -429,7 +429,7 @@ class ComputeStudyMetrics:
         rows: list[RepositoryWindowRecord] = []
         for repo in sorted(by_repo, key=lambda r: r.value):
             eligible = decisions[repo].decision_of(Rq.RQ4) is Decision.ELEGIVEL
-            edges, growth = self._structure_of(structures.get(repo), tables, repo)
+            edges, growth, edges_start = self._structure_of(structures.get(repo), tables, repo)
             rows.extend(
                 RepositoryWindowRecord(
                     repo,
@@ -441,6 +441,7 @@ class ComputeStudyMetrics:
                     eligible,
                     edges.get(e.window),
                     growth.get(e.window),
+                    edges_start,
                 )
                 for e in window_exposures(by_repo[repo], rules.n_min, rules.calendar)
             )
@@ -448,8 +449,8 @@ class ComputeStudyMetrics:
 
     def _structure_of(
         self, measures: StructuralMeasures | None, tables: SnapshotTables | None, repo: RepoId
-    ) -> tuple[dict[int, int | None], dict[int, float | None]]:
-        """``E_k`` (de 1 a 13) e ``g_{k+1}`` (de 1 a 12).
+    ) -> tuple[dict[int, int | None], dict[int, float | None], int | None]:
+        """``E_k`` (de 1 a 13), ``g_{k+1}`` (de 1 a 12) e ``E_0``.
 
         Valem as arestas dos snapshots gravados, com a cobertura de parse de cada um; sem elas, a
         evidência dos 14 snapshots do funil (só existe para quem chegou ao A2).
@@ -458,11 +459,11 @@ class ComputeStudyMetrics:
         snaps = None if tables is None else tables.of(repo)
         if snaps is not None:
             series = snaps.edges_between(calendar)
-            return series, growth_by_window(series, calendar)
+            return series, growth_by_window(series, calendar), snaps.edges_at_start()
         if measures is None or measures.pairs is None:
-            return {}, {}
+            return {}, {}, None
         edges = {k: measures.pairs.edges_by_snapshot[k] for k in range(1, calendar.count + 1)}
-        return edges, growth_by_window(edges, calendar)
+        return edges, growth_by_window(edges, calendar), measures.pairs.edges_by_snapshot[0]
 
     def _reliability(
         self, scored: Sequence[_Scored], decisions: dict[RepoId, FunnelDecisionRecord]

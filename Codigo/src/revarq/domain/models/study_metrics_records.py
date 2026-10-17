@@ -134,6 +134,9 @@ class RepositoryWindowRecord:
     eligible_rq4: bool
     edges: int | None = None
     growth: float | None = None
+    edges_start: int | None = None
+    """``E_0``, as arestas entre módulos no ``S_0`` (igual em todas as janelas do repositório); com
+    ``edges`` completa os 14 snapshots da RQ2-D."""
 
     @property
     def valid_pair(self) -> bool:
@@ -145,6 +148,8 @@ class RepositoryWindowRecord:
             raise ContractViolation(f"{self.repo_id}: window must be >= 1")
         if self.edges is not None:
             require_non_negative(self.edges, "edges")
+        if self.edges_start is not None:
+            require_non_negative(self.edges_start, "edges_start")
         if self.growth is not None:
             require_finite(self.growth, "growth")
         require_non_negative(self.prs, "prs")

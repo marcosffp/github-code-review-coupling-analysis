@@ -102,6 +102,7 @@ REPOSITORY_WINDOW_SCHEMA: Final = Schema(
         Column("elegivel_rq4", "eligible_rq4", FLAG),
         Column("arestas_entre", "edges", INTEGER, optional=True),
         Column("crescimento", "growth", PRECISE_RATIO, optional=True),
+        Column("arestas_entre_inicial", "edges_start", INTEGER, optional=True),
     ),
     key=("repo_id", "janela"),
 )
