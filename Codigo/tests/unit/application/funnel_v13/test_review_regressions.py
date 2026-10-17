@@ -186,3 +186,17 @@ def test_the_assessment_feeds_s1_with_modules_that_have_a_defined_instability() 
     assert result.modules == 10
     assert result.modules_with_instability == 6  # só 6 módulos têm Ca + Ce > 0
     assert result.parsed_files == 96  # 4 dos 100 arquivos não foram lidos
+
+
+def test_unresolved_imports_feed_s2_for_both_languages() -> None:
+    from revarq.application.funnel_v13.evidence import structural_from_assessment  # noqa: PLC0415
+    from revarq.domain.models.language import Language  # noqa: PLC0415
+    from revarq.domain.models.structure_measures import StructureAssessment  # noqa: PLC0415
+    from tests.fakes.structure_builders import structure_measures  # noqa: PLC0415
+
+    for language in (Language.PYTHON, Language.TYPESCRIPT):
+        measures = structure_measures(language, unresolved_imports=7)
+
+        result = structural_from_assessment(StructureAssessment(measures))
+
+        assert result.unresolved_edges == 7

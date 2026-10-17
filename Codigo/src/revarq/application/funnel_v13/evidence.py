@@ -6,7 +6,6 @@ from datetime import UTC, datetime, timedelta
 from functools import cached_property
 from typing import Protocol
 
-from revarq.domain.models.language import Language
 from revarq.domain.models.pull_request import PullRequest
 from revarq.domain.models.repo_id import RepoId
 from revarq.domain.models.repository_metadata import RepositoryMetadata
@@ -186,9 +185,9 @@ def structural_from_assessment(assessment: StructureAssessment) -> StructuralMea
         return StructuralMeasures(
             None, None, None, None, None, None, None, None, assessment.failure
         )
-    is_python = measures.language is Language.PYTHON
-    # Python: o extrator lê cada arquivo e informa os que não pôde ler. TypeScript: o
-    # dependency-cruiser não informa leitura por arquivo, então a cobertura conta como total.
+    # Cobertura de parse: Python informa os arquivos que não leu; o dependency-cruiser (TypeScript)
+    # não informa leitura por arquivo, então lá ela conta como total. Desvio documentado do S2
+    # (docs/etapas.md). O corte de 50% de não resolvidas vale para as duas linguagens.
     parsed = measures.production_files - measures.unparsed_files
     return StructuralMeasures(
         modules=measures.module_count,
@@ -201,7 +200,7 @@ def structural_from_assessment(assessment: StructureAssessment) -> StructuralMea
         production_files=measures.production_files,
         parsed_files=parsed,
         edges=measures.measured_edges,
-        unresolved_edges=0 if is_python else measures.unresolved_imports,
+        unresolved_edges=measures.unresolved_imports,
         valid_pairs=None,
         production_loc=measures.production_loc,
     )
