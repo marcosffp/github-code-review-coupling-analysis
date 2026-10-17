@@ -18,6 +18,7 @@ from revarq.domain.models.candidate_list_entry import CandidateQuery
 from revarq.domain.models.language import Language
 from revarq.domain.models.repo_id import RepoId
 from revarq.domain.models.timestamps import to_utc_iso
+from revarq.ports.parallel_map import ParallelMap, serial_map
 from revarq.ports.run_logger import RunLogger
 
 __all__ = ["RestCandidateSearch"]
@@ -52,16 +53,30 @@ def _band_query(language: Language, query: CandidateQuery, low: datetime, high: 
 
 
 class RestCandidateSearch:
-    def __init__(self, client: RestClient, logger: RunLogger) -> None:
+    def __init__(
+        self, client: RestClient, logger: RunLogger, parallel: ParallelMap | None = None
+    ) -> None:
         self._client = client
         self._logger = logger
+        self._parallel: ParallelMap = parallel or serial_map
 
     def candidates(self, language: Language, query: CandidateQuery) -> tuple[RepoId, ...]:
+        bands = self._bands(language, query)
+        per_band = self._parallel(lambda band: self._band(language, query, band), bands)
         found: dict[RepoId, None] = {}
-        for low, high in self._bands(language, query):
-            for page in self._pages(_band_query(language, query, low, high), language):
-                self._collect(page, language, found)
+        for repos in per_band:  # na ordem das faixas: o resultado não depende de quem acabou antes
+            for repo in repos:
+                found.setdefault(repo)
         return tuple(sorted(found, key=lambda repo: repo.value))
+
+    def _band(
+        self, language: Language, query: CandidateQuery, band: tuple[datetime, datetime]
+    ) -> tuple[RepoId, ...]:
+        """Todas as páginas de uma faixa, em série: a paginação segue o link da página anterior."""
+        found: dict[RepoId, None] = {}
+        for page in self._pages(_band_query(language, query, *band), language):
+            self._collect(page, language, found)
+        return tuple(found)
 
     def _bands(
         self, language: Language, query: CandidateQuery
@@ -71,6 +86,7 @@ class RestCandidateSearch:
             _GITHUB_START,
             query.created_before,
             _CAP,
+            parallel=self._parallel,
         )
 
     def _total(self, search: str, language: Language) -> int:

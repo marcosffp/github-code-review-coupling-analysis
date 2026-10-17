@@ -1,3 +1,4 @@
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from urllib.parse import parse_qs, urlsplit
 
@@ -93,3 +94,30 @@ def test_a_reserve_round_bounds_the_stars_and_never_filters_archived() -> None:
 
     assert "stars:20..49" in text
     assert "archived" not in text
+
+
+def test_a_parallel_map_gives_the_same_list_as_the_serial_search() -> None:
+    class Recording:
+        def __init__(self) -> None:
+            self.batches: list[int] = []
+
+        def __call__[T, R](self, function: Callable[[T], R], items: Sequence[T]) -> list[R]:
+            self.batches.append(len(items))
+            return [function(item) for item in reversed(items)][::-1]
+
+    responses = [
+        _count(1500),
+        _count(900),
+        _count(600),
+        _page(["acme/old"]),
+        _page(["acme/new", "acme/old"]),
+    ]
+    expected, _ = _search(list(responses))
+    recording = Recording()
+    fake = FakeHttpClient(list(responses))
+    search = RestCandidateSearch(RestClient(fake, _BASE), FakeRunLogger(), recording)
+
+    found = search.candidates(Language.PYTHON, _QUERY)
+
+    assert found == expected
+    assert recording.batches == [1, 2, 2]  # 1 faixa, as 2 metades, depois as 2 listas de faixa

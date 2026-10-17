@@ -66,11 +66,18 @@ def _study_data() -> StudyAnalysisInput:
 
 
 def _stage(
-    pilot: _PilotSource, study: _StudySource, stats: AnalysisStatistics | None = None
+    pilot: _PilotSource,
+    study: _StudySource,
+    stats: AnalysisStatistics | None = None,
+    *,
+    legacy: bool = True,
 ) -> tuple[Analyze, FakeAnalysisSink, FakeRunLogger]:
     sink, logger = FakeAnalysisSink(), FakeRunLogger()
     setup = StudySetup(
-        study, stats or AnalysisStatistics(), AnalysisSettings(bootstrap_replicates=40)
+        study,
+        stats or AnalysisStatistics(),
+        AnalysisSettings(bootstrap_replicates=40),
+        legacy=legacy,
     )
     stage = Analyze(pilot, FakeStatisticalTests(), FakeChartRenderer(), sink, logger, setup)
     return stage, sink, logger
@@ -92,6 +99,18 @@ def test_the_protocol_analyses_write_rq_tables_and_the_pilot_keeps_its_own() -> 
     assert logger.infos[:4] == ["rq1 done", "rq2 done", "rq3 done", "rq4 done"]
     assert [row[0] for row in sink.tables["poder"][1]] == ["rq3", "rq4"]
     assert logger.failures == []
+
+
+def test_the_v13_flow_does_not_run_the_per_pr_protocol_analyses_nor_fail_for_them() -> None:
+    study = _StudySource(error=ContractViolation("run revarq-compute-metrics first"))
+    stage, sink, logger = _stage(_PilotSource(), study, legacy=False)
+
+    stage.run()  # não levanta: as rq1 a rq4 do Plano 11 não são tentadas
+
+    assert study.loads == 0
+    assert logger.failures == []
+    assert not _has(sink, "rq1_")
+    assert any("skipped (v1.3 flow)" in line for line in logger.infos)
 
 
 def test_missing_pilot_data_only_skips_the_pilot_when_the_study_is_configured() -> None:

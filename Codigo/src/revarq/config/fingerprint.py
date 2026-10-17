@@ -1,7 +1,8 @@
 """O hash do ``revarq.toml`` congelado (documento v1.3, 8.6 e 9.1).
 
 O hash identifica **os parâmetros científicos**, os que não podem mudar depois do primeiro pedido
-da coleta: a semente e o grupo, a seleção e os limiares, os critérios, a lista de bots, o estudo
+da coleta: a semente e o grupo, a seleção (menos ``partition_margin``, que é cota de trabalho da
+máquina) e os limiares, os critérios, a lista de bots, o estudo
 (janelas, pesos do SAR), a análise e as versões dos extratores (``dependency-cruiser`` e
 ``typescript``). Fica de fora tudo o que é operacional e pode mudar com registro (8.6): o
 integrante e a pasta de dados de cada máquina, o paralelismo, o GitHub, os caminhos e tempos das
@@ -24,6 +25,9 @@ __all__ = ["config_fingerprint", "frozen_sections", "with_frozen_hashes"]
 
 _SCIENTIFIC_SECTIONS: Final = ("selection", "criteria", "bots", "study", "analysis")
 _SCIENTIFIC_RUN_KEYS: Final = ("seed", "members")
+_OPERATIONAL_SELECTION_KEYS: Final = ("partition_margin",)
+"""Só dimensiona o trabalho de cada máquina (aprovados além da sua parte da meta); quem ficou aquém
+do prefixo global precisa poder aumentá-la sem mudar o hash."""
 _SCIENTIFIC_EXTRACTOR_KEYS: Final = ("dependency_cruiser_version", "typescript_version")
 """As versões dos extratores mudam as arestas medidas; o resto de ``[extractors]`` é operacional."""
 
@@ -35,6 +39,12 @@ def frozen_sections(document: dict[str, Any]) -> dict[str, Any]:
     for name in _SCIENTIFIC_SECTIONS:
         if name in document:
             frozen[name] = document[name]
+    if "selection" in frozen:
+        frozen["selection"] = {
+            key: value
+            for key, value in frozen["selection"].items()
+            if key not in _OPERATIONAL_SELECTION_KEYS
+        }
     extractors = document.get("extractors", {})
     pinned = {key: extractors[key] for key in _SCIENTIFIC_EXTRACTOR_KEYS if key in extractors}
     if pinned:

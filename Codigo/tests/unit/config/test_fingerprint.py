@@ -84,6 +84,25 @@ def test_operational_changes_do_not_change_the_hash(tmp_path: Path) -> None:
     assert config_fingerprint(path) == before
 
 
+def test_the_partition_margin_is_operational_but_the_rest_of_the_selection_is_not(
+    tmp_path: Path,
+) -> None:
+    path = _write(tmp_path)
+    text = path.read_text(encoding="utf-8").replace(
+        "# partition_margin = 0.25", "partition_margin = 0.25"
+    )
+    path.write_text(text, encoding="utf-8")
+    before = config_fingerprint(path)
+
+    path.write_text(text.replace("partition_margin = 0.25", "partition_margin = 0.9"), "utf-8")
+    assert config_fingerprint(path) == before  # cota de trabalho da máquina: fora do hash
+
+    path.write_text(
+        text.replace("starters_per_language = 20", "starters_per_language = 21"), "utf-8"
+    )
+    assert config_fingerprint(path) != before  # o resto da seleção é científico
+
+
 def test_invalid_toml_is_a_configuration_error(tmp_path: Path) -> None:
     path = tmp_path / "bad.toml"
     path.write_text("[run\n", encoding="utf-8")

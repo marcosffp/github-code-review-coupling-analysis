@@ -132,6 +132,7 @@ from revarq.application.funnel_v13.walk import (
     WalkStores,
     walk_plan,
 )
+from revarq.application.lane_map import LaneMap
 from revarq.application.lane_scheduler import LaneScheduler
 from revarq.application.preflight.preflight import bots_hash
 from revarq.application.pull_request_archive import ArchivingPullRequestSource
@@ -368,6 +369,8 @@ class Container:
         self._http: httpx.Client | None = None
         self._metrics: HttpMetrics | None = None
         self._pool: TokenPool | None = None
+        self.listing_jobs = 1
+        """Threads da listagem de candidatos; o comando a ajusta (1 = série, como antes)."""
 
     def __enter__(self) -> Self:
         return self
@@ -901,6 +904,7 @@ class Container:
             store=StorageSnapshotGraphStore(self.storage, self._config.run.member.value),
             progress=self.progress,
             logger=self.logger,
+            module_summaries=self._reader(MODULE_SUMMARIES_SCHEMA),
         )
 
     def aggregate_module_windows(self) -> AggregateModuleWindows:
@@ -1187,6 +1191,7 @@ class Container:
             self._config.analysis,
             self._config.run.seed,
             StudyV13Loader(self.storage, CONSOLIDATED_SUFFIX),
+            legacy=self._config.study.snapshot_grid != "calendar",
         )
 
     def record_run_metadata(self, stage: str, summary: RunSummary) -> None:
@@ -1326,7 +1331,12 @@ class Container:
     @cached_property
     def _candidate_search(self) -> CandidateSearch:
         override = self._overrides.candidate_search
-        return override if override is not None else self.github.candidate_search()
+        if override is not None:
+            return override
+        # a listagem usa as pistas só se o comando pediu mais de uma thread (``listing_jobs``)
+        return self.github.candidate_search(
+            LaneMap(lambda: self._lane_scheduler(self.listing_jobs))
+        )
 
     @cached_property
     def _merged_counts(self) -> MergedCountSource:

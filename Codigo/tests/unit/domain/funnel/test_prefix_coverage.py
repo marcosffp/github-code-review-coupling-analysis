@@ -41,6 +41,20 @@ def test_the_prefix_ends_at_the_target_th_approved_of_the_union() -> None:
     assert report.covered
 
 
+def test_the_report_lists_the_approved_repositories_inside_the_prefix() -> None:
+    a = [_record(1), _record(3), _record(7)]
+    b = [_record(2), _record(4, Decision.NAO_ELEGIVEL), _record(8)]
+
+    report = check_global_prefix({"P1": a, "P2": b}, target=3)
+
+    assert report.prefix == 3
+    assert [repo.value for repo in report.approved_in_prefix] == [
+        "acme__r001",
+        "acme__r002",
+        "acme__r003",
+    ]
+
+
 def test_every_member_reaching_the_prefix_covers_it() -> None:
     a = [_record(1), _record(3), _record(7)]
     b = [_record(2), _record(4), _record(8)]
@@ -62,6 +76,7 @@ def test_a_member_that_stopped_before_the_prefix_is_reported() -> None:
     assert report.short == {"P2": 2}
     assert not report.covered
     assert "P2 stopped at position 2" in report.render()
+    assert "partition_margin" in report.render()
 
 
 def test_fewer_approved_than_the_target_has_no_prefix() -> None:

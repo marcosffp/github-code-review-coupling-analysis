@@ -13,8 +13,9 @@ Módulo é o conjunto de arquivos de **produção** sob um prefixo de caminho, n
 | TypeScript, com workspace | cada pacote de workspace de primeiro nível (`package.json`, `pnpm-workspace.yaml`, `lerna.json`) | `ts_pacote_workspace` |
 | TypeScript, pacote único | cada pasta de primeiro nível sob `src/` | `ts_diretorio_src` |
 | TypeScript, pacote único | `core`: arquivos soltos de `src/` | `ts_src_core` |
+| TypeScript, sem workspace e sem `src/` | cada pasta de primeiro nível sob `projects/` (monorepo Angular) | `ts_diretorio_projects` |
 
-Não existe módulo `<root>`. TypeScript de pacote único sem workspace e sem `src/` tem **zero módulos**.
+Não existe módulo `<root>`. TypeScript sem workspace, sem `src/` e sem `projects/` tem **zero módulos**. A regra `projects/` foi acrescentada em 2026-10-17 e **aprovada na mesma data**: o grupo delegou a decisão (H-2 para este caso) a quem manteve o código, que decidiu com base nos dados da simulação. Motivos: (1) é geral, só vale quando não há workspace nem `src/` (caso em que o repositório ficaria sem módulos e `INDETERMINADO`), então não muda o layout dos demais; (2) `projects/<nome>` é a convenção do Angular CLI; (3) em 14 repositórios avaliados só o `po-ui/po-angular` foi afetado, com 9 módulos (o maior com 73% dos arquivos de produção) e 129 arestas entre módulos; (4) a versão dos critérios passou a `v1.3.2`, então código anterior é recusado na junção. Se o grupo quiser revisar, a regra está isolada em `adapters/modules/ts_frozen_layout.py`; revertê-la exige nova versão dos critérios.
 
 Um PR toca o módulo se altera pelo menos um arquivo de produção sob o prefixo (renomeação usa o caminho novo). Os detalhes de gravação (`modules.json`, `modulos_Pn`) estão em [etapas](etapas.md#definir-os-módulos-define-modules).
 

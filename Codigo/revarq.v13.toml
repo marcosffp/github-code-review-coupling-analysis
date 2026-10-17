@@ -4,11 +4,11 @@
 # [preflight] o hash dos parâmetros científicos, que é o mesmo em todas as máquinas do grupo.
 
 [run]
-member = "P1"            # P1 a P6 (ou um nome de members)
+member = "P1"            # P1 a P7 (ou um nome de members)
 # members = ["P1", "P2", "P3", "P4", "P5", "P6"]  # Plano 12: integrantes entre os quais os aceitos são divididos (padrão: P1 a P6)
 data_dir = "../dados_coleta"  # relativo a este arquivo; a coleta nova usa uma pasta nova (../dados é do piloto)
 seed = 42                # semente de todos os sorteios
-members = ["P1", "P2", "P3", "P4", "P5", "P6"]  # integrantes do grupo, na ordem do rodízio da seleção; "member" deve estar na lista
+members = ["P1", "P2", "P3", "P4", "P5", "P6", "P7"]  # integrantes do grupo, na ordem do rodízio da seleção; "member" deve estar na lista
 jobs = 1                 # threads por etapa (1 a 32); 0 = automático: uma por token + local_workers; --jobs N na linha de comando sobrepõe
 # threads_per_token = 2   # threads por conta, cada uma presa ao token da sua pista; 2 sobrepõe clone/extração à API (1 = estrito)
 # local_workers = 0      # clones/extrações simultâneos (0 = min(núcleos - 2, 4)); vale para qualquer número de threads
@@ -107,7 +107,7 @@ k_min = 4                           # A2 (RQ4): pares válidos mínimos
 ## Aborta com código 2 se qualquer verificação falhar e não grava nada no conjunto de dados.
 [preflight]
 expected_bots_hash = "b0b629b2058440e34ff5637a9cf8a6df2bf26debdd4e19770ec80103756f32ff"
-expected_config_hash = "6e3ec09c17641122e7c3ded225e70777598e2b1c7ccdbe2f4354282ff1fd9c32"
+expected_config_hash = "1198d4f0ed8656d340754a45d4781530a2d5d81b2230b0bcbf87fa4ced2be5f7"
 min_cpu_count = 4                   # núcleos mínimos da máquina de extração (P5)
 min_free_disk_gb = 20               # disco livre mínimo na pasta de dados
 required_node_major = 22            # versão principal do Node

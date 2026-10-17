@@ -47,6 +47,10 @@ class StudySetup:
     settings: AnalysisSettings = field(default_factory=AnalysisSettings)
     seed: int = 42
     v13_source: StudyV13Source | None = None
+    legacy: bool = True
+    """``False`` no fluxo v1.3 (grade ``calendar``): as ``rq1`` a ``rq4`` do Plano 11 pedem tabelas
+    da medição por PR (``metricas_pr_sar``, ``metricas_modulo_janela``, ``pr_arestas``) que esse
+    fluxo não produz, então não rodam; as análises ``_v13`` rodam."""
 
     def context(self) -> AnalysisContext:
         return AnalysisContext(self.stats, self.settings, self.seed)
@@ -121,6 +125,9 @@ class Analyze:
     def _study_analyses(self, reports: list[RqReport]) -> list[tuple[str, Callable[[], None]]]:
         study = self._study
         if study is None:
+            return []
+        if not study.legacy:
+            self._logger.info("protocol analyses of the per-PR measurement skipped (v1.3 flow)")
             return []
         charts, sink, context = self._charts, self._sink, study.context()
         loaded = _Loaded(study.source)

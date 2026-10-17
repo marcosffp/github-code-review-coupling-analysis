@@ -22,6 +22,7 @@ from revarq.domain.errors import ConfigurationError
 from revarq.ports.candidate_search import CandidateSearch
 from revarq.ports.commit_activity import CommitActivitySource
 from revarq.ports.merged_count import MergedCountSource
+from revarq.ports.parallel_map import ParallelMap
 from revarq.ports.pull_request_source import PullRequestSource
 from revarq.ports.release_source import ReleaseSource
 from revarq.ports.repository_info import RepositoryInfoSource
@@ -126,9 +127,9 @@ class GitHubSourceFactory:
         """O commit do branch padrão numa data; só existe a estratégia GraphQL (sem chave)."""
         return GraphQLWindowCommitSource(self._context.graphql())
 
-    def candidate_search(self) -> CandidateSearch:
+    def candidate_search(self, parallel: ParallelMap | None = None) -> CandidateSearch:
         """A lista de candidatos do protocolo; só existe a estratégia REST (sem chave)."""
-        return RestCandidateSearch(self._context.rest(), self._context.logger)
+        return RestCandidateSearch(self._context.rest(), self._context.logger, parallel)
 
     def merged_counts(self) -> MergedCountSource:
         """Contagem barata de PRs integrados: GraphQL e, se falhar, a busca REST (3.9)."""

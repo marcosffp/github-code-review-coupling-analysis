@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 from revarq.domain.errors import ContractViolation
 from revarq.domain.funnel.records import FunnelDecisionRecord
+from revarq.domain.models.repo_id import RepoId
 
 __all__ = ["PrefixCoverage", "check_global_prefix", "require_same_configuration"]
 
@@ -26,6 +27,8 @@ class PrefixCoverage:
     frontiers: Mapping[str, int]
     short: Mapping[str, int]
     duplicates_dropped: int
+    approved_in_prefix: tuple[RepoId, ...] = ()
+    """Os aprovados até a posição ``prefix`` (sem repetidos por ID): o conjunto que o estudo usa."""
 
     @property
     def covered(self) -> bool:
@@ -51,8 +54,9 @@ class PrefixCoverage:
             lines.append(f"  the union has fewer than {self.target} approved: keep collecting")
         for name, pos in self.short.items():
             lines.append(
-                f"  {name} stopped at position {pos}, before {self.prefix}: "
-                "run it again with a larger target_approved"
+                f"  {name} stopped at position {pos}, before {self.prefix}: raise "
+                "[selection] partition_margin in its revarq.toml (it is not part of the frozen "
+                "hash) and run scripts/coletar.sh again"
             )
         return "\n".join(lines)
 
@@ -84,7 +88,12 @@ def check_global_prefix(
     sizes = slice_sizes or {}
     frontiers = {name: _frontier(records, sizes.get(name)) for name, records in per_member.items()}
     short = {} if prefix is None else {n: f for n, f in frontiers.items() if f < prefix}
-    return PrefixCoverage(target, approved, prefix, frontiers, short, dropped)
+    inside = (
+        ()
+        if prefix is None
+        else tuple(r.repo_id for r in ordered if r.approved and r.position <= prefix)
+    )
+    return PrefixCoverage(target, approved, prefix, frontiers, short, dropped, inside)
 
 
 def require_same_configuration(

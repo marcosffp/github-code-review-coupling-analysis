@@ -12,6 +12,7 @@ from revarq.domain.models.import_edges import UnresolvedKind
 from revarq.domain.models.language import Language
 from revarq.domain.models.member import Member
 from revarq.domain.models.module_rule import ModuleRule
+from revarq.domain.models.module_summary_record import ModuleSummaryRecord
 from revarq.domain.models.progress_record import ProgressRecord
 from revarq.domain.models.repo_id import RepoId
 from revarq.domain.models.repository_record import RepositoryRecord
@@ -24,7 +25,7 @@ from tests.fakes.fake_clock import FakeClock
 from tests.fakes.fake_local_code import FakeCheckout
 from tests.fakes.fake_run_logger import FakeRunLogger
 from tests.fakes.in_memory_records import InMemoryRecords
-from tests.fakes.module_builders import module_row
+from tests.fakes.module_builders import module_row, module_summary
 
 _A = RepoId("acme", "a")
 _B = RepoId("acme", "b")
@@ -73,7 +74,12 @@ def _sha(char: str) -> Sha:
 
 
 class _Harness:
-    def __init__(self, extractor: _Extractor | None = None, with_layout: bool = True) -> None:
+    def __init__(
+        self,
+        extractor: _Extractor | None = None,
+        with_layout: bool = True,
+        summaries: list[ModuleSummaryRecord] | None = None,
+    ) -> None:
         self.extractor = extractor or _Extractor()
         self.store = _Store()
         self.logger = FakeRunLogger()
@@ -117,6 +123,7 @@ class _Harness:
             store=self.store,
             progress=self.progress,
             logger=self.logger,
+            module_summaries=None if summaries is None else InMemoryRecords(summaries),
         )
 
 
@@ -185,6 +192,28 @@ def test_a_repository_without_a_layout_fails_only_through_its_units() -> None:
 
     assert len(summary.failed) == 4
     assert "define-modules" in harness.logger.failures[0][1]
+
+
+def test_a_repository_with_zero_modules_is_skipped_not_failed() -> None:
+    summaries = [
+        module_summary("acme/a", module_count=0, production_files=0, largest_share=None),
+        module_summary("acme/b"),
+    ]
+    harness = _Harness(summaries=summaries)
+
+    summary = harness.stage.run(StageOptions())
+
+    assert summary.failed == ()
+    assert summary.completed == ("acme__b@W01", "acme__b@W03")
+    assert any("acme__a" in line and "no module" in line for line in harness.logger.infos)
+
+
+def test_without_a_summary_a_missing_layout_still_fails() -> None:
+    harness = _Harness(with_layout=False, summaries=[])
+
+    summary = harness.stage.run(StageOptions())
+
+    assert len(summary.failed) == 4
 
 
 def test_a_tool_failure_fails_one_unit_and_the_next_window_still_runs() -> None:

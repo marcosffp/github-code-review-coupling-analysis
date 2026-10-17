@@ -180,6 +180,7 @@ def _run(args: CliArgs, pick: Callable[[Container], Stage], stage: str, *, exclu
     with _exclusive(config, exclusive), Container(config) as container:
         jobs = args.options.jobs if args.jobs_given else config.run.jobs
         options = replace(args.options, jobs=container.auto_jobs() if jobs == AUTO else jobs)
+        container.listing_jobs = options.jobs
         summary = pick(container).run(options)
         container.record_run_metadata(stage, summary)
         reasons = container.failure_reasons(stage) if summary.has_failures else {}

@@ -184,3 +184,48 @@ def test_a_real_git_monorepo_gives_the_same_layout(tmp_path: Path) -> None:
     layout = _build(tmp_path / "repo", files)
 
     assert _roots(layout) == {"packages/core": "packages/core", "packages/ui": "packages/ui"}
+
+
+_ANGULAR: dict[str, str] = {
+    "package.json": "{}",
+    "angular.json": "{}",
+    "projects/ui/src/lib/button.ts": "",
+    "projects/ui/src/lib/button.spec.ts": "",
+    "projects/ui/src/lib/samples/demo.ts": "",
+    "projects/sync/src/index.ts": "",
+    "projects/app/src/main.ts": "",
+    "projects/docs-only/readme.md": "",
+    "scripts/build.ts": "",
+}
+
+
+def test_an_angular_repository_without_src_uses_the_folders_under_projects(
+    tmp_path: Path,
+) -> None:
+    layout = _build(tmp_path, plain_tree(tmp_path, _ANGULAR))
+
+    assert _roots(layout) == {
+        "projects/app": "projects/app",
+        "projects/sync": "projects/sync",
+        "projects/ui": "projects/ui",
+    }
+    assert {module.rule for module in layout.modules} == {ModuleRule.TS_PROJECTS_DIRECTORY}
+    assert layout.module_of("projects/ui/src/lib/button.ts") == "projects/ui"
+    for path in (
+        "projects/ui/src/lib/button.spec.ts",
+        "projects/ui/src/lib/samples/demo.ts",
+        "projects/docs-only/readme.md",
+        "scripts/build.ts",
+    ):
+        assert layout.module_of(path) is None, path
+
+
+def test_src_wins_over_projects_when_both_exist(tmp_path: Path) -> None:
+    files = plain_tree(tmp_path, {**_SINGLE, "projects/x/src/a.ts": ""})
+
+    layout = _build(tmp_path, files)
+
+    assert {module.rule for module in layout.modules} <= {
+        ModuleRule.TS_SRC_CORE,
+        ModuleRule.TS_SRC_DIRECTORY,
+    }

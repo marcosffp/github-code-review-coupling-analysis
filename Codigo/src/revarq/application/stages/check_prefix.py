@@ -52,12 +52,17 @@ class CheckPrefix:
                     sizes[member.value] = size
         return check_global_prefix(per_member, self._target, sizes)
 
-    def run(self) -> None:
+    def run(self) -> PrefixCoverage | None:
+        """Recusa se uma máquina ficou aquém; devolve a cobertura (``prefix`` é a posição ``K``).
+
+        ``None`` quando não há decisões do funil (coleta do piloto): nada a cortar.
+        """
         report = self.coverage()
         if report is None:
-            return
+            return None
         self._logger.info(report.render())
         if not report.covered:
             raise ContractViolation(
                 "the members do not cover the global prefix:\n" + report.render()
             )
+        return report

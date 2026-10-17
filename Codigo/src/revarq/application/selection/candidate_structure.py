@@ -73,13 +73,15 @@ class CandidateStructureAssessor:
         root = self._checkout.checkout(probe.repo, probe.last_sha)
         last_files = self._checkout.tracked_files(root)
         layout = self._layouts(probe.language).build(root, last_files)
+        # as linhas se contam já: o clone é um só, e os checkouts abaixo trocam a árvore (o do
+        # primeiro snapshot e os dos PRs do piloto), então depois deles o que se lê não é o último
+        loc = production_lines(root, [path for path in last_files if layout.module_of(path)])
         last_seconds, last = self._timed(extractor, root, last_files)
         first_root = self._checkout.checkout(probe.repo, probe.first_sha)
         first_files = self._checkout.tracked_files(first_root)
         first_seconds, _ = self._timed(extractor, first_root, first_files)
         matches = sum(self._diff_matches(root, probe.repo, pr) for pr in probe.pull_requests)
         pilot = PilotTimings(max(last_seconds, first_seconds), len(probe.pull_requests), matches)
-        loc = production_lines(root, [path for path in last_files if layout.module_of(path)])
         measures = measure_structure(
             probe.repo, layout, last_files, first_files, last, pilot, production_loc=loc
         )
