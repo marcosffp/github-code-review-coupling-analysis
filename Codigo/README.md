@@ -378,3 +378,4 @@ Codigo/
 - [Análise](docs/analise.md): como rodar e ler as tabelas e os gráficos das análises do protocolo (população, `classe`, `status`, poder, atenuação, bootstrap e a escala do efeito) e as do piloto, exploratórias.
 - [Extratores](docs/extratores.md): instalação e uso do dependency-cruiser e do grimp, a extração local ao diff e a resolução de imports do TypeScript.
 - [Docker](docs/docker.md): contêiner opcional com todas as ferramentas.
+- [Artigo](docs/artigo.md): `uv run paper` compila o artigo LaTeX (template SBC, em `Artefatos/artigo/`) com o TinyTeX do PyTinyTeX, sem instalar TeX no sistema.

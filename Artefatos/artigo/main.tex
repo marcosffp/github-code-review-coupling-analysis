@@ -1,0 +1,381 @@
+%% Esboço do artigo (template SBC). Compilar com: cd Codigo && uv run paper
+%% Os números vêm de Artefatos/relatorio_final_rqs.md (consolidação de 03/11/2026).
+%% Trechos marcados com TODO dependem de decisão do grupo.
+
+\documentclass[12pt]{article}
+
+\usepackage{sbc-template}
+\usepackage{graphicx,url}
+\usepackage{booktabs}
+\usepackage{float}
+\usepackage[brazilian]{babel}
+\usepackage[utf8]{inputenc}
+
+\sloppy
+
+\title{Revisão de código e acoplamento entre módulos:\\
+  um estudo em 1.000 repositórios TypeScript e Python}
+
+% TODO: orientador(a), se for incluído(a) como autor(a).
+\author{Carlos José Gomes Batista Figueiredo\inst{1}, Bernardo Souza Alvim\inst{1},\\
+  Mateus Araujo Santos\inst{1}, Gabriela Alvarenga Cardoso\inst{1},\\
+  Marcos Alberto Ferreira Pinto\inst{1}, Rafael Ganascini de Moura\inst{1}}
+
+\address{Pontifícia Universidade Católica de Minas Gerais (PUC Minas)\\
+  Belo Horizonte -- MG -- Brasil
+  \email{\{1507022,1528669,1487920,1026227,1523749,1456345\}@pucminas.edu.br}
+}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+  Code review is expected to keep software organized, but there is little
+  large-scale evidence that more review is associated with fewer changes in the
+  dependencies between modules. We analyzed 1,000 open-source repositories
+  (532 Python and 468 TypeScript), with 1.34 million merged pull requests and
+  13 snapshots of 90 days. Dependencies between modules grew in 89\% of the
+  repositories, and 77\% of the pull requests were reviewed. Within
+  repositories, we found no association between review activity above the
+  usual and the probability of changing dependencies (odds ratio per SD 1.02,
+  95\% CI 0.99--1.05) nor with the growth of dependencies in the next window
+  (standardized $\beta = -0.011$, 95\% CI $-0.031$--$0.010$). Both results are
+  informative nulls: the confidence intervals exclude effects above the
+  smallest effect size of interest.
+\end{abstract}
+
+\begin{resumo}
+  Espera-se que a revisão de código mantenha o software organizado, mas há
+  pouca evidência em larga escala de que mais revisão esteja associada a menos
+  mudanças nas dependências entre módulos. Analisamos 1.000 repositórios de
+  código aberto (532 Python e 468 TypeScript), com 1,34 milhão de \emph{pull
+  requests} mesclados e 13 janelas de 90 dias. As dependências entre módulos
+  cresceram em 89\% dos repositórios, e 77\% dos PRs foram revisados. Dentro
+  dos repositórios, não encontramos associação entre revisão acima do habitual
+  e a probabilidade de alterar dependências (razão de chances por DP 1,02; IC
+  95\% 0,99--1,05) nem com o crescimento das dependências na janela seguinte
+  ($\beta$ padronizado $-0{,}011$; IC 95\% $-0{,}031$--$0{,}010$). Os dois
+  resultados são nulos informativos: os intervalos de confiança excluem efeitos
+  acima do menor efeito de interesse.
+\end{resumo}
+
+\section{Introdução}
+
+A revisão de código é prática central do desenvolvimento moderno, e costuma-se
+supor que revisões mais robustas ajudam a manter a arquitetura organizada
+\cite{bacchelli:13,mcintosh:14}. Uma forma observável de desorganização
+arquitetural é o aumento das dependências entre módulos, isto é, do
+acoplamento \cite{martin:03,gnoyke:24}. Este trabalho investiga se a atividade de revisão, medida nos
+\emph{pull requests} (PRs) mesclados, está associada ao acoplamento entre
+módulos de projetos de código aberto.
+
+Formulamos quatro questões de pesquisa:
+\textbf{RQ1} (como a atividade de revisão se relaciona às características dos
+repositórios e de suas comunidades), \textbf{RQ2} (como evolui o número de
+dependências entre módulos), \textbf{RQ3} (se módulos com mais revisão do que o
+habitual têm menor probabilidade de alterar suas dependências) e \textbf{RQ4}
+(se janelas com mais revisão do que o habitual precedem menor crescimento das
+dependências na janela seguinte).
+
+% TODO: parágrafo de contribuições e organização do texto.
+
+\section{Trabalhos Relacionados}
+
+% TODO: revisar o texto e decidir o que entra (há limite de páginas). As demais
+% referências do refs.bib são base da pesquisa e não precisam ser todas citadas.
+\textbf{Revisão de código e qualidade.} Estudos anteriores relacionam cobertura
+e participação em revisão com a qualidade do software \cite{mcintosh:14} e
+descrevem expectativas e desafios da revisão moderna \cite{bacchelli:13}. As
+dinâmicas de revisão (feedback de revisores anteriores e frequência de
+co-trabalho) se associam à aceitação de \emph{patches} e à propensão a defeitos,
+mas os atributos do próprio \emph{patch} são preditores mais fortes
+\cite{thongtanunam:20}. O tamanho do \emph{patch} também é o principal preditor
+do volume de mudanças feitas durante a revisão, que são em sua maioria de
+manutenibilidade \cite{fregnan:22}; por isso o SAR residual controla o tamanho
+do PR. Para medir a intensidade da revisão, Khatami e Zaidman combinam
+\emph{reviews} e comentários por linhas alteradas \cite{khatami:24}.
+
+\textbf{Revisão de código e arquitetura.} O trabalho mais próximo do nosso
+computa acoplamento e coesão a cada revisão em sete sistemas e estuda como esses
+valores evoluem durante o processo \cite{paixao:21}. Outros estudos relacionam
+a discussão em PRs ao declínio de design \cite{barbosa:23}, preveem mudanças com
+impacto de design a partir de métricas técnicas e sociais da revisão
+\cite{uchoa:21} e identificam, em comentários de revisão, sintomas de erosão
+arquitetural \cite{li:22,li:23}. Diferentemente deles, analisamos 1.000
+repositórios, com janelas fixas de 90 dias e atividade de revisão residual por
+repositório.
+
+\textbf{Acoplamento e sua evolução.} Medimos o acoplamento pela instabilidade de
+Martin \cite{martin:03} e pelas arestas de dependência entre módulos. A
+instabilidade, calculada por \emph{release}, pode sinalizar períodos de
+crescimento acelerado em projetos de código aberto \cite{capilla:24}. Smells
+arquiteturais, como dependências cíclicas e instáveis, se agravam quando não
+tratados \cite{gnoyke:24} e são associados à rejeição em revisão de código
+\cite{bochicchio:25}. Métricas de modularidade como o M-score \cite{pisch:24}
+e smells como o PairSmell \cite{zhong:25} são alternativas ao nosso uso da
+contagem de arestas. Por fim, profissionais relatam a falta de métricas
+quantitativas aplicáveis para acompanhar a degradação arquitetural
+\cite{wan:23}.
+
+\section{Método}\label{sec:metodo}
+
+O estudo segue sete etapas (Figura~\ref{fig:metodologia}): seleção dos
+repositórios, coleta e filtragem das revisões, caracterização da intensidade da
+revisão, captura dos módulos, evolução do acoplamento, relação entre as duas
+medidas e análise estatística.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figures/metodologia.png}
+\caption{Etapas da metodologia}
+\label{fig:metodologia}
+\end{figure}
+
+\subsection{Objetivo, questões e métricas (GQM)}\label{sec:gqm}
+
+Estruturamos o estudo com a abordagem Goal--Question--Metric (GQM). A
+Tabela~\ref{tab:objetivo} apresenta o objetivo no formato do GQM, a
+Tabela~\ref{tab:rqs} relaciona cada questão de pesquisa (RQ) à hipótese de
+pesquisa, às métricas e ao teste, e a Tabela~\ref{tab:hipoteses} traz as
+hipóteses estatísticas.
+
+\begin{table}[H]
+\centering
+\caption{Objetivo do estudo (formato GQM)}
+\label{tab:objetivo}
+\footnotesize
+\begin{tabular}{@{}p{3.2cm}p{10.6cm}@{}}
+\toprule
+\textbf{Analisar} & a relação entre a atividade de revisão de código e a
+evolução do acoplamento entre módulos \\[3pt]
+\textbf{com o propósito de} & caracterizar e avaliar \\[3pt]
+\textbf{com respeito à} & atividade de revisão (revisores, comentários,
+iterações, tempo até o merge, arquivos discutidos) e à variação do acoplamento
+estrutural entre módulos \\[3pt]
+\textbf{do ponto de vista de} & pesquisadores e engenheiros de software e
+gestores de qualidade \\[3pt]
+\textbf{no contexto de} & repositórios \emph{open source} no GitHub, analisados
+ao longo de múltiplas versões (janelas de 90 dias; TypeScript e Python) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Usamos ``atividade de revisão'' como termo neutro: o conjunto de
+comportamentos observáveis que caracterizam como um PR foi revisado (quantas
+pessoas participaram, quanta discussão houve, quantas rodadas de ajuste
+ocorreram e qual a abrangência dos comentários), sem supor que mais atividade
+seja melhor ou pior. Ela é operacionalizada em três camadas: dados diretos da
+API do GitHub (\emph{reviews} válidos de autor humano diferente do autor do PR,
+comentários humanos, \emph{commits} posteriores à primeira revisão, tempo até a
+primeira revisão e arquivos de produção comentados); métricas por repositório
+(DR, TI, AR e NR, usadas na RQ1); e o índice SAR por PR (RQ3 e RQ4).
+
+\begin{table}[H]
+\centering
+\caption{Questões de pesquisa, hipóteses de pesquisa, métricas e testes}
+\label{tab:rqs}
+\footnotesize
+\begin{tabular}{@{}p{3.0cm}p{3.0cm}p{4.2cm}p{3.5cm}@{}}
+\toprule
+\textbf{RQ} & \textbf{Hipótese de pesquisa} & \textbf{Métricas} &
+\textbf{Teste} \\
+\midrule
+\textbf{RQ1}: como a atividade de revisão se relaciona às características dos
+repositórios e de suas comunidades?
+& H1: a revisão se associa a tamanho, autores de PR, idade, linguagem e CI
+(sem direção definida)
+& Revisão: DR, TI, AR, NR e NR por 100 PRs. Características: log das linhas de
+produção, log dos autores de PR, idade, linguagem e CI
+& Correlação de Spearman (25 pares), IC por \emph{bootstrap} de repositórios e
+correção de Benjamini--Hochberg ($q_{BH}$) \\
+\addlinespace
+\textbf{RQ2}: como evolui o número de dependências entre módulos?
+& H2: o número de dependências tende a crescer
+& $E_k$ (arestas entre módulos no \emph{snapshot} $k$; 13 janelas de 90 dias).
+Complemento: instabilidade $I=C_e/(C_a+C_e)$ e fronteira $b$ do módulo
+& Mann--Kendall de $E_k$ por repositório (${\ge}\,8$ \emph{snapshots}), com
+$q_{BH}$; Spearman e meta-análise no complemento \\
+\addlinespace
+\textbf{RQ3}: módulos com mais revisão do que o habitual têm menor
+probabilidade de alterar suas dependências?
+& H3: mais SAR residual, menor probabilidade de alterar dependências (direção
+negativa)
+& Independente: SAR residual do módulo na janela. Dependente:
+$\mathtt{churn\_entre}>0$. Controles: log dos arquivos e dos PRs do módulo,
+linguagem
+& Regressão logística, erro padrão agrupado por repositório; Holm (com a RQ4);
+OR por DP fora de [0,83; 1,20] \\
+\addlinespace
+\textbf{RQ4}: janelas com mais revisão do que o habitual precedem menor
+crescimento das dependências na janela seguinte?
+& H4: maior $x_k$ precede menor $g_{k+1}$ (direção negativa)
+& Independente: $x_k$ (média do SAR residual da janela $k$). Dependente:
+$g_{k+1}=(E_{k+1}-E_k)/E_k$. Controles: $\log E_k$, log dos PRs da janela,
+linguagem
+& Modelo misto com intercepto aleatório por repositório; Holm (com a RQ3);
+$|\beta|\ge 0{,}10$ como efeito mínimo \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{Hipóteses estatísticas (testes bicaudais, $\alpha=0{,}05$)}
+\label{tab:hipoteses}
+\footnotesize
+\begin{tabular}{@{}p{0.9cm}p{6.2cm}p{6.2cm}@{}}
+\toprule
+\textbf{RQ} & $\mathbf{H_0}$ & $\mathbf{H_1}$ \\
+\midrule
+RQ1 & Não há associação entre a atividade de revisão e as características
+($\rho=0$ em todos os pares) & Há associação ($\rho\neq 0$ em ao menos um
+par) \\
+RQ2 & Não há tendência monotônica de $E_k$ no repositório & Há tendência \\
+RQ3 & A razão de chances de $\mathtt{churn\_entre}>0$ por $+1$ DP de SAR
+residual é igual a 1 & A razão de chances é diferente de 1 \\
+RQ4 & O coeficiente padronizado de $x_k$ sobre $g_{k+1}$ é igual a 0 & O
+coeficiente é diferente de 0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Seleção dos repositórios}
+
+Partimos de 161.531 candidatos (TypeScript e Python, com ao menos 50 estrelas,
+sem \emph{forks} e com atividade desde 2023-07-01). Avaliamos 84.256 candidatos,
+em ordem de sorteio, até aprovar 1.000 repositórios elegíveis à RQ4, a análise
+mais exigente. A coleta cobre 1.336.052 PRs mesclados, dos quais 733.876 têm a
+medida de revisão calculada (autor humano e arquivo de produção), com 3.341.896
+\emph{reviews} e 17.906 módulos. O corte de observação é 2026-10-24.
+
+\subsection{Medidas}
+
+\emph{Por repositório (RQ1).} DR (fração de PRs humanos revisados), TI (mediana
+de horas até a primeira revisão), AR (\emph{reviews} por PR revisado) e NR
+(revisores distintos).
+
+\emph{Por PR e módulo (RQ2 a RQ4).} O SAR é um índice de 0 a 1 que pondera os
+postos de comentários (0,30), abrangência (0,30), revisores (0,25) e iterações
+(0,15). O SAR residual remove o efeito do tamanho do PR, dos módulos tocados e
+do repositório, e mede mais ou menos revisão que o habitual no projeto. O
+acoplamento é o número $E_k$ de arestas de dependência entre módulos no
+\emph{snapshot} $k$; o crescimento é $g_{k+1} = (E_{k+1}-E_k)/E_k$, e
+\texttt{churn\_entre} conta as arestas adicionadas ou removidas por um módulo.
+A confiabilidade do SAR agregado na unidade da RQ4 é 0,70.
+
+\subsection{Análise}
+
+A RQ1 usa correlação de Spearman (25 pares, correção de Benjamini--Hochberg)
+\cite{benjamini:95}. A RQ2 usa o teste de Mann--Kendall por repositório. A RQ3
+usa regressão logística de $\mathtt{churn\_entre}>0$ com erro padrão agrupado
+por repositório. A RQ4 usa modelo misto de $g_{k+1}$ sobre o SAR residual médio
+da janela anterior, com intercepto aleatório por repositório. Os testes são
+bicaudais, com $\alpha=0{,}05$ e correção de Holm para as duas decisões
+principais. Definimos como menor efeito de interesse (SESOI) $|\beta|\ge 0{,}10$
+e razão de chances por desvio-padrão fora de $[0{,}83;\,1{,}20]$. Verificamos
+a normalidade dos dados e comparamos os resultados com \emph{bootstrap} de
+repositórios, que não a pressupõe.
+
+\section{Resultados}\label{sec:resultados}
+
+\subsection{RQ1: atividade de revisão e características dos repositórios}
+
+Em mediana por repositório, 10{,}0\% dos PRs são mesclados sem revisão; no
+agregado, 22{,}8\% não têm revisão válida e 77\% são revisados. A primeira
+revisão leva 7{,}1 h (mediana), e TypeScript responde mais rápido que Python
+(5{,}0 h contra 9{,}3 h). A Tabela~\ref{tab:rq1} mostra as associações mais
+fortes; a presença de CI não se associa a nenhuma métrica.
+
+\begin{table}[H]
+\centering
+\caption{Associações mais fortes na RQ1 (Spearman, todas com $q_{BH}<0{,}001$)}
+\label{tab:rq1}
+\begin{tabular}{lr}
+\toprule
+Par & $\rho$ \\
+\midrule
+NR $\times$ log(autores de PR) & $+0{,}66$ \\
+NR por 100 PRs $\times$ log(linhas de produção) & $-0{,}38$ \\
+NR $\times$ log(linhas de produção) & $+0{,}27$ \\
+TI $\times$ idade do repositório & $+0{,}23$ \\
+TI $\times$ ser TypeScript & $-0{,}19$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{RQ2: evolução das dependências}
+
+Das 979 séries com $\tau$ calculado, 876 (89\%) têm tendência crescente, 8
+decrescente e 95 não têm tendência; o $\tau$ mediano é 0,92. O resultado é
+consistente com o esperado, e não fixamos critério numérico para ``tende a
+crescer''.
+
+\subsection{RQ3 e RQ4: revisão e mudança das dependências}
+
+\begin{table}[H]
+\centering
+\caption{Modelos principais da RQ3 e da RQ4}
+\label{tab:rq34}
+\begin{tabular}{lcc}
+\toprule
+ & RQ3 (logística) & RQ4 (modelo misto) \\
+\midrule
+Unidades & 55.059 & 7.933 \\
+Estimativa & OR 1,02 por DP & $\beta=-0{,}011$ \\
+IC 95\% & [0,99; 1,05] & [$-0{,}031$; 0,010] \\
+$p$ (bicaudal) & 0,199 & 0,308 \\
+$p$ com Holm & 0,397 & 0,397 \\
+Rótulo & Nulo informativo & Nulo informativo \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Nas duas questões não se rejeita $H_0$, e os intervalos de confiança ficam
+inteiros dentro do SESOI. Não detectamos associação acima do limiar de
+relevância adotado entre mais revisão e menos mudança ou menor crescimento das
+dependências. As verificações adicionais (SAR encolhido, exposição defasada,
+exclusão de cada linguagem, OLS agrupado, truncamentos) não alteram a decisão.
+O \emph{bootstrap} de repositórios também não rejeita $H_0$ ($p=0{,}240$ na RQ3
+e $p=0{,}734$ na RQ4), embora nenhuma das variáveis seja normal.
+
+% TODO: figuras (Q-Q plots, distribuição do SAR residual). Gerar a partir de
+% Artefatos/resultados_normalidade/ e salvar em figures/.
+
+\section{Discussão}
+
+A suposição de que revisões mais robustas mantêm o sistema organizado não
+encontra respaldo nestes dados, nesta forma de medir e em estudo observacional.
+Isso não prova que a revisão não tenha efeito, e sim que ele não é detectável
+nem relevante aqui; o poder do estudo cobre efeitos a partir de
+$|\rho|\approx 0{,}09$, abaixo do SESOI. Com a exposição contemporânea, e não a
+defasada, o coeficiente da RQ4 é $-0{,}258$ ($p=0{,}004$), mas essa análise não
+foi planejada e pode refletir causa reversa.
+
+% TODO: implicações para a prática e para pesquisas futuras.
+
+\section{Ameaças à Validade}
+
+O estudo é observacional, e a atividade de revisão responde à mudança, não só a
+influencia. O acoplamento é contagem absoluta de arestas, sem normalizar pelo
+tamanho do código, e \texttt{churn\_entre} só vê arestas de saída do módulo. O
+SAR mistura incidência e intensidade da revisão, e revisão fora do GitHub não é
+observada. A amostra se restringe a repositórios TypeScript e Python com ao
+menos 50 estrelas. Na RQ1 são 25 testes marginais, sem controle mútuo entre as
+características. A consolidação usada é a de 03/11/2026; se o passe final
+alterar o conjunto, os números devem ser regerados.
+
+\section{Conclusão}
+
+Em 1.000 repositórios, o número de dependências entre módulos cresce em quase
+todos (89\%) e a maioria dos PRs é revisada (77\%). Mais revisão do que o
+habitual não se associa, de forma relevante, a menor chance de alterar
+dependências (RQ3) nem a menor crescimento posterior (RQ4). O pipeline e os
+dados são reprodutíveis a partir do repositório do trabalho.
+
+% TODO: link do repositório e agradecimentos.
+
+\bibliographystyle{sbc}
+\bibliography{refs}
+
+\end{document}
