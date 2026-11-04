@@ -1,0 +1,3 @@
+modelo,n,coef_modelo_principal,p_modelo_principal,coef_bootstrap,ic95_boot_baixo,ic95_boot_alto,p_bootstrap,spearman_marginal_rho,spearman_marginal_p,decisao_principal,decisao_bootstrap
+RQ4 (x_k → g_{k+1}),7933,-0.07940459735093064,0.3077887843028737,-0.030910158641134812,-0.20549090344145943,0.14300621215682133,0.734,0.03557052112292013,0.001531345145192236,não rejeita H0,não rejeita H0
+RQ3 (SAR residual → churn_entre > 0),55059,0.22748985213981013,0.19825210885314182,0.2134303618476242,-0.1336956851703753,0.5267846616688197,0.24,0.03226289218876944,3.6702572782219335e-14,não rejeita H0,não rejeita H0
