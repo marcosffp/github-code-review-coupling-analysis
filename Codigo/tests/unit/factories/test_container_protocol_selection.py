@@ -1,63 +1,69 @@
-import contextlib
 import re
 from collections.abc import Collection
 from dataclasses import replace
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
 
-from revarq.adapters.storage.schemas.candidate_measures import CANDIDATE_MEASURES_SCHEMA
-from revarq.adapters.storage.schemas.candidate_structure import CANDIDATE_STRUCTURE_SCHEMA
-from revarq.adapters.storage.schemas.candidates_rejected import CANDIDATE_REJECTIONS_SCHEMA
+from revarq.adapters.github.http.thread_activity import ThreadActivity
+from revarq.adapters.storage.schemas.candidates_decision import (
+    CANDIDATE_DECISION_SCHEMA,
+    CANDIDATE_EVALUATION_SCHEMA,
+    RAW_EVIDENCE_SCHEMA,
+)
+from revarq.adapters.storage.schemas.funnel_event import FUNNEL_EVENT_SCHEMA
+from revarq.adapters.storage.schemas.pull_requests import PULL_REQUESTS_SCHEMA
 from revarq.adapters.storage.schemas.repos import REPOS_SCHEMA
-from revarq.application.selection.shuffled_walk import ShuffledWalk
+from revarq.application.funnel_v13.walk import FunnelWalk
 from revarq.application.selection.structure_probe import StructureProbe
 from revarq.application.stage_options import StageOptions
 from revarq.application.stages.select_repositories import SelectRepositories
 from revarq.config.app_config import AppConfig
 from revarq.config.loader import load_config
-from revarq.domain.errors import ConfigurationError, ListExhausted
+from revarq.domain.errors import ConfigurationError, FailFastAbort, PermanentError
+from revarq.domain.funnel.states import Decision, Rq
 from revarq.domain.models.candidate_list_entry import CandidateQuery
 from revarq.domain.models.changed_file import ChangedFile
 from revarq.domain.models.commit_counts import CommitCounts
 from revarq.domain.models.commit_point import CommitPoint
 from revarq.domain.models.language import Language
-from revarq.domain.models.measures_record import MeasuresRecord
 from revarq.domain.models.member import Member
 from revarq.domain.models.pull_request import PullRequest
 from revarq.domain.models.repo_id import RepoId
 from revarq.domain.models.repository_metadata import RepositoryMetadata
 from revarq.domain.models.sha import Sha
 from revarq.domain.models.structure_measures import StructureAssessment
+from revarq.domain.rules.hash_partition import hash_slot
 from revarq.factories.container import Container, ContainerOverrides
 from tests.fakes.app_config_builders import EXAMPLE_CONFIG
 from tests.fakes.builders import pull_request
 from tests.fakes.fake_clock import FakeClock
-from tests.fakes.fake_funnel_evidence import passing_metadata
 from tests.fakes.scenario import Scenario
 from tests.fakes.structure_builders import structure_measures
 
-_RELAXED = """
-min_window_prs = 0
-min_median_reviewed_per_window = 0
-max_low_window_fraction = 1.0
-min_human_review_ratio = 0.0
-min_inline_ratio = 0.0
-min_conforming_merge_ratio = 0.0
-"""
+
+def passing_metadata(repo_id: RepoId) -> RepositoryMetadata:
+    return RepositoryMetadata(
+        repo_id=repo_id,
+        primary_language="Python",
+        stars=500,
+        merged_pr_total=2000,
+        last_commit_at=datetime(2026, 9, 1, tzinfo=UTC),
+        default_branch="main",
+        created_at=datetime(2020, 1, 1, tzinfo=UTC),  # T7: bem mais de 2 anos em 2026-10-24
+    )
 
 
-def _config(
-    tmp_path: Path, selection: str = "", run: str = "", study: bool = True, windows: int = 4
-) -> AppConfig:
+def _config(tmp_path: Path, selection: str = "", run: str = "", study: bool = True) -> AppConfig:
     text = EXAMPLE_CONFIG.read_text(encoding="utf-8")
     text = re.sub(r'^data_dir = "[^"]*"', 'data_dir = "data"', text, flags=re.MULTILINE)
     text = re.sub(r'^adapter = "[^"]*"', 'adapter = "csv"', text, flags=re.MULTILINE)
     text = text.replace('member = "P1"', f'member = "P1"\n{run}', 1)
     text = text.replace("delta_sample_size = 3", f"delta_sample_size = 3\n{selection}", 1)
     if study:
-        text += f'\n[study]\nwindow_end = "2024-12-31"\nwindow_count = {windows}\n'
+        text += '\n[study]\nwindow_end = "2024-12-31"\nwindow_count = 4\n'
     path = tmp_path / "revarq.toml"
     path.write_text(text, encoding="utf-8")
     return load_config(path)
@@ -75,14 +81,16 @@ class _Search:
 
 class _Info:
     def metadata(self, repo: RepoId) -> RepositoryMetadata:
-        return passing_metadata(repo_id=repo)
+        return passing_metadata(repo)
 
     def merged_pull_request_count(self, repo: RepoId, since: datetime) -> int:
         return 0
 
 
 class _Counts:
-    def merged_count_between(self, repo: RepoId, start: datetime, end: datetime) -> int:
+    def merged_count_between(
+        self, repo: RepoId, start: datetime, end: datetime, base_branch: str | None = None
+    ) -> int:
         return 2000
 
 
@@ -101,7 +109,8 @@ class _PullRequests:
         *,
         known: Collection[int] = (),
     ) -> tuple[PullRequest, ...]:
-        return (pull_request(files=(ChangedFile("pkg/a.py", 1, 0),)),)
+        files = (ChangedFile("pkg/a.py", 1, 0),)
+        return tuple(pull_request(number=n, files=files) for n in range(1, 31))
 
 
 class _WindowCommits:
@@ -121,6 +130,14 @@ class _Assessor:
         return StructureAssessment(structure_measures(probe.language))
 
 
+class _NoPairs:
+    """Sem clone: os 14 snapshots têm teste próprio; aqui o A2 passa com pares suficientes, porque
+    a meta é a RQ4 e só quem passa o A2 é aprovado."""
+
+    def complete(self, repo: Any, language: Any, measures: Any, pull_requests: Any) -> Any:
+        return replace(measures, valid_pairs=5)
+
+
 def _overrides(search: _Search, assessor: _Assessor | None = None) -> ContainerOverrides:
     pilot = Scenario()
     return ContainerOverrides(
@@ -134,12 +151,13 @@ def _overrides(search: _Search, assessor: _Assessor | None = None) -> ContainerO
         pull_requests=_PullRequests(),
         window_commits=_WindowCommits(),
         structure_assessor=assessor or _Assessor(),
+        pair_completer=_NoPairs(),
     )
 
 
 def test_a_configured_study_selects_the_protocol_walk(tmp_path: Path) -> None:
     with Container(_config(tmp_path), {}, _overrides(_Search(1))) as container:
-        assert isinstance(container.select_repositories(), ShuffledWalk)
+        assert isinstance(container.select_repositories(), FunnelWalk)
 
 
 def test_without_a_study_the_pilot_draw_stays_the_default(tmp_path: Path) -> None:
@@ -191,12 +209,11 @@ def test_a_supported_node_lets_the_protocol_walk_start(tmp_path: Path) -> None:
     overrides = replace(_overrides(_Search(1)), toolchain=_Toolchain("v24.1.0"))
 
     with Container(_config(tmp_path), {}, overrides) as container:
-        assert isinstance(container.select_repositories(), ShuffledWalk)
+        assert isinstance(container.select_repositories(), FunnelWalk)
 
 
 def test_the_walk_selects_a_roster_for_the_configured_members(tmp_path: Path) -> None:
-    selection = f"target_per_language = 2\n{_RELAXED}"
-    config = _config(tmp_path, selection, run='members = ["P1", "ana", "bia"]')
+    config = _config(tmp_path, "target_approved = 4", run='members = ["P1", "ana", "bia"]')
     search = _Search(6)
 
     with Container(config, {}, _overrides(search)) as container:
@@ -205,145 +222,285 @@ def test_the_walk_selects_a_roster_for_the_configured_members(tmp_path: Path) ->
             member: container.storage.reader(REPOS_SCHEMA, member.value).read_all()
             for member in config.run.members
         }
+        decisions = container.storage.reader(CANDIDATE_DECISION_SCHEMA, "P1").read_all()
 
     assert not summary.has_failures
     assert config.run.members == (Member.P1, Member("ana"), Member("bia"))
-    assert sorted(len(records) for records in stored.values()) == [0, 2, 2]
-    assert [len(stored[Member.P1]), len(stored[Member("ana")])] == [2, 2]
+    assert sorted(len(records) for records in stored.values()) == [1, 1, 2]
+    assert len(decisions) == 4
+    assert {d.rq1 for d in decisions} == {Decision.ELEGIVEL}
     assert search.queries == 2  # uma consulta por linguagem
 
 
-def test_the_walk_reports_a_list_that_ends_early(tmp_path: Path) -> None:
-    config = _config(tmp_path, f"target_per_language = 5\n{_RELAXED}")
+def test_the_walk_stops_when_the_list_ends_before_the_target(tmp_path: Path) -> None:
+    config = _config(tmp_path, "target_approved = 50")
 
-    with (
-        Container(config, {}, _overrides(_Search(3))) as container,
-        pytest.raises(ListExhausted, match="list_dates"),
-    ):
-        container.select_repositories().run(StageOptions())
+    with Container(config, {}, _overrides(_Search(3))) as container:
+        summary = container.select_repositories().run(StageOptions())
+        stored = [
+            record
+            for member in config.run.members
+            for record in container.storage.reader(REPOS_SCHEMA, member.value).read_all()
+        ]
+
+    assert not summary.has_failures
+    assert len(stored) == 6  # a lista esgotou: não é erro, só menos aprovados
 
 
 def test_the_used_repositories_are_dropped_from_the_list(tmp_path: Path) -> None:
     used = tmp_path / "old.csv"
     used.write_text("repo_id\nacme__py-00\nacme__ty-00\n", encoding="utf-8")
-    selection = f'target_per_language = 3\nexcluded_repos_file = "old.csv"\n{_RELAXED}'
-    config = _config(tmp_path, selection)
+    config = _config(tmp_path, 'target_approved = 50\nexcluded_repos_file = "old.csv"')
     assert config.selection.excluded_repos_file == used.resolve()
 
-    with (
-        Container(config, {}, _overrides(_Search(3))) as container,
-        pytest.raises(ListExhausted, match="2 accepted of 3"),  # restam 2 por linguagem
-    ):
+    with Container(config, {}, _overrides(_Search(3))) as container:
         container.select_repositories().run(StageOptions())
+        decisions = container.storage.reader(CANDIDATE_DECISION_SCHEMA, "P1").read_all()
 
-
-def test_the_structure_gate_is_the_last_criterion_of_the_walk(tmp_path: Path) -> None:
-    config = _config(tmp_path, f"target_per_language = 2\n{_RELAXED}")
-    names = [f"{prefix}-{number:02d}" for prefix in ("py", "ty") for number in range(6)]
-    assessor = _Assessor(frozenset(RepoId("acme", name) for name in names))
-
-    with Container(config, {}, _overrides(_Search(6), assessor)) as container:
-        with pytest.raises(ListExhausted, match="0 accepted of 2"):
-            container.select_repositories().run(StageOptions())
-        rejected = container.storage.reader(CANDIDATE_REJECTIONS_SCHEMA, "P1").read_all()
-        measured = container.storage.reader(CANDIDATE_STRUCTURE_SCHEMA, "P1").read_all()
-
-    assert {r.criterion for r in rejected} == {"estrutura"}
-    assert len(rejected) == len(measured) == 12
-    assert {row.passed for row in measured} == {False}
-
-
-class _Counted:
-    """Soma as chamadas às fontes caras de uma execução."""
-
-    def __init__(self) -> None:
-        self.counts = 0
-        self.prs = 0
-        self.commits = 0
-
-
-def _counted_overrides(calls: _Counted) -> ContainerOverrides:
-    class Counts(_Counts):
-        def merged_count_between(self, repo: RepoId, start: datetime, end: datetime) -> int:
-            calls.counts += 1
-            return super().merged_count_between(repo, start, end)
-
-    class Commits(_Commits):
-        def commit_counts(self, repo: RepoId, start: datetime, end: datetime) -> CommitCounts:
-            calls.commits += 1
-            return super().commit_counts(repo, start, end)
-
-    class PullRequests(_PullRequests):
-        def merged_between(self, *args: object, **kwargs: object) -> tuple[PullRequest, ...]:
-            calls.prs += 1
-            return super().merged_between(*args, **kwargs)  # type: ignore[arg-type]
-
-    base = _overrides(_Search(2))
-    return ContainerOverrides(
-        clock=base.clock,
-        search=base.search,
-        releases=base.releases,
-        candidate_search=base.candidate_search,
-        merged_counts=Counts(),
-        commit_activity=Commits(),
-        info=base.info,
-        pull_requests=PullRequests(),
-        window_commits=base.window_commits,
-        structure_assessor=base.structure_assessor,
+    assert len(decisions) == 4  # restam 2 por linguagem
+    assert all(
+        d.repo_id not in {RepoId("acme", "py-00"), RepoId("acme", "ty-00")} for d in decisions
     )
 
 
-def _walk(config: AppConfig, calls: _Counted, force: bool = False) -> list[str]:
-    with Container(config, {}, _counted_overrides(calls)) as container:
-        with contextlib.suppress(ListExhausted):
-            container.select_repositories().run(StageOptions(force=force))
-        rejected = container.storage.reader(CANDIDATE_REJECTIONS_SCHEMA, "P1").read_all()
-    return sorted({record.criterion for record in rejected})
+def test_a_weak_structure_keeps_rq1_but_rejects_the_structural_rqs(tmp_path: Path) -> None:
+    config = _config(tmp_path, "target_approved = 2")
+    # a meta é a RQ4: sem estrutura ninguém é aprovado, a lista esgota (2 candidatos) e o passe
+    # final reavalia os dois; as 4 falhas (2 + 2 do passe final) ficam abaixo do fail-fast (5)
+    weak = frozenset({RepoId("acme", f"{p}-00") for p in ("py", "ty")})
+
+    with Container(config, {}, _overrides(_Search(1), _Assessor(weak))) as container:
+        container.select_repositories().run(StageOptions())
+        decisions = container.storage.reader(CANDIDATE_DECISION_SCHEMA, "P1").read_all()
+        evaluations = container.storage.reader(CANDIDATE_EVALUATION_SCHEMA, "P1").read_all()
+
+    assert {d.rq1 for d in decisions} == {Decision.ELEGIVEL}  # RQ1 não exige estrutura
+    assert {d.rq3 for d in decisions} == {Decision.NAO_DETERMINADO}  # extração falhou: FALHA
+    assert {d.attempts for d in decisions} == {2}  # reavaliados no passe final
+    assert not any(d.approved for d in decisions)  # sem estrutura não há RQ4, logo ninguém aprova
+    assert {e.criterion for e in evaluations if e.rq is Rq.RQ3} >= {"S2", "S1"}
 
 
-def test_a_second_run_with_other_thresholds_reuses_the_measures_without_the_api(
+def test_the_walk_writes_one_event_per_stage_and_the_monitoring_report(tmp_path: Path) -> None:
+    config = _config(tmp_path, "target_approved = 2")
+
+    with Container(config, {}, _overrides(_Search(6))) as container:
+        container.select_repositories().run(StageOptions())
+        events = container.storage.reader(FUNNEL_EVENT_SCHEMA, "P1").read_all()
+        report = container.monitoring_report(hours_left=100.0)
+
+    stages = {event.stage for event in events}
+    assert stages == {"universe", "t6", "harvest", "structure"}
+    assert {event.result for event in events} == {"PASSA"}
+    assert {event.run_id for event in events} == {container.run_id}
+    assert {event.round for event in events} == {1}
+    assert len(events) == 2 * 4  # dois aprovados, quatro etapas cada
+    assert report.approved == 2
+    assert report.target == 2
+    assert report.discovered == 12
+    assert "2/2 approved" in report.render()
+
+
+class _BrokenPullRequests:
+    """Reproduz a v2: toda consulta de PRs falha com o mesmo defeito de GraphQL."""
+
+    def merged_between(
+        self,
+        repo: RepoId,
+        base_branch: str,
+        start: datetime,
+        end: datetime,
+        *,
+        known: Collection[int] = (),
+    ) -> tuple[PullRequest, ...]:
+        raise PermanentError(f"{repo.value}: Expected NAME, actual: RCURLY at {len(repo.value)}")
+
+
+def _run_walk(container: Container) -> None:
+    container.select_repositories().run(StageOptions())
+
+
+def test_the_same_defect_in_every_unit_aborts_the_walk_instead_of_burning_the_list(
     tmp_path: Path,
 ) -> None:
-    first = _Counted()
-    _walk(_config(tmp_path, f"target_per_language = 2\n{_RELAXED}"), first)
-    assert (first.counts, first.prs, first.commits) > (0, 0, 0)
-    assert min(first.counts, first.prs, first.commits) > 0
+    config = _config(tmp_path, "target_approved = 30")  # o lote tem mais de 5 unidades
+    overrides = replace(_overrides(_Search(30)), pull_requests=_BrokenPullRequests())
 
-    stricter = _RELAXED.replace("min_human_review_ratio = 0.0", "min_human_review_ratio = 0.99")
-    second = _Counted()
-    criteria = _walk(_config(tmp_path, f"target_per_language = 2\n{stricter}"), second, force=True)
-
-    assert criteria == ["R1"]  # o veredito mudou com o limiar
-    assert (second.counts, second.prs, second.commits) == (0, 0, 0)
-    measured = _read_measures(tmp_path)
-    assert len(measured) == 4
-    assert all(row.commits_total is not None for row in measured)
+    with (
+        Container(config, {}, overrides) as container,
+        pytest.raises(FailFastAbort, match="same error"),
+    ):
+        _run_walk(container)
 
 
-def test_a_different_study_grid_invalidates_the_cached_measures(tmp_path: Path) -> None:
-    selection = f"target_per_language = 2\n{_RELAXED}"
-    _walk(_config(tmp_path, selection), _Counted())
+class _Discarding:
+    """Descarta 10 de cada 30 PRs, mas só de um repositório (``bad``)."""
 
-    other_grid = _Counted()
-    _walk(_config(tmp_path, selection, windows=3), other_grid, force=True)
+    def __init__(self, bad: str) -> None:
+        self.activity: ThreadActivity | None = None
+        self._bad = bad
 
-    assert min(other_grid.counts, other_grid.prs, other_grid.commits) > 0
-    keys = {row.cache_key for row in _read_measures(tmp_path)}
-    assert len(keys) == 1
-    assert "/3/" in next(iter(keys))
+    def merged_between(
+        self,
+        repo: RepoId,
+        base_branch: str,
+        start: datetime,
+        end: datetime,
+        *,
+        known: Collection[int] = (),
+    ) -> tuple[PullRequest, ...]:
+        assert self.activity is not None
+        if repo.value == self._bad:
+            for _ in range(10):
+                self.activity.count_discard()
+        return _PullRequests().merged_between(repo, base_branch, start, end)
 
 
-def test_the_cache_can_be_turned_off(tmp_path: Path) -> None:
-    selection = f"target_per_language = 2\nmeasures_cache = false\n{_RELAXED}"
-    _walk(_config(tmp_path, selection), _Counted())
+def test_a_repository_with_too_many_discards_fails_alone_and_does_not_stop_the_walk(
+    tmp_path: Path,
+) -> None:
+    config = _config(tmp_path, "target_approved = 3")
+    discarding = _Discarding("acme__py-00")
+    overrides = replace(_overrides(_Search(6)), pull_requests=discarding)
 
-    again = _Counted()
-    _walk(_config(tmp_path, selection), again, force=True)
+    with Container(config, {}, overrides) as container:
+        discarding.activity = container.activity
+        summary = container.select_repositories().run(StageOptions())
+        decisions = {
+            d.repo_id.value: d
+            for d in container.storage.reader(CANDIDATE_DECISION_SCHEMA, "P1").read_all()
+        }
 
-    assert min(again.counts, again.prs) > 0
-    assert _read_measures(tmp_path) == []
+    assert not summary.has_failures
+    bad = decisions.get("acme__py-00")
+    if bad is not None:  # a ordem por hash decide se ele entrou no prefixo
+        assert bad.rq1 is Decision.NAO_DETERMINADO
+        assert bad.attempts == 2  # o passe final tentou de novo
+        assert bad.persistent_failure
+    assert sum(d.approved for d in decisions.values()) == 3
 
 
-def _read_measures(tmp_path: Path) -> list[MeasuresRecord]:
-    with Container(_config(tmp_path), {}, _overrides(_Search(1))) as container:
-        return container.storage.reader(CANDIDATE_MEASURES_SCHEMA, "P1").read_all()
+def test_every_unit_discarding_too_much_is_a_systematic_defect_and_aborts(tmp_path: Path) -> None:
+    config = _config(tmp_path, "target_approved = 30")
+
+    class _AlwaysDiscarding(_Discarding):
+        def merged_between(self, repo: RepoId, *args: object, **kwargs: object):  # type: ignore[no-untyped-def]
+            assert self.activity is not None
+            for _ in range(10):
+                self.activity.count_discard()
+            return _PullRequests().merged_between(repo, *args, **kwargs)  # type: ignore[arg-type]
+
+    discarding = _AlwaysDiscarding("")
+    overrides = replace(_overrides(_Search(30)), pull_requests=discarding)
+
+    with Container(config, {}, overrides) as container:
+        discarding.activity = container.activity
+        with pytest.raises(FailFastAbort):
+            container.select_repositories().run(StageOptions())
+
+
+def test_every_row_the_walk_writes_carries_the_run_stamp(tmp_path: Path) -> None:
+    config = _config(tmp_path, "target_approved = 2")
+
+    with Container(config, {}, _overrides(_Search(6))) as container:
+        container.select_repositories().run(StageOptions())
+        stamp = container.stamp
+        rows: list[Any] = [
+            *container.storage.reader(CANDIDATE_DECISION_SCHEMA, "P1").read_all(),
+            *container.storage.reader(CANDIDATE_EVALUATION_SCHEMA, "P1").read_all(),
+            *container.storage.reader(RAW_EVIDENCE_SCHEMA, "P1").read_all(),
+            *container.storage.reader(FUNNEL_EVENT_SCHEMA, "P1").read_all(),
+        ]
+
+    assert rows
+    assert {row.execution_id for row in rows} == {stamp.execution_id}
+    assert {row.config_hash for row in rows} == {config.config_hash}
+    assert {row.commit_revarq for row in rows} == {stamp.commit_revarq}
+    assert stamp.execution_id != "desconhecida"
+    assert len(config.config_hash) == 64
+
+
+def test_the_execution_id_survives_a_restart(tmp_path: Path) -> None:
+    config = _config(tmp_path, "target_approved = 2")
+
+    with Container(config, {}, _overrides(_Search(6))) as first:
+        first_id = first.stamp.execution_id
+        first_run = first.run_id
+    with Container(config, {}, _overrides(_Search(6))) as second:
+        assert second.stamp.execution_id == first_id  # a mesma coleta
+        assert second.run_id != first_run  # outro processo
+
+
+def test_a_stop_before_the_target_leaves_the_resolved_prefix_in_the_roster(
+    tmp_path: Path,
+) -> None:
+    config = _config(tmp_path, "target_approved = 30")
+    overrides = replace(_overrides(_Search(6)), pull_requests=_PullRequests())
+
+    with Container(config, {}, overrides) as container:
+        container.select_repositories().run(StageOptions())
+        stored = [
+            record
+            for member in config.run.members
+            for record in container.storage.reader(REPOS_SCHEMA, member.value).read_all()
+        ]
+
+    assert len(stored) == 12  # a lista acabou antes da meta: todos os aprovados ficam
+
+
+def test_the_walk_archives_every_pull_request_it_harvests(tmp_path: Path) -> None:
+    config = _config(tmp_path, "target_approved = 2")
+
+    with Container(config, {}, _overrides(_Search(4))) as container:
+        container.select_repositories().run(StageOptions())
+        rows = container.storage.reader(PULL_REQUESTS_SCHEMA, "P1").read_all()
+        decisions = container.storage.reader(CANDIDATE_DECISION_SCHEMA, "P1").read_all()
+
+    approved = {d.repo_id for d in decisions if d.rq1 is Decision.ELEGIVEL}
+    assert len(approved) == 2
+    assert {row.repo_id for row in rows} >= approved
+    per_repo = {repo: [r for r in rows if r.repo_id == repo] for repo in approved}
+    assert all(len(prs) == 30 for prs in per_repo.values())  # os 30 PRs do falso, sem repetição
+
+
+_PARTITION = (
+    'split = "hash"\npartition_salt = "sal-de-teste"\nown_partition = true\ntarget_approved = 8'
+)
+_MEMBERS = 'members = ["P1", "P2"]'
+
+
+def test_a_partitioned_walk_evaluates_only_the_slice_of_its_member(tmp_path: Path) -> None:
+    config = _config(tmp_path, _PARTITION, run=_MEMBERS)
+    search = _Search(20)
+
+    with Container(config, {}, _overrides(search)) as container:
+        container.select_repositories().run(StageOptions())
+        decisions = container.storage.reader(CANDIDATE_DECISION_SCHEMA, "P1").read_all()
+
+    assert decisions
+    assert all(hash_slot("sal-de-teste", d.repo_id.value, 2) == 0 for d in decisions)
+    approved = [d for d in decisions if d.rq1 is Decision.ELEGIVEL]
+    assert len(approved) == 5  # ceil(8 / 2 x 1,25)
+
+
+def test_the_two_slices_do_not_overlap_and_positions_are_the_global_ones(tmp_path: Path) -> None:
+    seen: dict[str, dict[str, int]] = {}
+    for member in ("P1", "P2"):
+        (tmp_path / member).mkdir()
+        config = _config(tmp_path / member, _PARTITION, run=_MEMBERS)
+        config = replace(config, run=replace(config.run, member=Member(member)))
+        with Container(config, {}, _overrides(_Search(20))) as container:
+            container.select_repositories().run(StageOptions())
+            rows = container.storage.reader(CANDIDATE_DECISION_SCHEMA, member).read_all()
+        seen[member] = {d.repo_id.value: d.position for d in rows}
+
+    assert seen["P1"]
+    assert seen["P2"]
+    assert not set(seen["P1"]) & set(seen["P2"])
+    positions = [*seen["P1"].values(), *seen["P2"].values()]
+    assert len(positions) == len(set(positions))  # nenhuma posição global repetida entre máquinas
+
+
+def test_own_partition_requires_the_salt(tmp_path: Path) -> None:
+    with pytest.raises(ConfigurationError, match="partition_salt"):
+        _config(tmp_path, "own_partition = true", run=_MEMBERS)

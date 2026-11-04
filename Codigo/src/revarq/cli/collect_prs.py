@@ -14,4 +14,5 @@ def main(argv: Sequence[str] | None = None) -> int:
         "sample and collect the pull requests of each starter",
         lambda container: container.collect_pull_requests(),
         CollectPullRequests.STAGE,
+        exclusive=True,
     )

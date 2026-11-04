@@ -10,6 +10,7 @@ from revarq.adapters.github.http.http_client import HttpClient
 from revarq.adapters.github.http.http_types import HttpRequest, HttpResponse
 from revarq.adapters.storage.csv.atomic_file_writer import AtomicFileWriter
 from revarq.domain.errors import PermanentError
+from revarq.ports.clock import Clock
 
 __all__ = ["RawResponseArchive"]
 
@@ -37,9 +38,10 @@ class RawResponseArchive:
     sem estado e usa um temporário único por chamada). Duas threads gravando a mesma
     chave gravam o mesmo conteúdo, e o arquivo final é o de uma delas, inteiro."""
 
-    def __init__(self, inner: HttpClient, root: Path) -> None:
+    def __init__(self, inner: HttpClient, root: Path, clock: Clock | None = None) -> None:
         self._inner = inner
         self._root = root
+        self._clock = clock
         self._writer = AtomicFileWriter()
 
     def send(self, request: HttpRequest) -> HttpResponse:
@@ -65,4 +67,6 @@ class RawResponseArchive:
             "headers": _archived_headers(response),
             "body": body,
         }
+        if self._clock is not None:
+            document["fetched_at"] = self._clock.now().isoformat()
         self._writer.write_text(self.path_for(request), json.dumps(document, ensure_ascii=False))

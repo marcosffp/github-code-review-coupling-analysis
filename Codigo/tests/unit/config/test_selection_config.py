@@ -13,6 +13,13 @@ _COUNT_FIELDS = [
 ]
 
 
+def test_the_walk_batch_floor_defaults_to_one_and_must_be_positive() -> None:
+    assert SelectionConfig().walk_batch_floor == 1
+    for value in (0, -1):
+        with pytest.raises(ConfigurationError, match="walk_batch_floor"):
+            SelectionConfig(walk_batch_floor=value)
+
+
 def test_defaults_match_the_pilot_plan() -> None:
     config = SelectionConfig()
 

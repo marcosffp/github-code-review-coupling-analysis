@@ -162,3 +162,25 @@ def test_without_window_end_the_command_stops_with_a_clear_configuration_error(
 
     assert "study.window_end is required" in capsys.readouterr().err
     assert source.calls == []
+
+
+def test_calendar_mode_collects_the_fifteen_snapshots_of_the_v13_document(
+    adapter: str, tmp_path: Path
+) -> None:
+    run, source = _run(tmp_path / "run", adapter, study=False)
+    run.config_file.write_text(
+        run.config_file.read_text(encoding="utf-8")
+        + '\n[study]\nwindow_end = "2026-10-23"\nsnapshot_grid = "calendar"\n'
+    )
+
+    assert run.run([collect_snapshots]) == [0]
+
+    rows = _rows(run)
+    assert len(rows) == len(run.repos) * 15
+    assert {row.window for row in rows} == set(range(1, 16))
+    first = datetime(2023, 6, 30, 23, 59, 59, tzinfo=UTC)  # um segundo antes de T_0
+    last = datetime(2026, 10, 23, 23, 59, 59, tzinfo=UTC)  # um segundo antes do corte
+    moments = {row.window: row.window_end for row in rows}
+    assert moments[1] == first
+    assert moments[15] == last
+    assert {moment for _, moment in source.calls} >= {first, last}

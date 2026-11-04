@@ -20,7 +20,6 @@ def test_valid_configuration_is_accepted() -> None:
     [
         ({"rate_limit_floor": -1}, "rate_limit_floor"),
         ({"max_retries": -1}, "max_retries"),
-        ({"max_rate_limit_waits": 0}, "max_rate_limit_waits"),
         ({"timeout_seconds": 0.0}, "timeout_seconds"),
         ({"pull_request_page_size": 0}, "pull_request_page_size"),
         ({"pull_request_page_size": 101}, "pull_request_page_size"),
@@ -35,7 +34,7 @@ def test_invalid_scalar_is_reported_with_key(overrides: dict[str, object], key: 
 
 def test_boundary_values_are_accepted() -> None:
     config = build_github_config(
-        rate_limit_floor=0, max_retries=0, max_rate_limit_waits=1, pull_request_page_size=100
+        rate_limit_floor=0, max_retries=0, max_rate_limit_waits=0, pull_request_page_size=100
     )
 
     assert config.pull_request_page_size == 100

@@ -49,6 +49,11 @@ def repository_metadata_from_json(
         primary_language_share=_language_share(node, primary_language),
         has_gitmodules=_present(node, "gitmodules"),
         vendored_ratio=_vendored_ratio(node),
+        pushed_at=_optional_datetime(node, "pushedAt"),
+        database_id=node.optional_integer("databaseId") if node.has("databaseId") else None,
+        is_template=node.boolean("isTemplate") if node.has("isTemplate") else False,
+        disk_usage_kb=node.optional_integer("diskUsage") if node.has("diskUsage") else None,
+        has_ci=_has_ci(node),
     )
 
 
@@ -121,6 +126,36 @@ def _vendored_ratio(node: JsonReader) -> float:
     vendored = _entries(node, "vendorTree") + _entries(node, "thirdPartyTree")
     total = _entries(node, "rootTree") + vendored
     return vendored / total if total else 0.0
+
+
+_CI_ROOT_ENTRIES = frozenset(
+    {
+        ".circleci",
+        ".travis.yml",
+        ".gitlab-ci.yml",
+        ".buildkite",
+        ".drone.yml",
+        "azure-pipelines.yml",
+        "appveyor.yml",
+        "bitbucket-pipelines.yml",
+        "jenkinsfile",
+    }
+)
+
+
+def _has_ci(node: JsonReader) -> bool | None:
+    """Presença de integração contínua na raiz (RQ1, seção 6.3): sem pedido extra.
+
+    Vale um workflow do GitHub Actions ou um arquivo/pasta de CI conhecido na raiz. ``None`` se a
+    resposta não traz a raiz (não dá para afirmar nem que há nem que não há).
+    """
+    if not node.has("rootTree") or node.optional_child("rootTree") is None:
+        return None
+    if _entries(node, "workflowsTree") > 0:
+        return True
+    root = node.child("rootTree")
+    names = {entry.string("name").lower() for entry in root.children("entries")}
+    return bool(names & _CI_ROOT_ENTRIES)
 
 
 def _entries(node: JsonReader, key: str) -> int:

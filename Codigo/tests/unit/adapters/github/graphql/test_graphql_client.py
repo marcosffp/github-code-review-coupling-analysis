@@ -2,7 +2,13 @@ import pytest
 
 from revarq.adapters.github.graphql.graphql_client import GraphQLClient
 from revarq.adapters.github.http.http_types import HttpResponse
-from revarq.domain.errors import ConfigurationError, PermanentError, TransientError
+from revarq.domain.errors import (
+    ConfigurationError,
+    FailFastAbort,
+    PermanentError,
+    RepositoryUnavailable,
+    TransientError,
+)
 from tests.fakes.fake_http_client import FakeHttpClient, json_response
 
 _ENDPOINT = "https://api.github.com/graphql"
@@ -34,7 +40,7 @@ def test_401_is_configuration_error() -> None:
         _execute(json_response({"message": "Bad credentials"}, status=401))
 
 
-@pytest.mark.parametrize("status", [400, 403, 404, 410, 422])
+@pytest.mark.parametrize("status", [403, 404, 410])
 def test_other_4xx_is_permanent_error_with_status(status: int) -> None:
     with pytest.raises(PermanentError, match=str(status)):
         _execute(json_response({"message": "nope"}, status=status))
@@ -87,6 +93,34 @@ def test_not_found_is_permanent_error_with_github_message() -> None:
         _execute(json_response(body))
 
 
+def test_a_missing_repository_is_unavailable_so_the_funnel_rejects_it_in_t1() -> None:
+    body = {
+        "data": {"repository": None},
+        "errors": [
+            {
+                "type": "NOT_FOUND",
+                "path": ["repository"],
+                "message": "Could not resolve to a Repository with the name 'a/b'.",
+            }
+        ],
+    }
+
+    with pytest.raises(RepositoryUnavailable, match="Could not resolve"):
+        _execute(json_response(body))
+
+
+def test_a_not_found_outside_the_repository_stays_a_permanent_error() -> None:
+    body = {
+        "data": None,
+        "errors": [{"type": "NOT_FOUND", "path": ["node"], "message": "no node"}],
+    }
+
+    with pytest.raises(PermanentError) as raised:
+        _execute(json_response(body))
+
+    assert not isinstance(raised.value, RepositoryUnavailable)
+
+
 @pytest.mark.parametrize("error", [{"message": "no type"}, {"type": "WEIRD", "message": "odd"}])
 def test_untyped_or_unknown_error_is_permanent_error(error: dict[str, str]) -> None:
     with pytest.raises(PermanentError, match=error["message"]):
@@ -127,3 +161,9 @@ def test_missing_data_is_permanent_error(body: dict[str, object]) -> None:
 def test_non_json_body_is_permanent_error() -> None:
     with pytest.raises(PermanentError):
         _execute(HttpResponse(200, {}, b"<html>"))
+
+
+@pytest.mark.parametrize("status", [400, 422])
+def test_a_malformed_query_aborts_the_stage(status: int) -> None:
+    with pytest.raises(FailFastAbort, match=str(status)):
+        _execute(json_response({"message": "nope"}, status=status))

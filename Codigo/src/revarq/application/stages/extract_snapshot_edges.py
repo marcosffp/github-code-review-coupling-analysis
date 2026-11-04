@@ -10,6 +10,7 @@ from revarq.application.unit_error import as_unit_error
 from revarq.application.unit_of_work import RunSummary, UnitOfWorkRunner
 from revarq.domain.errors import ContractViolation
 from revarq.domain.models.language import Language
+from revarq.domain.models.module_summary_record import ModuleSummaryRecord
 from revarq.domain.models.repo_id import RepoId
 from revarq.domain.models.repository_record import RepositoryRecord
 from revarq.domain.models.sha import Sha
@@ -50,7 +51,9 @@ class ExtractSnapshotEdges:
         store: SnapshotGraphStore,
         progress: ProgressStore,
         logger: RunLogger,
+        module_summaries: RecordReader[ModuleSummaryRecord] | None = None,
     ) -> None:
+        self._module_summaries = module_summaries
         self._roster_reader = roster_reader
         self._snapshots_reader = snapshots_reader
         self._layouts = layouts
@@ -81,14 +84,31 @@ class ExtractSnapshotEdges:
             if row.sha is not None:
                 by_repo.setdefault(row.repo_id, []).append(row)
         plan: dict[str, SnapshotRecord] = {}
+        without_modules = self._repositories_without_modules()
         for record in roster.accepted():
             if not options.selects(record.repo_id):
+                continue
+            if record.repo_id in without_modules:
+                self._logger.info(
+                    f"{record.repo_id.value}: the frozen layout has no module (S1 is "
+                    "INDETERMINADO); no edges to extract, skipped"
+                )
                 continue
             rows = sorted(by_repo.get(record.repo_id, ()), key=lambda row: row.window)
             if not rows:
                 self._logger.info(f"{record.repo_id.value}: no snapshot with a commit; skipped")
             plan.update({snapshot_unit(row.repo_id, row.window): row for row in rows})
         return plan
+
+    def _repositories_without_modules(self) -> set[RepoId]:
+        """Repositórios cujo ``define-modules`` rodou e deixou zero módulo: não há o que medir.
+
+        Sem o resumo (``define-modules`` não rodou), o repositório segue para a extração e falha
+        com a mensagem que manda rodá-lo.
+        """
+        if self._module_summaries is None:
+            return set()
+        return {row.repo_id for row in self._module_summaries.read_all() if row.module_count == 0}
 
     def _work(self, unit: str, snapshot: SnapshotRecord, roster: RepositoryRoster) -> None:
         with as_unit_error(unit):

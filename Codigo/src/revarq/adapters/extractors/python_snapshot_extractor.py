@@ -30,7 +30,9 @@ class PythonSnapshotExtractor:
 
     def extract(self, root: Path, files: tuple[str, ...]) -> SnapshotExtraction:
         raw = self._grimp.extract(root, files)
-        return SnapshotExtraction(raw.tool, raw.edges, self._unresolved(root, files))
+        return SnapshotExtraction(
+            raw.tool, raw.edges, self._unresolved(root, files), raw.unparsed, raw.scanned
+        )
 
     def _unresolved(self, root: Path, files: tuple[str, ...]) -> tuple[UnresolvedImport, ...]:
         resolver = PythonImportResolver(files)

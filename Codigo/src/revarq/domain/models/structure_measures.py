@@ -20,6 +20,7 @@ _COUNT_FIELDS = (
     "unresolved_imports",
     "diff_checked",
     "diff_matches",
+    "unparsed_files",
 )
 
 
@@ -35,6 +36,11 @@ class StructureMeasures:
     aresta de saída ou import interno não resolvido (``workspace``) e ``files_with_out_edge`` os
     que têm ao menos uma aresta de saída (Python). ``unresolved_imports`` soma ``workspace`` e
     ``alias`` (TypeScript). ``extraction_seconds`` é o maior tempo de extração por commit.
+    ``modules_with_cross_edge`` são os módulos com ao menos uma aresta entre módulos, ou seja, os
+    que têm a instabilidade ``I`` definida (``Ca + Ce > 0``); ``None`` se não foi calculado.
+    ``unparsed_files`` são os arquivos de produção que o extrator não leu por erro de sintaxe.
+    ``production_loc`` são as linhas físicas dos arquivos de produção com módulo (RQ1: tamanho do
+    repositório); ``None`` se algum arquivo não pôde ser lido.
     ``diff_checked`` PRs do piloto tiveram ``git diff --name-only`` comparado com a lista de
     arquivos do PR, e ``diff_matches`` coincidiram.
     """
@@ -52,10 +58,15 @@ class StructureMeasures:
     extraction_seconds: float
     diff_checked: int
     diff_matches: int
+    unparsed_files: int = 0
+    modules_with_cross_edge: int | None = None
+    production_loc: int | None = None
 
     def __post_init__(self) -> None:
         for name in _COUNT_FIELDS:
             require_non_negative(getattr(self, name), name)
+        if self.production_loc is not None:
+            require_non_negative(self.production_loc, "production_loc")
         require_finite(self.extraction_seconds, "extraction_seconds")
         require_non_negative(self.extraction_seconds, "extraction_seconds")
         self._require_consistent()

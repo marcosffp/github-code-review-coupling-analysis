@@ -35,6 +35,14 @@ from revarq.adapters.storage.schemas.pull_requests import PULL_REQUESTS_SCHEMA
 from revarq.adapters.storage.schemas.release_metrics import RELEASE_METRICS_SCHEMA
 from revarq.adapters.storage.schemas.releases import RELEASES_SCHEMA
 from revarq.adapters.storage.schemas.repos import REPOS_SCHEMA
+from revarq.adapters.storage.schemas.study_metrics import (
+    MODULE_PAIR_SCHEMA,
+    MODULE_TOTAL_SCHEMA,
+    RELIABILITY_SCHEMA,
+    REPOSITORY_REVIEW_SCHEMA,
+    REPOSITORY_WINDOW_SCHEMA,
+    STUDY_PULL_REQUEST_SCHEMA,
+)
 from revarq.cli.export_csv import main as export_csv
 from revarq.config.app_config import AppConfig
 from revarq.domain.models.member import Member
@@ -103,6 +111,12 @@ _METRICS = (
     RELEASE_METRICS_SCHEMA,
     PULL_REQUEST_SAR_SCHEMA,
     MODULE_WINDOW_SAR_SCHEMA,
+    MODULE_PAIR_SCHEMA,
+    MODULE_TOTAL_SCHEMA,
+    REPOSITORY_REVIEW_SCHEMA,
+    STUDY_PULL_REQUEST_SCHEMA,
+    REPOSITORY_WINDOW_SCHEMA,
+    RELIABILITY_SCHEMA,
 )
 _MEMBER_SCHEMAS = tuple(schema for schema in EXPORTED_SCHEMAS if schema not in _METRICS)
 

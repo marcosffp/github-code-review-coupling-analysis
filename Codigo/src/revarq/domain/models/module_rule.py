@@ -13,6 +13,7 @@ class ModuleRule(StrEnum):
     TS_WORKSPACE_PACKAGE = "ts_pacote_workspace"
     TS_SRC_DIRECTORY = "ts_diretorio_src"
     TS_SRC_CORE = "ts_src_core"
+    TS_PROJECTS_DIRECTORY = "ts_diretorio_projects"
 
     @property
     def is_catch_all(self) -> bool:

@@ -8,15 +8,18 @@ from revarq.adapters.storage.backend import StorageBackend
 from revarq.adapters.storage.csv.atomic_file_writer import AtomicFileWriter
 from revarq.adapters.storage.csv.csv_table_exporter import CsvTableExporter
 from revarq.adapters.storage.schema import Schema
-from revarq.adapters.storage.schemas.candidate_measures import CANDIDATE_MEASURES_SCHEMA
 from revarq.adapters.storage.schemas.candidate_structure import CANDIDATE_STRUCTURE_SCHEMA
 from revarq.adapters.storage.schemas.candidates import CANDIDATES_SCHEMA
-from revarq.adapters.storage.schemas.candidates_funnel import CANDIDATE_FUNNEL_SCHEMA
-from revarq.adapters.storage.schemas.candidates_rejected import CANDIDATE_REJECTIONS_SCHEMA
+from revarq.adapters.storage.schemas.candidates_decision import (
+    CANDIDATE_DECISION_SCHEMA,
+    CANDIDATE_EVALUATION_SCHEMA,
+    RAW_EVIDENCE_SCHEMA,
+)
 from revarq.adapters.storage.schemas.coupling import COUPLING_SCHEMA
 from revarq.adapters.storage.schemas.deltas import DELTAS_SCHEMA
 from revarq.adapters.storage.schemas.diff_local import DIFF_LOCAL_SCHEMA
 from revarq.adapters.storage.schemas.edges import EDGES_SCHEMA
+from revarq.adapters.storage.schemas.funnel_event import FUNNEL_EVENT_SCHEMA
 from revarq.adapters.storage.schemas.module_window_sar_metrics import MODULE_WINDOW_SAR_SCHEMA
 from revarq.adapters.storage.schemas.module_windows import MODULE_WINDOWS_SCHEMA
 from revarq.adapters.storage.schemas.modules import MODULE_SUMMARIES_SCHEMA, MODULES_SCHEMA
@@ -35,11 +38,20 @@ from revarq.adapters.storage.schemas.release_metrics import RELEASE_METRICS_SCHE
 from revarq.adapters.storage.schemas.releases import RELEASES_SCHEMA
 from revarq.adapters.storage.schemas.repos import REPOS_SCHEMA
 from revarq.adapters.storage.schemas.snapshot_edges import (
+    SNAPSHOT_COVERAGE_SCHEMA,
     SNAPSHOT_EDGES_SCHEMA,
     SNAPSHOT_MODULES_SCHEMA,
     UNRESOLVED_IMPORTS_SCHEMA,
 )
 from revarq.adapters.storage.schemas.snapshots import SNAPSHOTS_SCHEMA
+from revarq.adapters.storage.schemas.study_metrics import (
+    MODULE_PAIR_SCHEMA,
+    MODULE_TOTAL_SCHEMA,
+    RELIABILITY_SCHEMA,
+    REPOSITORY_REVIEW_SCHEMA,
+    REPOSITORY_WINDOW_SCHEMA,
+    STUDY_PULL_REQUEST_SCHEMA,
+)
 from revarq.domain.models.member import Member
 from revarq.ports.csv_export import ExportFile
 
@@ -47,10 +59,11 @@ __all__ = ["EXPORTED_SCHEMAS", "export_files"]
 
 _MEMBER_SCHEMAS: Final[tuple[Schema[Any], ...]] = (
     CANDIDATES_SCHEMA,
-    CANDIDATE_FUNNEL_SCHEMA,
+    CANDIDATE_DECISION_SCHEMA,
     CANDIDATE_STRUCTURE_SCHEMA,
-    CANDIDATE_REJECTIONS_SCHEMA,
-    CANDIDATE_MEASURES_SCHEMA,
+    CANDIDATE_EVALUATION_SCHEMA,
+    RAW_EVIDENCE_SCHEMA,
+    FUNNEL_EVENT_SCHEMA,
     REPOS_SCHEMA,
     RELEASES_SCHEMA,
     SNAPSHOTS_SCHEMA,
@@ -65,6 +78,7 @@ _MEMBER_SCHEMAS: Final[tuple[Schema[Any], ...]] = (
     DELTAS_SCHEMA,
     MODULES_SCHEMA,
     MODULE_SUMMARIES_SCHEMA,
+    SNAPSHOT_COVERAGE_SCHEMA,
     SNAPSHOT_EDGES_SCHEMA,
     UNRESOLVED_IMPORTS_SCHEMA,
     SNAPSHOT_MODULES_SCHEMA,
@@ -73,11 +87,17 @@ _MEMBER_SCHEMAS: Final[tuple[Schema[Any], ...]] = (
     DIFF_LOCAL_SCHEMA,
 )
 _CONSOLIDATED_SCHEMAS: Final[tuple[Schema[Any], ...]] = (
-    *_MEMBER_SCHEMAS[5:],
+    *_MEMBER_SCHEMAS[6:],
     PULL_REQUEST_METRICS_SCHEMA,
     RELEASE_METRICS_SCHEMA,
     PULL_REQUEST_SAR_SCHEMA,
     MODULE_WINDOW_SAR_SCHEMA,
+    MODULE_PAIR_SCHEMA,
+    MODULE_TOTAL_SCHEMA,
+    REPOSITORY_REVIEW_SCHEMA,
+    STUDY_PULL_REQUEST_SCHEMA,
+    REPOSITORY_WINDOW_SCHEMA,
+    RELIABILITY_SCHEMA,
 )
 _FINAL_SCHEMAS: Final[tuple[Schema[Any], ...]] = (REPOS_SCHEMA,)
 
@@ -87,6 +107,12 @@ EXPORTED_SCHEMAS: Final[tuple[Schema[Any], ...]] = (
     RELEASE_METRICS_SCHEMA,
     PULL_REQUEST_SAR_SCHEMA,
     MODULE_WINDOW_SAR_SCHEMA,
+    MODULE_PAIR_SCHEMA,
+    MODULE_TOTAL_SCHEMA,
+    REPOSITORY_REVIEW_SCHEMA,
+    STUDY_PULL_REQUEST_SCHEMA,
+    REPOSITORY_WINDOW_SCHEMA,
+    RELIABILITY_SCHEMA,
 )
 
 

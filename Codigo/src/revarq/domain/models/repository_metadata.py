@@ -18,7 +18,8 @@ __all__ = ["RepositoryMetadata"]
 class RepositoryMetadata:
     """``primary_language_share`` é a fração, em bytes, da linguagem principal (``None`` se
     desconhecida). ``vendored_ratio`` aproxima a parcela de código vendorizado (veja o
-    adaptador do GitHub)."""
+    adaptador do GitHub). ``has_ci`` é a presença de integração contínua na raiz (``None`` =
+    não foi possível saber)."""
 
     repo_id: RepoId
     primary_language: str | None
@@ -37,6 +38,11 @@ class RepositoryMetadata:
     primary_language_share: float | None = None
     has_gitmodules: bool = False
     vendored_ratio: float = 0.0
+    pushed_at: datetime | None = None
+    database_id: int | None = None
+    is_template: bool = False
+    disk_usage_kb: int | None = None
+    has_ci: bool | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "topics", tuple(self.topics))
@@ -47,5 +53,9 @@ class RepositoryMetadata:
         require_unit_interval(self.vendored_ratio, "vendored_ratio")
         if self.created_at is not None:
             require_aware(self.created_at, "created_at")
+        if self.pushed_at is not None:
+            require_aware(self.pushed_at, "pushed_at")
+        if self.disk_usage_kb is not None:
+            require_non_negative(self.disk_usage_kb, "disk_usage_kb")
         if self.primary_language_share is not None:
             require_unit_interval(self.primary_language_share, "primary_language_share")

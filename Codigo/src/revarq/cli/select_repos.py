@@ -14,4 +14,5 @@ def main(argv: Sequence[str] | None = None) -> int:
         "select and draw the repositories",
         lambda container: container.select_repositories(),
         EvaluateCandidates.STAGE,
+        exclusive=True,
     )

@@ -212,14 +212,27 @@ def _commit_author_login(commit: JsonReader) -> str | None:
 
 
 def _files(node: JsonReader) -> tuple[ChangedFile, ...]:
-    return tuple(
-        ChangedFile(
+    merged: dict[str, ChangedFile] = {}
+    for file in _nodes(node, "files"):
+        current = ChangedFile(
             path=file.string("path"),
             additions=file.integer("additions"),
             deletions=file.integer("deletions"),
             status=_file_status(file),
         )
-        for file in _nodes(node, "files")
+        previous = merged.get(current.path)
+        # o GitHub lista duas vezes o caminho trocado de arquivo para link simbólico (DELETED +
+        # ADDED) e conta um arquivo só em changedFiles: junta numa troca de tipo
+        merged[current.path] = current if previous is None else _type_change(previous, current)
+    return tuple(merged.values())
+
+
+def _type_change(first: ChangedFile, second: ChangedFile) -> ChangedFile:
+    return ChangedFile(
+        path=first.path,
+        additions=first.additions + second.additions,
+        deletions=first.deletions + second.deletions,
+        status=FileStatus.CHANGED,
     )
 
 

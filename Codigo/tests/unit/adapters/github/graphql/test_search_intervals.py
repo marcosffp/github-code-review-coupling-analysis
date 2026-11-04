@@ -1,4 +1,5 @@
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from itertools import pairwise
 
@@ -6,6 +7,7 @@ import pytest
 
 from revarq.adapters.github.graphql.search_intervals import search_intervals
 from revarq.domain.errors import ContractViolation, PermanentError
+from revarq.ports.parallel_map import ParallelMap
 
 _START = datetime(2025, 1, 1, tzinfo=UTC)
 _END = _START + timedelta(days=64)
@@ -108,3 +110,33 @@ def test_naive_dates_are_rejected() -> None:
 def test_cap_must_be_positive() -> None:
     with pytest.raises(ContractViolation):
         search_intervals(lambda _s, _e: 0, _START, _END, cap=0)
+
+
+def test_the_parallel_split_makes_the_same_requests_and_gives_the_same_bands() -> None:
+    uniform = _uniform(40)
+    serial_calls: list[tuple[datetime, datetime]] = []
+    parallel_calls: list[tuple[datetime, datetime]] = []
+
+    def recording(
+        calls: list[tuple[datetime, datetime]],
+    ) -> Callable[[datetime, datetime], int]:
+        def count(low: datetime, high: datetime) -> int:
+            calls.append((low, high))
+            return uniform(low, high)
+
+        return count
+
+    class PoolMap:
+        def __call__[T, R](self, function: Callable[[T], R], items: Sequence[T]) -> list[R]:
+            with ThreadPoolExecutor(4) as pool:
+                return list(pool.map(function, items))
+
+    parallel_map: ParallelMap = PoolMap()
+    serial = search_intervals(recording(serial_calls), _START, _END, 1000)
+    parallel = search_intervals(
+        recording(parallel_calls), _START, _END, 1000, parallel=parallel_map
+    )
+
+    assert parallel == serial
+    assert len(parallel) > 2
+    assert sorted(parallel_calls) == sorted(serial_calls)  # cada faixa é contada uma só vez

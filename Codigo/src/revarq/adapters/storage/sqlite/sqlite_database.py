@@ -81,9 +81,19 @@ class SqliteDatabase:
             self._connection = None
 
     def ensure_table(
-        self, connection: sqlite3.Connection, name: str, signature: str, ddl: tuple[str, ...]
+        self,
+        connection: sqlite3.Connection,
+        name: str,
+        signature: str,
+        ddl: tuple[str, ...],
+        rekey: tuple[str, ...] = (),
     ) -> None:
-        """Cria a tabela (``ddl``) e grava a assinatura, ou confere a assinatura gravada."""
+        """Cria a tabela (``ddl``) e grava a assinatura, ou confere a assinatura gravada.
+
+        Se a assinatura difere mas as colunas e os tipos gravados são exatamente os de
+        ``ddl[0]``, só a chave mudou: ``rekey`` refaz o índice único e a assinatura é atualizada
+        (uma chave maior que a antiga não pode violar a unicidade). Outra diferença é recusada.
+        """
         if name in self._ready_tables:
             return
         connection.execute(
@@ -97,12 +107,25 @@ class SqliteDatabase:
             for statement in ddl:
                 connection.execute(statement)
             connection.execute(f'INSERT INTO "{_TABLES_META}" VALUES (?, ?)', (name, signature))
+        elif row[0] != signature and rekey and self._same_columns(connection, name, ddl[0]):
+            for statement in rekey:
+                connection.execute(statement)
+            connection.execute(
+                f'UPDATE "{_TABLES_META}" SET assinatura = ? WHERE nome = ?', (signature, name)
+            )
         elif row[0] != signature:
             raise ContractViolation(
                 f"{self._path.name}: table {name!r} was created with a different schema "
                 "(columns, types or key changed); migrate or remove the file"
             )
         self._ready_tables.add(name)
+
+    @staticmethod
+    def _same_columns(connection: sqlite3.Connection, name: str, create_sql: str) -> bool:
+        row = connection.execute(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?", (name,)
+        ).fetchone()
+        return row is not None and row[0] == create_sql
 
     def has_table(self, connection: sqlite3.Connection, name: str) -> bool:
         row = connection.execute(

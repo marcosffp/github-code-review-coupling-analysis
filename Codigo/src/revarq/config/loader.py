@@ -1,26 +1,33 @@
 """Carrega ``revarq.toml`` para ``AppConfig``."""
 
-from dataclasses import Field, fields
+from dataclasses import Field, fields, replace
 from datetime import date
 from pathlib import Path
 from typing import Any
 
-from revarq.config.app_config import AppConfig, RunConfig, StorageConfig
+from revarq.config.app_config import AUTO, AppConfig, RunConfig, StorageConfig
 from revarq.config.bots_config import BotsConfig
 from revarq.config.extractors_config import (
     DEFAULT_GIT_CONCURRENCY,
     DEFAULT_GIT_RETRIES,
     ExtractorsConfig,
 )
-from revarq.config.github_config import GitHubConfig, GitHubStrategies, GitHubStrategy
+from revarq.config.fingerprint import config_fingerprint
+from revarq.config.github_config import (
+    DEFAULT_MAX_OUTAGE_SECONDS,
+    GitHubConfig,
+    GitHubStrategies,
+    GitHubStrategy,
+)
 from revarq.config.pr_type_table_loader import load_pr_type_table
+from revarq.config.preflight_config import PreflightConfig
 from revarq.config.selection_config import SelectionConfig, SelectionMode
 from revarq.config.study_config import StudyConfig
 from revarq.config.toml_section import TomlSection
 from revarq.domain.criteria.acceptance_thresholds import AcceptanceThresholds
-from revarq.domain.criteria.funnel_thresholds import FunnelThresholds
 from revarq.domain.criteria.structure_thresholds import StructureThresholds
 from revarq.domain.errors import ConfigurationError, ContractViolation
+from revarq.domain.funnel.thresholds import FunnelV13Thresholds
 from revarq.domain.inference.analysis_settings import AnalysisSettings
 from revarq.domain.models.language import Language
 from revarq.domain.models.member import Member
@@ -28,6 +35,7 @@ from revarq.domain.rules.pull_request_type_table import (
     DEFAULT_PR_TYPE_TABLE,
     PullRequestTypeTable,
 )
+from revarq.domain.study.sar_weights import SAR_FACTORS, SarWeights
 
 __all__ = ["load_config"]
 
@@ -37,7 +45,7 @@ _FLOAT_FIELDS = frozenset({"min_reviewed_ratio", "max_bot_ratio", "min_merged_at
 
 def load_config(path: Path) -> AppConfig:
     root = TomlSection.load(path)
-    config = _parse_root(root, path)
+    config = replace(_parse_root(root, path), config_hash=config_fingerprint(path))
     _require_consistent(config.selection, config.criteria)
     return config
 
@@ -54,6 +62,7 @@ def _parse_root(root: TomlSection, path: Path) -> AppConfig:
         pr_type_table=_parse_pr_type_table(root.section("run"), path.parent),
         study=_parse_study(root),
         analysis=_parse_analysis(root),
+        preflight=_parse_preflight(root, path.parent),
     )
 
 
@@ -64,6 +73,10 @@ def _parse_run(section: TomlSection, base_dir: Path) -> RunConfig:
         data_dir=(base_dir / section.string("data_dir")).resolve(),
         seed=section.integer("seed"),
         jobs=section.integer("jobs") if section.has("jobs") else 1,
+        local_workers=section.integer("local_workers") if section.has("local_workers") else AUTO,
+        threads_per_token=(
+            section.integer("threads_per_token") if section.has("threads_per_token") else 2
+        ),
     )
 
 
@@ -83,6 +96,15 @@ def _parse_github(section: TomlSection) -> GitHubConfig:
         pull_request_page_size=section.integer("pull_request_page_size"),
         strategies=_parse_github_strategies(section.section("strategies")),
         manifest_files=_parse_manifest_files(section.section("manifest_files")),
+        max_outage_seconds=(
+            section.integer("max_outage_seconds")
+            if section.has("max_outage_seconds")
+            else DEFAULT_MAX_OUTAGE_SECONDS
+        ),
+        disabled_tokens=(
+            section.string_list("disabled_tokens") if section.has("disabled_tokens") else ()
+        ),
+        max_lanes=section.integer("max_lanes") if section.has("max_lanes") else 0,
     )
 
 
@@ -136,23 +158,29 @@ def _parse_selection(section: TomlSection, base_dir: Path) -> SelectionConfig:
             section.boolean("stop_when_ready") if section.has("stop_when_ready") else False
         ),
         mode=section.choice("mode", SelectionMode) if section.has("mode") else None,
-        target_per_language=_optional_integer(
-            section, "target_per_language", defaults.target_per_language
-        ),
+        target_approved=_optional_integer(section, "target_approved", defaults.target_approved),
         split=section.string("split") if section.has("split") else defaults.split,
+        partition_salt=(
+            section.string("partition_salt")
+            if section.has("partition_salt")
+            else defaults.partition_salt
+        ),
+        own_partition=(section.boolean("own_partition") if section.has("own_partition") else False),
+        partition_margin=(
+            section.number("partition_margin")
+            if section.has("partition_margin")
+            else defaults.partition_margin
+        ),
+        walk_batch_floor=_optional_integer(section, "walk_batch_floor", defaults.walk_batch_floor),
         list_min_stars=_optional_integer(section, "list_min_stars", defaults.list_min_stars),
+        list_max_stars=(
+            section.integer("list_max_stars") if section.has("list_max_stars") else None
+        ),
         list_dates=_list_dates(section),
         excluded_repos_file=_excluded_file(section, base_dir),
         thresholds=_parse_funnel_thresholds(section),
         structure=_parse_structure_thresholds(section),
         pilot_prs=_optional_integer(section, "pilot_prs", defaults.pilot_prs),
-        batch_factor=_optional_integer(section, "batch_factor", defaults.batch_factor),
-        prefilter_batch=_optional_integer(section, "prefilter_batch", defaults.prefilter_batch),
-        measures_cache=(
-            section.boolean("measures_cache")
-            if section.has("measures_cache")
-            else defaults.measures_cache
-        ),
     )
 
 
@@ -174,20 +202,21 @@ def _excluded_file(section: TomlSection, base_dir: Path) -> Path | None:
     return (base_dir / raw).resolve()
 
 
-def _parse_funnel_thresholds(section: TomlSection) -> FunnelThresholds:
-    defaults = FunnelThresholds()
+def _parse_funnel_thresholds(section: TomlSection) -> FunnelV13Thresholds:
+    defaults = FunnelV13Thresholds()
     values: dict[str, Any] = {}
-    for field in fields(FunnelThresholds):
+    for field in fields(FunnelV13Thresholds):
         if not section.has(field.name):
             continue
-        if field.name == "excluded_words":
-            values[field.name] = section.string_list(field.name)
-        elif isinstance(getattr(defaults, field.name), int):
+        default = getattr(defaults, field.name)
+        if isinstance(default, date):
+            values[field.name] = section.iso_date(field.name)
+        elif isinstance(default, int):
             values[field.name] = section.integer(field.name)
         else:
             values[field.name] = section.number(field.name)
     try:
-        return FunnelThresholds(**values)
+        return FunnelV13Thresholds(**values)
     except ContractViolation as error:
         raise ConfigurationError(f"selection: {error}") from error
 
@@ -277,7 +306,60 @@ def _parse_study(root: TomlSection) -> StudyConfig:
             section, "diff_local_min_agreement", defaults.diff_local_min_agreement
         ),
         large_pr_files=_optional_integer(section, "large_pr_files", defaults.large_pr_files),
+        sar_weights=_parse_sar_weights(section, defaults.sar_weights),
+        snapshot_grid=(
+            section.string("snapshot_grid")
+            if section.has("snapshot_grid")
+            else defaults.snapshot_grid
+        ),
     )
+
+
+def _parse_sar_weights(study: TomlSection, default: SarWeights) -> SarWeights:
+    """``[study.sar]``: um peso e uma justificativa por fator, tudo ou nada.
+
+    Pesos sem justificativa (ou o contrário) não valem: o professor pediu que cada peso venha com
+    o motivo, e um valor [P] pela metade congelaria sem ele. Ausente a seção, valem os pesos
+    declarados no documento v1.3.
+    """
+    if not study.has("sar"):
+        return default
+    section = study.section("sar")
+    reasons = section.section("justifications")
+    try:
+        return SarWeights(
+            **{factor: section.number(factor) for factor in SAR_FACTORS},
+            justifications={factor: reasons.string(factor) for factor in SAR_FACTORS},
+        )
+    except ContractViolation as violation:
+        raise ConfigurationError(f"study.sar: {violation}") from violation
+
+
+def _parse_preflight(root: TomlSection, base_dir: Path) -> PreflightConfig:
+    """A seção ``[preflight]`` é opcional; ausente, valem os mínimos do documento v1.3."""
+    if not root.has("preflight"):
+        return PreflightConfig()
+    section = root.section("preflight")
+    defaults = PreflightConfig()
+    registry = section.string("accounts_registry") if section.has("accounts_registry") else None
+    return PreflightConfig(
+        min_cpu_count=_optional_integer(section, "min_cpu_count", defaults.min_cpu_count),
+        min_free_disk_gb=_optional_number(section, "min_free_disk_gb", defaults.min_free_disk_gb),
+        required_node_major=_optional_integer(
+            section, "required_node_major", defaults.required_node_major
+        ),
+        expected_config_hash=_optional_text(section, "expected_config_hash"),
+        expected_bots_hash=_optional_text(section, "expected_bots_hash"),
+        smoke_repo=_optional_text(section, "smoke_repo"),
+        accounts_registry=None if registry is None else (base_dir / registry).resolve(),
+    )
+
+
+def _optional_text(section: TomlSection, key: str) -> str | None:
+    if not section.has(key):
+        return None
+    value = section.string(key).strip()
+    return value or None
 
 
 def _parse_analysis(root: TomlSection) -> AnalysisSettings:

@@ -17,7 +17,22 @@ from revarq.ports.frozen_layout_builder import FrozenLayoutBuilder
 from revarq.ports.repository_checkout import RepositoryCheckout
 from revarq.ports.snapshot_extractor import SnapshotExtractor
 
-__all__ = ["CandidateStructureAssessor"]
+__all__ = ["CandidateStructureAssessor", "production_lines"]
+
+
+def production_lines(root: Path, paths: list[str]) -> int | None:
+    """Linhas físicas dos arquivos (contagem de ``\\n`` mais a última linha sem quebra).
+
+    ``None`` se algum arquivo não pôde ser lido: um total parcial passaria por completo.
+    """
+    total = 0
+    for path in paths:
+        try:
+            data = (root / path).read_bytes()
+        except OSError:
+            return None
+        total += data.count(b"\n") + (1 if data and not data.endswith(b"\n") else 0)
+    return total
 
 
 class CandidateStructureAssessor:
@@ -64,13 +79,18 @@ class CandidateStructureAssessor:
         root = self._checkout.checkout(probe.repo, probe.last_sha)
         last_files = self._checkout.tracked_files(root)
         layout = self._layouts(probe.language).build(root, last_files)
+        # as linhas se contam já: o clone é um só, e os checkouts abaixo trocam a árvore (o do
+        # primeiro snapshot e os dos PRs do piloto), então depois deles o que se lê não é o último
+        loc = production_lines(root, [path for path in last_files if layout.module_of(path)])
         last_seconds, last = self._timed(extractor, root, last_files)
         first_root = self._checkout.checkout(probe.repo, probe.first_sha)
         first_files = self._checkout.tracked_files(first_root)
         first_seconds, _ = self._timed(extractor, first_root, first_files)
         matches = sum(self._diff_matches(root, probe.repo, pr) for pr in probe.pull_requests)
         pilot = PilotTimings(max(last_seconds, first_seconds), len(probe.pull_requests), matches)
-        measures = measure_structure(probe.repo, layout, last_files, first_files, last, pilot)
+        measures = measure_structure(
+            probe.repo, layout, last_files, first_files, last, pilot, production_loc=loc
+        )
         return StructureAssessment(measures)
 
     def _timed(

@@ -5,7 +5,10 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Final
 
-from revarq.adapters.github.graphql.connection_completion import complete_pull_request
+from revarq.adapters.github.graphql.connection_completion import (
+    REPAIR_PAGE_SIZE,
+    complete_pull_request,
+)
 from revarq.adapters.github.graphql.graphql_client import GraphQLClient
 from revarq.adapters.github.graphql.in_memory_search_tally import InMemorySearchTally
 from revarq.adapters.github.graphql.pull_request_query import (
@@ -27,6 +30,7 @@ __all__ = ["GraphQLPullRequestSource"]
 
 _SEARCH_CAP: Final = 1000
 _MAX_PAGE_SIZE: Final = 100
+_FULL_PAGE: Final = 100
 
 
 class GraphQLPullRequestSource:
@@ -187,12 +191,50 @@ class _Collector:
             self._by_number.setdefault(pull_request.number, pull_request)
 
     def _map(self, raw: JsonObject) -> PullRequest | None:
+        """Completa e mapeia o PR; se a completação falhar, repara antes de descartar (F-11).
+
+        1. completar as conexões com páginas menores;
+        2. rebuscar o PR por um intervalo de ``merged`` de um segundo, com uma página de um PR.
+
+        Defeito do dado (falha ao mapear) não é reparável: rebuscar devolveria o mesmo nó.
+        """
         try:
-            completed = complete_pull_request(self._client, raw, self._repo.value)
+            completed = self._complete(raw)
+        except PermanentError as error:
+            repaired = self._repair(raw)
+            if repaired is None:
+                self._fail(raw, str(error))
+                return None
+            completed = repaired
+        try:
             return pull_request_from_node(JsonReader(completed))
         except (PermanentError, ContractViolation) as error:
             self._fail(raw, str(error))
             return None
+
+    def _complete(self, raw: JsonObject, page_size: int = _FULL_PAGE) -> JsonObject:
+        return complete_pull_request(self._client, raw, self._repo.value, page_size)
+
+    def _repair(self, raw: JsonObject) -> JsonObject | None:
+        try:
+            return self._complete(raw, REPAIR_PAGE_SIZE)
+        except PermanentError:
+            pass
+        try:
+            narrow = self._refetch_narrow(raw)
+            return None if narrow is None else self._complete(narrow, REPAIR_PAGE_SIZE)
+        except PermanentError:
+            return None
+
+    def _refetch_narrow(self, raw: JsonObject) -> JsonObject | None:
+        number = _lenient_number(raw)
+        merged_at = _lenient_datetime(raw.get("mergedAt"))
+        base = raw.get("baseRefName")
+        if number is None or merged_at is None or not isinstance(base, str):
+            return None
+        query = search_query(self._repo, base, merged_at, merged_at)
+        page = fetch_search_page(self._client, query, 1, None, self._repo.value)
+        return next((n for n in page.nodes if _lenient_number(n) == number), None)
 
     def _is_in_window(self, merged_at: datetime) -> bool:
         return self._start < merged_at <= self._end

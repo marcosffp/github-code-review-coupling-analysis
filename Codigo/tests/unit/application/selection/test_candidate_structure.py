@@ -2,7 +2,10 @@ from pathlib import Path
 
 import pytest
 
-from revarq.application.selection.candidate_structure import CandidateStructureAssessor
+from revarq.application.selection.candidate_structure import (
+    CandidateStructureAssessor,
+    production_lines,
+)
 from revarq.application.selection.structure_probe import PilotPullRequest, StructureProbe
 from revarq.domain.errors import ConfigurationError, ContractViolation, PermanentError
 from revarq.domain.models.file_edge import FileEdge
@@ -154,6 +157,73 @@ def test_a_checkout_failure_becomes_a_failed_assessment(tmp_path: Path) -> None:
 def test_a_probe_needs_at_least_one_pull_request() -> None:
     with pytest.raises(ContractViolation):
         _probe(prs=0)
+
+
+def test_production_lines_counts_a_last_line_without_a_newline(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    (tmp_path / "a.py").write_bytes(b"x = 1\ny = 2\n")
+    (tmp_path / "b.py").write_bytes(b"z = 3")
+    (tmp_path / "empty.py").write_bytes(b"")
+
+    assert production_lines(tmp_path, ["a.py", "b.py", "empty.py"]) == 3
+
+
+def test_production_lines_is_unknown_when_a_file_cannot_be_read(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    (tmp_path / "a.py").write_bytes(b"x\n")
+
+    assert production_lines(tmp_path, ["a.py", "missing.py"]) is None
+
+
+class _MaterializingCheckout(_Checkout):
+    """Como o clone real: uma só pasta, cuja árvore passa a ser a do último commit pedido."""
+
+    def __init__(
+        self, root: Path, files: dict[str, tuple[str, ...]], lines: dict[str, int]
+    ) -> None:
+        super().__init__(root, files)
+        self.lines = lines
+
+    def checkout(self, repo: RepoId, sha: Sha) -> Path:
+        path = super().checkout(repo, sha)
+        for old in path.rglob("*.py"):
+            old.unlink()
+        for name in self.files[sha.value]:
+            target = path / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text("x\n" * self.lines[f"{sha.value}:{name}"])
+        return path
+
+
+def test_production_loc_is_counted_on_the_last_snapshot_not_on_whatever_was_checked_out_after(
+    tmp_path: Path,
+) -> None:
+    files = {
+        LAST.value: ("pkg/a/x.py", "pkg/b/z.py"),
+        FIRST.value: ("pkg/a/x.py",),
+        PARENT.value: (),
+        MERGE.value: (),
+    }
+    lines = {
+        f"{LAST.value}:pkg/a/x.py": 30,
+        f"{LAST.value}:pkg/b/z.py": 12,
+        f"{FIRST.value}:pkg/a/x.py": 7,
+    }
+    checkout = _MaterializingCheckout(tmp_path, files, lines)
+    layouts = _Layouts(checkout)
+    clock = FakeClock()
+    extractor = _Extractor(clock, {LAST.value: 1.0, FIRST.value: 1.0}, checkout)
+    assessor = CandidateStructureAssessor(
+        checkout=checkout,
+        layouts=lambda language: layouts,
+        extractors=lambda language: extractor,
+        diff_lister=_Diff(LISTED),
+        clock=clock,
+    )
+
+    result = assessor.assess(_probe())
+
+    assert result.failure is None
+    assert result.measures is not None
+    assert result.measures.production_loc == 42  # 30 + 12 do último snapshot, não 7 do primeiro
 
 
 _EBADENGINE = (

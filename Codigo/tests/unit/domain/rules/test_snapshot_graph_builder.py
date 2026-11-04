@@ -176,3 +176,24 @@ def test_the_tool_name_is_stored_on_every_edge() -> None:
 def test_an_extraction_without_the_log_fails_the_snapshot() -> None:
     with pytest.raises(PermanentError, match="unresolved"):
         _build([FileEdge("src/pkg/cli.py", "src/pkg/api/views.py")], None)
+
+
+def test_the_funnel_and_the_metrics_count_the_same_e_k() -> None:
+    """O funil (``IntermediateSnapshots``) conta as linhas ``entre``; as métricas contam os pares
+    (origem, destino) distintos das linhas ``entre`` gravadas. Com arestas repetidas na entrada,
+    as duas contagens têm de dar o mesmo ``E_k`` (risco do A2 divergir do N analisável)."""
+    edges = [
+        FileEdge("src/pkg/cli.py", "src/pkg/api/views.py"),
+        FileEdge("src/pkg/cli.py", "src/pkg/api/views.py"),  # repetida
+        FileEdge("src/pkg/api/views.py", "src/pkg/db/models.py"),
+        FileEdge("src/pkg/api/views.py", "src/pkg/db/models.py"),  # repetida
+        FileEdge("src/pkg/api/views.py", "src/pkg/api/__init__.py"),
+    ]
+    extraction = SnapshotExtraction("grimp 3.0", tuple(edges), ())
+    graph = build_snapshot_graph(_REPO, 5, extraction, _FILES, _LAYOUT)
+
+    between = [e for e in graph.edges if e.kind is SnapshotEdgeKind.BETWEEN]
+    funnel_count = len(between)
+    metrics_count = len({(e.source_file, e.target_file) for e in between})
+
+    assert funnel_count == metrics_count == 2

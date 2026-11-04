@@ -5,6 +5,7 @@ from revarq.adapters.github.rest.rest_client import RestClient
 from revarq.domain.errors import (
     ConfigurationError,
     ContractViolation,
+    FailFastAbort,
     PermanentError,
     TransientError,
 )
@@ -138,7 +139,7 @@ def test_401_is_configuration_error() -> None:
         client.get_json("/x", {}, "s")
 
 
-@pytest.mark.parametrize("status", [403, 404, 410, 422])
+@pytest.mark.parametrize("status", [403, 404, 410])
 def test_other_4xx_is_permanent_error(status: int) -> None:
     client, _ = _client(json_response({"message": "no"}, status=status))
 
@@ -165,3 +166,11 @@ def test_error_status_in_a_later_page_is_classified() -> None:
 
     with pytest.raises(PermanentError, match="404"):
         list(client.get_pages("/p1", {}, "s", max_pages=5))
+
+
+@pytest.mark.parametrize("status", [400, 422])
+def test_a_malformed_request_aborts_the_stage(status: int) -> None:
+    client, _ = _client(json_response({"message": "no"}, status=status))
+
+    with pytest.raises(FailFastAbort, match=str(status)):
+        client.get_json("/x", {}, "s")

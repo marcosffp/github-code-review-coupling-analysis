@@ -14,10 +14,12 @@ Os motivos têm precedência, do primeiro ao último, e o primeiro que casa venc
    (``setup.py``, ``noxfile.py``, ``*.config.ts``, ``gulpfile.js``).
 8. ``nao_codigo``: a extensão não é de código da linguagem do repositório.
 
-Extensões: Python ``.py`` e ``.pyi``; TypeScript ``.ts .tsx .mts .cts .js .jsx .mjs .cjs``.
+Extensões (documento v1.3, 6.2): Python ``.py``; TypeScript ``.ts .tsx .mts .cts``. JavaScript e
+``.pyi`` não são código de produção do estudo.
 Os classificadores dos extratores (``*_production_files.py``) continuam como estão, e este
 módulo nunca admite o que eles excluem (há um teste de alinhamento). Ele só os supera
-ao excluir mais (vendorizado, gerado, CI, scripts) e ao aceitar ``.pyi`` e ``.js`` como código.
+ao excluir mais (vendorizado, gerado, CI, scripts). Cabeçalhos ``@generated`` e ``DO NOT EDIT``
+não são vistos aqui, porque o PR traz só caminhos, sem o conteúdo dos arquivos.
 """
 
 from collections.abc import Mapping
@@ -57,10 +59,8 @@ class FileClassification:
 
 _SOURCE_EXTENSIONS: Mapping[Language, frozenset[str]] = MappingProxyType(
     {
-        Language.PYTHON: frozenset({".py", ".pyi"}),
-        Language.TYPESCRIPT: frozenset(
-            {".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"}
-        ),
+        Language.PYTHON: frozenset({".py"}),
+        Language.TYPESCRIPT: frozenset({".ts", ".tsx", ".mts", ".cts"}),
     }
 )
 
@@ -84,7 +84,7 @@ _VENDORED_DIRECTORIES = frozenset(
     }
 )
 _GENERATED_DIRECTORIES = frozenset(
-    {"dist", "generated", "__generated__", "_generated", "__snapshots__", ".next", ".nuxt"}
+    {"dist", "build", "generated", "__generated__", "_generated", "__snapshots__", ".next", ".nuxt"}
 )
 _GENERATED_FILENAMES = frozenset(
     {

@@ -172,10 +172,6 @@ class SynchronizedRunLogger:
         with self._lock:
             self._inner.info(message)
 
-    def warning(self, message: str) -> None:
-        with self._lock:
-            self._inner.warning(message)
-
     def failure(self, unit: str, reason: str) -> None:
         with self._lock:
             self._inner.failure(unit, reason)

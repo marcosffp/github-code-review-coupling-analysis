@@ -1,6 +1,7 @@
 """Monta a sonda estrutural de um candidato a partir da grade e dos PRs do funil e a mede."""
 
 from collections.abc import Callable, Sequence
+from datetime import timedelta
 
 from revarq.application.selection.structure_probe import PilotPullRequest, StructureProbe
 from revarq.domain.models.language import Language
@@ -12,6 +13,7 @@ from revarq.ports.snapshot_source import WindowCommitSource
 
 __all__ = ["StructureMeasurer", "pilot_pull_requests"]
 
+_STRICTLY_BEFORE = timedelta(seconds=1)
 NO_PULL_REQUESTS = "no pull request with parent, merge commit and file list"
 NO_SNAPSHOT = "no commit on the default branch at the first or last window of the grid"
 
@@ -45,8 +47,10 @@ class StructureMeasurer:
         if not pilot:
             return StructureAssessment(None, NO_PULL_REQUESTS)
         first = self._commits.last_commit_until(self._repo, self._grid.snapshot_moment(1))
+        # o snapshot final é o último commit estritamente anterior ao corte (v1.3, 6.2): a fonte
+        # devolve o commit "até" o instante, então o instante é um segundo antes do corte
         last = self._commits.last_commit_until(
-            self._repo, self._grid.snapshot_moment(self._grid.count)
+            self._repo, self._grid.snapshot_moment(self._grid.count) - _STRICTLY_BEFORE
         )
         if first is None or last is None:
             return StructureAssessment(None, NO_SNAPSHOT)

@@ -57,6 +57,7 @@ def module_window_rows(  # noqa: PLR0913 - os seis conjuntos de registros que a 
     *,
     pull_requests: Iterable[PullRequestRecord],
     pr_edges: Iterable[PullRequestEdgeRecord],
+    pr_window_offset: int = 0,
 ) -> tuple[ModuleWindowRecord, ...]:
     """Uma linha por módulo do layout e por janela com snapshot, ordenadas por módulo e janela.
 
@@ -67,12 +68,17 @@ def module_window_rows(  # noqa: PLR0913 - os seis conjuntos de registros que a 
     (janelas sem snapshot são puladas); o crescimento relativo e o absoluto cobrem então o
     intervalo inteiro, e o crescimento por 30 dias o divide pelos dias entre os dois fins de
     janela. Os valores são brutos: sem winsorização e sem mínimo de PRs (Plano 11).
+
+    Na grade antiga a janela do snapshot é a janela dos PRs. No calendário do documento v1.3 o
+    snapshot ``w`` é o ``S_{w-1}``, o fim da janela de PRs ``w - 1``: com ``pr_window_offset = 1`` a
+    linha do snapshot ``w`` conta os PRs da janela ``w - 1`` (o ``S_0`` não tem PRs antes dele).
     """
     names = sorted(set(modules))
     ordered = _ordered(snapshots)
     tallies = _Tallies(
         _boundary_counts(edges, {snapshot.window for snapshot in ordered}, set(names)),
         _PullRequestCounts(repo, pull_requests, pr_edges),
+        pr_window_offset,
     )
     rows = [
         _row(repo, name, snapshot, previous, tallies)
@@ -119,6 +125,7 @@ def _row(
     if module not in snapshot.file_counts:
         raise ContractViolation(f"window {snapshot.window} has no file count for module {module}")
     boundary, prs = tallies.boundary, tallies.prs
+    pr_window = snapshot.window - tallies.pr_offset
     current = boundary[(snapshot.window, module)]
     relative = absolute = per_30_days = previous_boundary = None
     if previous is not None:
@@ -137,9 +144,9 @@ def _row(
         relative_growth=relative,
         absolute_growth=absolute,
         growth_per_30_days=per_30_days,
-        prs_touching=prs.touching(snapshot.window, module),
-        prs_in_window=prs.in_window(snapshot.window),
-        prs_ok_in_window=prs.ok_in_window(snapshot.window),
+        prs_touching=prs.touching(pr_window, module),
+        prs_in_window=prs.in_window(pr_window),
+        prs_ok_in_window=prs.ok_in_window(pr_window),
     )
 
 
@@ -149,6 +156,7 @@ class _Tallies:
 
     boundary: Counter[tuple[int, str]]
     prs: "_PullRequestCounts"
+    pr_offset: int = 0
 
 
 class _PullRequestCounts:

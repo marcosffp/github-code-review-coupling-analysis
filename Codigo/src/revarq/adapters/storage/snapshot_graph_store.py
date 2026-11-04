@@ -4,6 +4,7 @@ from typing import Any
 
 from revarq.adapters.storage.backend import StorageBackend
 from revarq.adapters.storage.schemas.snapshot_edges import (
+    SNAPSHOT_COVERAGE_SCHEMA,
     SNAPSHOT_EDGES_SCHEMA,
     SNAPSHOT_MODULES_SCHEMA,
     UNRESOLVED_IMPORTS_SCHEMA,
@@ -30,6 +31,11 @@ class StorageSnapshotGraphStore:
         writes: list[UnitWrite[Any]] = [
             UnitWrite(SNAPSHOT_EDGES_SCHEMA, scope, graph.edges),
             UnitWrite(SNAPSHOT_MODULES_SCHEMA, scope, graph.modules),
+            UnitWrite(
+                SNAPSHOT_COVERAGE_SCHEMA,
+                scope,
+                () if graph.coverage is None else (graph.coverage,),
+            ),
             UnitWrite(UNRESOLVED_IMPORTS_SCHEMA, scope, graph.unresolved),
         ]
         self._backend.write_unit(self._suffix, writes)

@@ -30,7 +30,7 @@ from revarq.domain.models.window_index import WindowIndex
 from revarq.domain.review_activity.review_activity import measure_review_activity
 from revarq.domain.rules.ai_agent_detector import AiAgentDetector
 from revarq.domain.rules.bot_detector import BotDetector
-from revarq.domain.rules.fixed_window_grid import FixedWindowGrid
+from revarq.domain.rules.pr_windows import PrWindows
 from revarq.domain.rules.production_files import ProductionFileClassifier, production_files_for
 from revarq.domain.rules.pull_request_shape import LARGE_PULL_REQUEST_FILES
 from revarq.domain.rules.pull_request_type_classifier import PullRequestTypeClassifier
@@ -108,7 +108,7 @@ class CollectPullRequests:
         logger: RunLogger,
         search_tally: SearchTally | None = None,
         qc_store: CollectionQcStore | None = None,
-        grid: FixedWindowGrid | None = None,
+        grid: PrWindows | None = None,
         large_pr_files: int = LARGE_PULL_REQUEST_FILES,
     ) -> None:
         self._roster = roster

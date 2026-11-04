@@ -10,6 +10,7 @@ from revarq.domain.errors import ContractViolation, PermanentError
 from revarq.domain.models.account import Account
 from revarq.domain.models.changed_file import ChangedFile
 from revarq.domain.models.conversation_comment import ConversationComment
+from revarq.domain.models.file_status import FileStatus
 from revarq.domain.models.pull_request_commit import PullRequestCommit
 from revarq.domain.models.review import Review
 from revarq.domain.models.review_comment import ReviewComment
@@ -181,3 +182,17 @@ def test_malformed_field_is_permanent_error_with_path() -> None:
 
     with pytest.raises(PermanentError, match=r"files\.nodes\[0\]\.additions"):
         pull_request_from_node(JsonReader(node))
+
+
+def test_path_listed_as_deleted_and_added_is_one_type_change() -> None:
+    nodes = [
+        {"path": "a", "additions": 0, "deletions": 22, "changeType": "DELETED"},
+        {"path": "b", "additions": 3, "deletions": 1, "changeType": "MODIFIED"},
+        {"path": "a", "additions": 1, "deletions": 0, "changeType": "ADDED"},
+    ]
+    pr = pull_request_from_node(JsonReader({**_node(), "files": {"nodes": nodes}}))
+
+    assert [(f.path, f.additions, f.deletions, f.status) for f in pr.files] == [
+        ("a", 1, 22, FileStatus.CHANGED),
+        ("b", 3, 1, FileStatus.MODIFIED),
+    ]

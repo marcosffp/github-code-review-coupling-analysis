@@ -6,3 +6,13 @@ __pycache__/
 .coverage
 coverage.xml
 revarq.toml
+
+# Temporários da execução
+depends.log
+.revarq-status.*
+
+# trava da pasta de dados
+.lock
+.lock
+
+revarq_*.sqlite*

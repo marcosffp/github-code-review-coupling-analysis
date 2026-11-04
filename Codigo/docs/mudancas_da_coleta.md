@@ -1,8 +1,16 @@
 # Mudanças da coleta
 
+> **Atualização (03/11/2026).** A coleta oficial já foi executada contra o GitHub real e consolidada. As ressalvas abaixo de que algo "ainda não foi executado" descrevem o estado de outubro, antes da coleta, e ficam como registro do que foi planejado e verificado em teste.
+
+> **Coleta do documento v1.3.** Esta página descreve a coleta corrigida do protocolo v2 (releases, grade de 30 dias). O fluxo da coleta v1.3 (funil, 15 snapshots de 90 dias, métricas e análises `_v13`, configuração congelada em `revarq.v13.toml`) está no [README](../README.md#fluxo-da-coleta-do-documento-v13) e em [etapas](etapas.md); `scripts/run_pipeline.sh` não é o caminho dele.
+
 Esta é a página para o grupo: o que a coleta corrigida (Plano 9) muda em relação ao piloto, o que a medição nova (Plano 10: janelas fixas, módulo congelado e respostas de acoplamento por PR) acrescenta e em que ordem rodar, o que o Plano 11 mudou nas métricas e na análise (SAR por ranks, tabelas novas, RQ1 a RQ4 do protocolo), como começar uma coleta nova, o que fazer com o rate limit e com os tokens, o que o grupo ainda precisa decidir e o que ainda **não** está pronto. As siglas L1 a L30 e D1 a D9 são as lições e as decisões do protocolo da nova coleta. Voltar para o [README](../README.md). Os detalhes de cada etapa estão em [etapas](etapas.md).
 
 > Tudo o que está aqui foi conferido no código e nos testes (que usam fakes, repositórios git criados em pastas temporárias e dados sintéticos, sem rede). A coleta corrigida, a medição nova e a análise nova **ainda não foram executadas contra o GitHub real nem sobre clones reais**: a consulta nova de PRs, o custo em requisições, o adaptador SQLite com dados reais, o grimp, o dependency-cruiser e o `npx` com repositórios de verdade não foram observados. A lista do que não foi verificado está em "O que a medição nova não verificou".
+
+## Meta na RQ4 (v1.3.4)
+
+A parada por prefixo e a contagem de "aprovados" passam a olhar a **RQ4** (`APPROVAL_RQ` em `domain/funnel/eligibility.py`), no lugar da RQ1. Como a RQ4 implica a RQ3 e a RQ1, os mesmos 1.000 repositórios servem às três; a RQ2 só vale dentro deles quando o repositório também é elegível a ela. Não muda nenhum critério, limiar, filtro, regra de módulo, a semente, a lista ou o hash da configuração. Entra a chave operacional `selection.walk_batch_floor` (fora do hash, padrão 1; 100 no `revarq.v13.toml`): lote mínimo do percurso, para as pistas não ficarem ociosas quando a meta rende pouco. Passar do que falta é inofensivo, porque o prefixo fecha no aprovado de número `target` e o que vem depois fica fora do roster e do consolidado.
 
 ## O que mudou em relação ao piloto
 
@@ -223,16 +231,16 @@ O Plano 12 refaz a etapa 1 (`revarq-select-repos`) e a checagem por candidato (`
 
 | Assunto | Piloto (`mode = "pilot"`) | Protocolo (`mode = "protocol"`) |
 |---|---|---|
-| Como escolhe | Mais estrelados por linguagem, sorteio de 24 (20 titulares e 4 reservas) | Lista de candidatos pela API (universo e atividade), salva com data em `candidatos_lista_<data>.csv`, **embaralhada com a semente 42** e percorrida em ordem até **25 TypeScript e 25 Python** |
+| Como escolhe | Mais estrelados por linguagem, sorteio de 24 (20 titulares e 4 reservas) | Lista de candidatos pela API (universo e atividade), salva com data em `candidatos_lista_<data>.csv`, **ordenada pelo hash da semente 42** (as duas linguagens juntas) e percorrida em ordem até **1.000 aprovados**, por prefixo (funil v1.3) |
 | Linguagens | TypeScript, Python e Java | TypeScript e Python (sem Java) |
-| Rejeições | Só `criterio_reprovado` em `selecao_candidatos_Pn.csv` | `candidatos_rejeitados_<Pn>.csv` com o critério, o valor, o limiar e a posição no percurso; todas as contagens do funil em `candidatos_funil_<Pn>.csv` |
+| Rejeições | Só `criterio_reprovado` em `selecao_candidatos_Pn.csv` | `candidatos_decisao_<Pn>.csv` (decisão por RQ) e `candidatos_avaliacao_<Pn>.csv` (cada critério, com estado, valor e limiar); U1–U6, A1–A4, R1–R4 e M1 do protocolo antigo foram removidos |
 | Os 46 do piloto | Não se aplica | Excluídos pela lista em `[selection] excluded_repos_file` (`Artefatos/repos_antigos.csv`) |
-| Estrutura e extratibilidade | C11 e C12 em `check-repo`, com promoção de reserva | Por candidato, no percurso, como último critério (`estrutura`: módulos, arestas, tempo e `git diff` em até `pilot_prs` = 20 PRs, limiares em `[selection]`); as medidas ficam em `candidatos_estrutura_<Pn>.csv`, quem reprova vai para as rejeições e o percurso segue |
-| Lista que acaba | Aborta com a contagem | `exit 1` com orientação: ampliar a consulta (nova versão, com data) e continuar em ordem, **sem substituir à mão** e sem reembaralhar o que já foi avaliado |
+| Estrutura e extratibilidade | C11 e C12 em `check-repo`, com promoção de reserva | Por candidato, no percurso, depois de T1 a T6, A1 e A3 e só com o gate de clone (S2 e S1 por RQ, a partir da medição em até `pilot_prs` = 20 PRs); a medição fica na evidência bruta (recurso `structure`) e a reprovação estrutural só afeta as RQs estruturais |
+| Lista que acaba | Aborta com a contagem | Não é erro: a etapa registra quantos aprovados obteve; abrir as rodadas R2/R3 (nova data em `list_dates`) continua em ordem, **sem substituir à mão** e sem reordenar o que já foi avaliado |
 
 ### Divisão entre os integrantes
 
-No piloto, a posição no sorteio decidia (ímpares para o primeiro da dupla, pares para o segundo) entre seis integrantes fixos, P1 a P6, e sem Java o P1 e o P2 ficaram sem repositórios. Agora `[run] members` lista os integrantes (padrão `["P1", "P2", "P3", "P4", "P5", "P6"]`) e `[selection] split = "round_robin"` distribui os aceitos, na ordem do percurso, um a um, separadamente por linguagem. Titular e reserva deixam de existir: a meta é 50 repositórios e o mínimo aceitável é 40. O resto do pipeline lê o roster de cada integrante como antes. Com `mode = "pilot"` valem a paridade e os seis integrantes fixos.
+No piloto, a posição no sorteio decidia (ímpares para o primeiro da dupla, pares para o segundo) entre seis integrantes fixos, P1 a P6, e sem Java o P1 e o P2 ficaram sem repositórios. Agora `[run] members` lista os integrantes (padrão `["P1", "P2", "P3", "P4", "P5", "P6"]`) e `[selection] split = "round_robin"` distribui os aprovados, na ordem do percurso, um a um. Titular e reserva deixam de existir: a meta é 1.000 aprovados. O resto do pipeline lê o roster de cada integrante como antes. Com `mode = "pilot"` valem a paridade e os seis integrantes fixos.
 
 ### O que continua [calibrar]
 
@@ -250,6 +258,33 @@ Os demais cortes (70% de código da linguagem, 36 meses de histórico, 1.000 a 8
 - **Aproximações.** Submódulos e código vendorizado são aproximados por `.gitmodules` mais `vendor/` ou `third_party/` com mais de 30% dos arquivos. O método `rebase` não é inferível dos dados baratos: a regra de merge usa `merge` e `squash` inferidos.
 - **Dados reais.** Como o resto da coleta nova, a seleção do protocolo foi exercitada com fontes falsas e git local; **não foi executada contra o GitHub real**, então o tamanho da lista de candidatos, o custo em requisições e a taxa de aceitação por critério são desconhecidos.
 - **A lista dos 46.** `Artefatos/repos_antigos.csv` tem os 46 titulares do piloto (14 TypeScript, 13 Python e 19 Java). Os reservas e os rejeitados na checagem do piloto não estão nela e podem ser selecionados.
+
+## Pré-coleta v1.3.3 (2026-10-17): o que mudou e como rodar em grupo
+
+Conferido numa simulação de seis integrantes com 5 repositórios (faixa de 1000 a 1100 estrelas, não o universo da R1): os dados dessa simulação **não são resultado do estudo**.
+
+**O que mudou no código** (versão dos critérios `v1.3.3`; quem rodar código anterior grava a versão antiga e `revarq-consolidate`/`revarq-check-prefix` recusam a mistura):
+
+- **`partition_margin` fora do hash e roster conferido.** A margem só dimensiona o trabalho de cada máquina, então quem ficar aquém do prefixo pode aumentá-la sem mudar o hash (antes a mensagem mandava aumentar `target_approved`, que muda o hash e impede a retomada). `revarq-consolidate` recusa se um aprovado do prefixo não tem linha no roster.
+- **Coleta antes do corte, com complemento depois** (H-8 do documento). `coletar.sh` pode começar a qualquer momento e só exige a lista oficial; as respostas HTTP e as evidências do funil que cobrem a janela do estudo e foram obtidas antes do corte (`[study] window_end` + 1 dia, 00:00 UTC) "vencem" quando ele passa (`domain/rules/staleness.py`, `adapters/github/http/staleness.py`, `RecordingEvidence`). `scripts/complementar.sh` (depois do corte) roda `revarq-select-repos --force` e busca de novo só o que venceu; o resto vem do cache. `medir.sh`, `fechar.sh` e `complementar.sh` só rodam depois do corte, e `revarq-consolidate` recusa evidência de antes do corte dentro do prefixo (`application/funnel_v13/freshness.py`). Medido com o GitHub real: uma coleta antes do corte fez 64 requisições à rede; o complemento com o relógio depois do corte fez 68, das quais 51 vieram do cache e 17 foram à rede, e decisões e PRs não mudaram. Critérios na versão `v1.3.3`.
+- **Corte no prefixo global.** `revarq-consolidate` mantém só os repositórios até a posição `K` do aprovado de número `target_approved` (4.5 do documento). Antes juntava tudo o que cada máquina aprovou (até `1 + partition_margin` vezes a meta).
+- **`fechar.sh` fecha.** No fluxo v1.3 (`snapshot_grid = "calendar"`) o `revarq-analyze` não tenta mais as `rq1` a `rq4` do Plano 11 (pedem `metricas_pr_sar`, `metricas_modulo_janela` e `pr_arestas`); as análises `_v13` rodam e o `export-csv` chega a ser executado.
+- **`production_loc` (RQ1) é contada no snapshot final.** Antes era contada depois de trocar a árvore do clone para o primeiro snapshot e para os PRs do piloto, e saía `None` ou de outro commit.
+- **Regra de módulo `projects/*`** (`ts_diretorio_projects`): TypeScript sem workspace nem `src/` usa as pastas de primeiro nível de `projects/` (monorepo Angular). Decisão delegada pelo grupo e tomada em 2026-10-17 (registro em `modulos.md`); em 14 repositórios avaliados só o `po-ui/po-angular` foi afetado (9 módulos, o maior com 73% dos arquivos). Veja `modulos.md`.
+- **`medir.sh` não falha em repositório sem módulos:** `extract-snapshot-edges` o pula com o motivo no log.
+- **Listagem em paralelo** (`jobs` maior que 1): uma thread por conta; mesma lista, em menos tempo (246 s em série e 101 s com 12 threads numa faixa de 700 a 1.100 estrelas).
+
+**Decisão confirmada:** só entram PRs integrados no **branch padrão** do repositório (a consulta de PRs e a contagem de T6 filtram por `base:<branch padrão>`). Na simulação os totais gravados bateram com a busca do GitHub filtrada assim, exceto um PR (`uber/h3-py` #334, caminhos de arquivo duplicados), que o QC marca como perdido.
+
+**Sete integrantes.** `revarq.v13.toml` tem `members = ["P1", ..., "P7"]` (o hash congelado mudou por isso). O roteiro completo, por pessoa, está em [`../COLETA_OFICIAL.md`](../COLETA_OFICIAL.md).
+
+**Como rodar em grupo (cada integrante na sua máquina e na sua pasta de dados):**
+
+1. **Uma única lista, a oficial do repositório.** Cada integrante roda `python3 scripts/lista_r1.py install <run.data_dir>` antes de coletar (o `check` confere o `sha256`); a lista está em `Artefatos/lista_r1/` (veja o `LEIA-ME.md` de lá). O `coletar.sh` recusa rodar sem ela. Cada máquina que listasse por conta própria, em horas diferentes, teria listas diferentes (repositórios novos, estrelas que mudam), e as posições globais não bateriam.
+2. `revarq.v13.toml` com o mesmo `seed`, `members`, `partition_salt` e `target_approved`; `own_partition = true` e `partition_margin = 0,25` (meta própria de `ceil(1000 / 6 x 1,25) = 209`). Margem 0 deixa um integrante com a meta menor que a fatia do prefixo.
+3. `scripts/coletar.sh` e depois `scripts/medir.sh`. Cada um fica com o seu `revarq_Pn.sqlite`.
+4. Na máquina que fecha: os sete `revarq_Pn.sqlite` e a lista na mesma pasta, `uv run revarq-check-prefix` e `scripts/fechar.sh`. Se o `check-prefix` disser que um integrante ficou aquém, **ele** aumenta `[selection] partition_margin` (de 0 a 1; não entra no hash) no próprio `revarq.toml` e roda `scripts/coletar.sh` de novo. **Não** use `--only` para completar: ele grava a decisão mas não o roster, e o `fechar.sh` recusa o aprovado do prefixo que fica sem roster.
+5. Recalcular as métricas depois não pede token, rede nem clones: `revarq-compute-study-metrics` e `revarq-analyze` leem só os `revarq_*.sqlite` consolidados e dão o mesmo resultado (testado: 21 tabelas e arquivos idênticos).
 
 ## O que ainda falta
 

@@ -63,6 +63,19 @@ class AnalysisStatistics:
     ) -> RegressionFit:
         return self._clustered.fit_logit(y, predictors, clusters)
 
+    def wild_cluster_score_pvalue(  # noqa: PLR0913, PLR0917 - o ajuste e a semente do sorteio
+        self,
+        y: Sequence[float],
+        predictors: Mapping[str, Sequence[float | str]],
+        clusters: Sequence[str],
+        term: str,
+        replicates: int,
+        seed: int,
+    ) -> float | None:
+        return self._clustered.wild_cluster_score_pvalue(
+            y, predictors, clusters, term, replicates, seed
+        )
+
     def fit_mixed(
         self,
         y: Sequence[float],

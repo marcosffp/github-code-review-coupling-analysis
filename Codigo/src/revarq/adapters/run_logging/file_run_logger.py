@@ -16,9 +16,6 @@ class FileRunLogger:
     def info(self, message: str) -> None:
         self._append("INFO", message)
 
-    def warning(self, message: str) -> None:
-        self._append("WARNING", message)
-
     def failure(self, unit: str, reason: str) -> None:
         self._append("FAILURE", f"{unit}: {reason}")
 

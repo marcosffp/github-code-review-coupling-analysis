@@ -1,8 +1,9 @@
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from urllib.parse import parse_qs, urlsplit
 
 from revarq.adapters.github.http.http_types import HttpResponse
-from revarq.adapters.github.rest.rest_candidate_search import RestCandidateSearch
+from revarq.adapters.github.rest.rest_candidate_search import RestCandidateSearch, _base_query
 from revarq.adapters.github.rest.rest_client import RestClient
 from revarq.domain.models.candidate_list_entry import CandidateQuery
 from revarq.domain.models.language import Language
@@ -49,7 +50,7 @@ def test_a_small_universe_is_one_band_and_carries_the_filters() -> None:
     assert probe["per_page"] == "1"
     listing = _params(fake, 1)
     assert listing["q"] == (
-        "language:Python stars:>=100 fork:false archived:false pushed:>=2025-07-01T00:00:00Z "
+        "language:Python stars:>=100 fork:false pushed:>=2025-07-01T00:00:00Z "
         "created:2008-01-01T00:00:00Z..2023-01-01T00:00:00Z"
     )
     assert listing["per_page"] == "100"
@@ -79,3 +80,44 @@ def test_every_page_of_a_band_is_read_up_to_the_cap() -> None:
 
     assert found == (RepoId("acme", "a"), RepoId("acme", "b"))
     assert len(fake.requests) == 3
+
+
+def test_a_reserve_round_bounds_the_stars_and_never_filters_archived() -> None:
+    query = CandidateQuery(
+        min_stars=20,
+        max_stars=49,
+        created_before=datetime(2026, 10, 24, tzinfo=UTC),
+        pushed_after=datetime(2023, 7, 1, tzinfo=UTC),
+    )
+
+    text = _base_query(Language.PYTHON, query)
+
+    assert "stars:20..49" in text
+    assert "archived" not in text
+
+
+def test_a_parallel_map_gives_the_same_list_as_the_serial_search() -> None:
+    class Recording:
+        def __init__(self) -> None:
+            self.batches: list[int] = []
+
+        def __call__[T, R](self, function: Callable[[T], R], items: Sequence[T]) -> list[R]:
+            self.batches.append(len(items))
+            return [function(item) for item in reversed(items)][::-1]
+
+    responses = [
+        _count(1500),
+        _count(900),
+        _count(600),
+        _page(["acme/old"]),
+        _page(["acme/new", "acme/old"]),
+    ]
+    expected, _ = _search(list(responses))
+    recording = Recording()
+    fake = FakeHttpClient(list(responses))
+    search = RestCandidateSearch(RestClient(fake, _BASE), FakeRunLogger(), recording)
+
+    found = search.candidates(Language.PYTHON, _QUERY)
+
+    assert found == expected
+    assert recording.batches == [1, 2, 2]  # 1 faixa, as 2 metades, depois as 2 listas de faixa

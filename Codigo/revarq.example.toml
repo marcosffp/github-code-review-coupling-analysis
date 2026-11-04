@@ -6,7 +6,9 @@ member = "P1"            # P1 a P6 (ou um nome de members)
 data_dir = "../dados_coleta"  # relativo a este arquivo; a coleta nova usa uma pasta nova (../dados é do piloto)
 seed = 42                # semente de todos os sorteios
 # members = ["P1", "P2", "P3", "P4", "P5", "P6"]  # integrantes do grupo, na ordem do rodízio da seleção; "member" deve estar na lista
-jobs = 1                 # threads por etapa (1 a 32); --jobs N na linha de comando sobrepõe
+jobs = 1                 # threads por etapa (1 a 32); 0 = automático: uma por token + local_workers; --jobs N na linha de comando sobrepõe
+# threads_per_token = 2   # threads por conta, cada uma presa ao token da sua pista; 2 sobrepõe clone/extração à API (1 = estrito)
+# local_workers = 0      # clones/extrações simultâneos (0 = min(núcleos - 2, 4)); vale para qualquer número de threads
 # pr_type_table = "tipo_pr.toml"  # opcional: tabela de tipos de PR (ver tipo_pr.example.toml)
 
 [storage]
@@ -17,10 +19,13 @@ tokens_env = "GITHUB_TOKENS"          # um ou mais tokens, separados por vírgul
 api_url = "https://api.github.com"
 graphql_url = "https://api.github.com/graphql"
 rate_limit_floor = 100                # abaixo disso, troca de token ou espera o reset
-max_retries = 5
+max_retries = 3
 max_rate_limit_waits = 10
 timeout_seconds = 30
 pull_request_page_size = 25
+disabled_tokens = []                 # token_id (8 hex, impresso pelo Preflight) de tokens a deixar de fora, sem mexer em GITHUB_TOKENS
+max_lanes = 0                        # contas trabalhando ao mesmo tempo (0 = todas); as demais ficam de reserva e substituem uma conta que cair
+max_outage_seconds = 21600           # rede fora do ar: espera até 6 h a conexão voltar (0 = falha na hora)
 
 [github.strategies]                   # hoje só existe: repository_search = "rest"; as demais = "graphql"
 repository_search = "rest"
@@ -49,47 +54,42 @@ reserves_per_language = 4   # reservas por linguagem
 releases_per_repo = 6       # releases estáveis sorteadas por repositório (define as janelas)
 delta_sample_size = 3       # PRs da amostra de ΔI por repositório (escolhidos entre os elegíveis; a coleta traz todos os PRs)
 stop_when_ready = false      # para quando já houver titulares e reservas por linguagem
-## Seleção do protocolo (seção 5): vale com [study] configurado, ou com mode = "protocol". Os cortes
-## abaixo são as propostas do protocolo (os marcados [calibrar] são a confirmar pelo piloto).
+## Seleção do protocolo (funil v1.3; `revarq_documento_unico_v1.3.md`): vale com [study] configurado, ou com mode = "protocol".
+## A etapa 1 descobre os candidatos (rodada R1: estrelas >= list_min_stars, sem filtrar arquivado nem template), ordena TypeScript e
+## Python juntos por SHA-256(run.seed || repo_id) e avalia em ordem, do critério mais barato ao mais caro (T1, T2, T5, T6, A1, A3,
+## depois a estrutura S2, S1). Para pelo menor prefixo da ordem com target_approved aprovados (elegíveis à RQ1) todos resolvidos.
+## Falha técnica nunca reprova: vira FALHA e é reavaliada uma vez (passe final). Lista esgotada não é erro.
+## "pilot" mantém a seleção do piloto (C1 a C12, sorteio de titulares e reservas, divisão por paridade). Sem mode, vale "protocol"
+## quando [study] está configurado. Os aceitos vão um a um (rodízio, split = "round_robin") para os integrantes de [run] members.
+## Saídas: dados/candidatos_decisao_<integrante>.csv (decisão por RQ) e dados/candidatos_avaliacao_<integrante>.csv (cada critério).
 # mode = "protocol"          # "protocol" (padrão com [study]) ou "pilot" (sorteio do piloto, C1 a C12)
-# target_per_language = 25   # aceitos por linguagem; o percurso da lista embaralhada para neste número
-# split = "round_robin"      # divisão dos aceitos entre os integrantes de [run] members
-# list_min_stars = 100       # pré-filtro da consulta que gera a lista (reduz o universo pesquisado)
-# list_dates = ["2026-10-08"] # versões datadas da lista, em ordem; ampliar = acrescentar uma data nova
-# excluded_repos_file = "../Artefatos/repos_antigos.csv"  # repositórios já usados (disjunção, U5)
-# min_primary_language_share = 0.70   # U1: parcela da linguagem principal, em bytes
-# max_vendored_ratio = 0.30           # U6: com .gitmodules, parcela de vendor/ e third_party/
-# excluded_words = ["awesome", "list", "docs"]  # U3: palavras no nome, tópicos e descrição
-# min_history_months = 36             # A1
-# max_inactive_months = 6             # A2
-# min_window_prs = 1000               # A3
-# max_window_prs = 8000               # A3
-# min_median_reviewed_per_window = 20 # A4 [calibrar]
-# low_window_prs = 8                  # A4 [calibrar]: janela com menos PRs revisados do que isto é fraca
-# max_low_window_fraction = 0.10      # A4 [calibrar]
-# min_human_review_ratio = 0.60       # R1
-# max_bot_ratio = 0.20                # R2: estritamente abaixo
-# max_commits_without_pr_ratio = 0.30 # R3 [calibrar]: estritamente abaixo
-# min_inline_ratio = 0.20             # R4 [calibrar]
-# max_inline_ratio = 0.80             # R4 [calibrar]
-# min_conforming_merge_ratio = 0.80   # M1: merge commit ou squash inferidos
-
-## Seleção do protocolo (Plano 12). As chaves abaixo são opcionais e estão comentadas: sem elas valem os padrões mostrados.
-## mode = "protocol" segue a seção 5 do protocolo (lista de candidatos datada, embaralhada com run.seed e percorrida em ordem
-## até target_per_language aceitos por linguagem, com dados/candidatos_rejeitados_<integrante>.csv); "pilot" mantém a seleção do piloto
-## (C1 a C12, sorteio de titulares e reservas, divisão por paridade). Sem mode, vale "protocol" quando [study] está configurado.
-## Em "protocol", a divisão dos aceitos usa [run] members (padrão ["P1", "P2", "P3", "P4", "P5", "P6"]) e split = "round_robin":
-## os aceitos, na ordem do percurso, vão um a um para cada integrante, separadamente por linguagem. Não há titular nem reserva.
-## Os cortes marcados [calibrar] são propostas do protocolo que viraram padrão, a confirmar com dados reais.
-# [selection]
-# mode = "protocol"                           # "protocol" ou "pilot"
-# target_per_language = 25                    # aceitos por linguagem (meta 50 no total; o mínimo aceitável é 40)
-# excluded_repos_file = "../Artefatos/repos_antigos.csv"  # relativo a este arquivo; repo_id dos 46 repositórios do piloto, que ficam fora
-# split = "round_robin"                       # divisão dos aceitos entre os integrantes de [run] members
-## Os cortes de 5.1 a 5.4 (funil) são os do bloco anterior, com os mesmos nomes (min_window_prs, max_bot_ratio, ...).
-## 5.5 e 5.6 estrutura e extratibilidade: último critério do percurso, só roda para o candidato que passou em todo o funil.
+# target_approved = 1000     # meta: decisões finais ELEGIVEL para a RQ1 (as duas linguagens juntas)
+# split = "round_robin"      # divisão dos aprovados entre os integrantes de [run] members; "hash" = SHA-256(sal | repo_id) mod nº de integrantes
+# partition_salt = ""        # sal da partição por hash (obrigatório com split = "hash"; diferente do sal da ordem e da atribuição de pista)
+# own_partition = false      # várias máquinas: true = este processo avalia só a fatia do seu "member" (exige split = "hash" e o MESMO partition_salt, members e seed em todas)
+# partition_margin = 0.25    # sobra da meta de cada máquina (meta própria = ceil(target_approved / nº de integrantes x (1 + margem)))
+# walk_batch_floor = 1       # lote mínimo do percurso (operacional, fora do hash); 100 na coleta real, com a meta na RQ4
+# list_min_stars = 50        # rodada R1; para R2 use 20 (com list_max_stars = 49) e R3 use 10 (list_max_stars = 19)
+# list_max_stars = 49        # limite superior das rodadas de reserva (vazio na R1)
+# list_dates = ["2026-10-24"] # versões datadas da lista, em ordem; abrir R2/R3 = acrescentar uma data nova
+# excluded_repos_file = "../Artefatos/repos_antigos.csv"  # repositórios já usados (H-5)
+# pushed_since = 2023-07-01           # T5: atalho derivado de T6
+# min_age_years = 2                 # T7: idade mínima, em anos, na data de corte do estudo (2026-10-24); sem corte de criação mais antigo
+# min_merged_prs = 20                 # T6: PRs mesclados na janela, de qualquer autor
+# clone_gate_merged_prs = 30          # gate do ramo local: só extrai a estrutura quem tem pelo menos isto
+# min_human_prs_rq1 = 20              # A1 para a RQ1: PRs mesclados de autor humano
+# min_human_prs_structural = 30       # A1 para RQ2 a RQ4
+# min_readable_pr_ratio = 0.95        # A3: PRs legíveis depois do reparo
+# min_modules_rq2 = 8                 # S1 da RQ2: módulos com I definido
+# min_modules_rq3_rq4 = 3             # S1 da RQ3/RQ4: módulos
+# min_cross_edges_rq3_rq4 = 10        # S1 da RQ3/RQ4: arestas entre módulos
+# min_parsed_ratio = 0.90             # S2: arquivos de produção parseados
+# max_unresolved_edge_ratio = 0.50    # S2: arestas não resolvidas sobre arestas medidas
+# n_min = 10                          # A2 (RQ4): PRs revisados mínimos por janela
+# k_min = 4                           # A2 (RQ4): pares válidos mínimos
+## Estrutura (medição do snapshot final, usada por S1/S2; mesmas chaves de [selection]):
 ## Piloto por candidato: o primeiro e o último snapshot da grade de [study] e até pilot_prs PRs (com pai, merge e lista de arquivos).
-## O resultado de cada candidato medido fica em dados/candidatos_estrutura_<integrante>.csv; o que reprova vai para dados/candidatos_rejeitados_<integrante>.csv.
+## A medição de cada candidato fica na evidência bruta (recurso structure) e a decisão por RQ em candidatos_decisao_<integrante>.csv.
 # min_modules = 8                             # módulos no último snapshot: mínimo
 # max_modules = 60                            # e máximo
 # max_module_share = 0.40                     # nenhum módulo com mais desta fração dos arquivos de produção
@@ -100,12 +100,17 @@ stop_when_ready = false      # para quando já houver titulares e reservas por l
 # max_extraction_seconds = 60                 # tempo de extração por commit (o maior dos dois snapshots)
 # min_diff_agreement = 0.90                   # git diff --name-only pai merge igual à lista de arquivos do PR
 # pilot_prs = 20                              # PRs do piloto por candidato
-## Percurso: cada lote avalia max(faltam, batch_factor * jobs) candidatos em paralelo, mas decide na ordem do percurso; o que passa do ponto de parada é descartado. O resultado não depende de jobs nem de batch_factor.
-# batch_factor = 4                            # >= 1
-## Pré-filtro: metadados (U1 a U6, A1, A2) e contagem da janela (A3) de até prefilter_batch candidatos do lote em duas consultas GraphQL com apelidos, em vez de uma chamada por candidato.
-# prefilter_batch = 20                        # >= 1
-## Cache das medidas: dados/candidatos_medidas_<integrante>.csv guarda as medidas brutas de cada candidato (contagem da janela, PRs, commits), com uma chave de validade (grade [study], listas de bots e de agentes de IA, corte de janela fraca). Reavaliar com outros limiares reaproveita as medidas sem chamar a API; mudar a chave as invalida.
-# measures_cache = true
+
+## Preflight (revarq-preflight; documento v1.3, seção 9.1): a verificação única antes da coleta. A seção é opcional.
+## Aborta com código 2 se qualquer verificação falhar e não grava nada no conjunto de dados.
+# [preflight]
+# min_cpu_count = 4                   # núcleos mínimos da máquina de extração (P5)
+# min_free_disk_gb = 20               # disco livre mínimo na pasta de dados
+# required_node_major = 22            # versão principal do Node
+# expected_config_hash = ""           # SHA-256 do revarq.toml congelado (o Preflight o imprime); vazio = só informa
+# expected_bots_hash = ""             # SHA-256 da lista de bots e agentes congelada; vazio = só informa
+# smoke_repo = "owner__name"          # repositório pequeno e real do teste de fumaça (obrigatório para passar)
+# accounts_registry = "contas.csv"    # CSV compartilhado "integrante,account_id"; uma conta em dois integrantes aborta
 
 [criteria]                   # limiares de C1 a C12 (padrões do plano piloto)
 min_stars = 1000             # C3
@@ -132,13 +137,29 @@ ai_agent_logins = []     # logins de agentes de IA além da lista padrão (marca
 ## extract-snapshot-edges, extract-pr-edges, aggregate-module-windows e validate-diff-local) antes de revarq-validate.
 ## Os cortes marcados [calibrar] são propostas do protocolo que viraram padrão, a confirmar pelo piloto.
 # [study]
-# window_end = "2024-12-31"        # data ISO do último dia da grade; obrigatória para as etapas novas, sem padrão
+# window_end = "2026-10-23"        # data ISO do último dia da grade; obrigatória para as etapas novas, sem padrão (com snapshot_grid = "calendar" tem de ser 2026-10-23)
 # window_days = 30                 # largura de cada janela, em dias (60 é só sensibilidade)
 # window_count = 24                # número de janelas (24 meses)
 # unresolved_ratio_max = 0.3       # [calibrar] G4: razão máxima de imports não resolvidos / arestas medidas
 # diff_local_gate_prs = 100        # [calibrar] G6: PRs por linguagem para comparar a extração local ao diff com a completa
 # diff_local_min_agreement = 0.95  # [calibrar] G6: concordância mínima entre as duas extrações
 # large_pr_files = 100             # PR com pelo menos este número de arquivos é marcado como grande
+# snapshot_grid = "legacy"        # "calendar" = os 15 snapshots do documento v1.3 (S_0 a S_13 a cada 90 dias e o final, em 2026-10-24); "legacy" = a grade de window_days
+
+## Peso de cada fator do SAR (nível de atividade de revisão, de 0 a 1), com a justificativa de cada um (documento v1.3, 6.3).
+## O SAR do PR é a média ponderada dos ranks percentis dos quatro fatores; os pesos somam 1 e valem [P]: congelam com este
+## arquivo. A seção é tudo ou nada (4 pesos e 4 justificativas); ausente, valem os pesos abaixo. A média simples (0,25 cada)
+## é a sensibilidade pré-declarada e fica na tabela metricas_pr_v13 como sar_igual.
+# [study.sar]
+# comments = 0.30
+# iterations = 0.15
+# coverage = 0.30
+# reviewers = 0.25
+# [study.sar.justifications]
+# comments = "Volume de discussão por arquivo de produção: o vestígio mais direto de que alguém examinou a mudança. É também o que mais acontece e o mais fácil de inflar (um revisor prolixo, uma conversa de ida e volta), por isso fica em 0,30 e não mais."
+# iterations = "Commits depois do primeiro review por dia aberto: mostra que a revisão mexeu no código. É o fator mais ruidoso (o autor também empurra commits por conta própria, e um rebase reescreve committed_at) e é zero na maioria dos PRs, então discrimina pouco: 0,15."
+# coverage = "Fração dos arquivos de produção com comentário inline: mede a amplitude do exame. É limitada a [0, 1] por definição e não cresce com a quantidade de comentários nem com rebase: 0,30."
+# reviewers = "Revisores humanos distintos: olhares independentes sobre a mesma mudança. Em repositórios pequenos reflete mais o tamanho da equipe do que o cuidado da revisão, e quase todo PR tem 0 ou 1 revisor: 0,25."
 
 ## Análise estatística do protocolo (Plano 11). A seção é opcional: ausente, valem os padrões abaixo (os mesmos que estão comentados).
 ## As análises RQ1 a RQ4 do protocolo e as tabelas metricas_pr_sar e metricas_modulo_janela só existem com [study].window_end

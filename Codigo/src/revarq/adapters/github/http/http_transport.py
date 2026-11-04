@@ -3,7 +3,7 @@
 import httpx
 
 from revarq.adapters.github.http.http_types import HttpRequest, HttpResponse
-from revarq.domain.errors import TransientError
+from revarq.domain.errors import NetworkUnreachable, TransientError
 
 __all__ = ["HttpTransport"]
 
@@ -20,6 +20,10 @@ class HttpTransport:
                 headers=dict(request.headers),
                 json=None if request.json_body is None else dict(request.json_body),
             )
+        except (httpx.ConnectError, httpx.ConnectTimeout, httpx.NetworkError) as error:
+            raise NetworkUnreachable(
+                f"{type(error).__name__} while calling {request.url}"
+            ) from error
         except (httpx.TimeoutException, httpx.TransportError) as error:
             raise TransientError(f"{type(error).__name__} while calling {request.url}") from error
         return HttpResponse(

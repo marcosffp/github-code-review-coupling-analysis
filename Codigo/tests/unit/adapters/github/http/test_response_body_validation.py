@@ -34,7 +34,7 @@ def test_a_200_whose_body_is_not_json_is_retried(raw: bytes) -> None:
 
     assert client.send(_REQUEST).status == 200
     assert len(fake.requests) == 2
-    assert sleeper.sleeps == [1.0]
+    assert sleeper.sleeps == [3.0]
 
 
 def test_a_200_that_stays_non_json_becomes_a_transient_error() -> None:

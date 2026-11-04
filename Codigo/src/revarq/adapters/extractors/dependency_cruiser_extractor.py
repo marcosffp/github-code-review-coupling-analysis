@@ -7,16 +7,18 @@ que o dependency-cruiser usa) e o extrator falha se nenhum arquivo TypeScript fo
 """
 
 import json
+import re
 from collections.abc import Callable, Collection
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from revarq.adapters.extractors.npx_prefix import npx_prefix
 from revarq.adapters.extractors.workspace_imports import WorkspaceImports
 from revarq.adapters.modules.ts_workspace_packages import WorkspacePackage, workspace_packages
 from revarq.domain.errors import PermanentError
 from revarq.domain.models.extraction import Extraction
 from revarq.domain.models.file_edge import FileEdge
-from revarq.ports.command_runner import CommandRunner
+from revarq.ports.command_runner import CommandResult, CommandRunner
 
 __all__ = [
     "DEFAULT_TYPESCRIPT_VERSION",
@@ -29,6 +31,8 @@ __all__ = [
 
 DEFAULT_TYPESCRIPT_VERSION = "5.9.3"
 _TSCONFIG = "tsconfig.json"
+_TSCONFIG_COPY = "tsconfig.revarq.json"
+_TSCONFIG_ERROR_CODES = ("TS6053", "TS5083", "TS18003")
 _TS_SUFFIXES = (".ts", ".tsx", ".mts", ".cts")
 _DECLARATION_SUFFIXES = (".d.ts", ".d.mts", ".d.cts")
 
@@ -70,16 +74,45 @@ class DependencyCruiserExtractor:
         É a mesma execução de ``extract`` (um ``--ts-config``, o da raiz); o extrator de snapshot
         usa estes módulos e resolve por conta própria o que a ferramenta não resolveu.
         """
-        result = self._runner.run(self._command(files), root, self._timeout_seconds)
+        try:
+            result = self._runner.run(self._command(files), root, self._timeout_seconds)
+        except PermanentError as error:
+            if _TSCONFIG not in files or not _is_tsconfig_error(str(error)):
+                raise
+            result = self._run_without_extends(root, files)
         modules = _modules(result.stdout)
         _require_typescript_analysed(files, modules)
         return modules
 
-    def _command(self, files: tuple[str, ...]) -> list[str]:
-        ts_config = ["--ts-config", _TSCONFIG] if _TSCONFIG in files else []
+    def _run_without_extends(self, root: Path, files: tuple[str, ...]) -> CommandResult:
+        """Repete a execução com o tsconfig do projeto sem o ``extends`` que não resolve.
+
+        Um tsconfig que estende um pacote de ``node_modules`` (não instalado no checkout) aborta o
+        TypeScript. O ``paths``/``baseUrl`` do próprio projeto é o que resolve os aliases (``#/``,
+        ``@/``), então ele é mantido numa cópia temporária; sem ela (ilegível ou ausente), roda
+        sem ``--ts-config`` e o que não resolver aparece como import não resolvido.
+        """
+        copy = _without_extends(root / _TSCONFIG)
+        if copy is None:
+            return self._runner.run(
+                self._command(files, ts_config=None), root, self._timeout_seconds
+            )
+        target = root / _TSCONFIG_COPY
+        target.write_text(copy, encoding="utf-8")
+        try:
+            return self._runner.run(
+                self._command(files, ts_config=_TSCONFIG_COPY), root, self._timeout_seconds
+            )
+        finally:
+            target.unlink(missing_ok=True)
+
+    def _command(self, files: tuple[str, ...], *, ts_config: str | None = _TSCONFIG) -> list[str]:
+        ts_config_args = ["--ts-config", ts_config] if ts_config and _TSCONFIG in files else []
         return [
             self._npx,
             "--yes",
+            "--prefix",
+            npx_prefix(),
             "-p",
             f"typescript@{self._typescript_version}",
             "-p",
@@ -94,9 +127,35 @@ class DependencyCruiserExtractor:
             "--exclude",
             "(^|/)node_modules/",
             "--ts-pre-compilation-deps",
-            *ts_config,
+            *ts_config_args,
             ".",
         ]
+
+
+_JSONC_TOKEN = re.compile(r'"(?:\\.|[^"\\])*"|//[^\n]*|/\*.*?\*/', re.DOTALL)
+_TRAILING_COMMA = re.compile(r",(\s*[}\]])")
+
+
+def _without_extends(path: Path) -> str | None:
+    """Conteúdo do tsconfig (JSONC) sem ``extends``; ``None`` se ilegível."""
+    try:
+        text = path.read_text(encoding="utf-8-sig")
+    except (OSError, UnicodeDecodeError):
+        return None
+    plain = _JSONC_TOKEN.sub(lambda m: m.group(0) if m.group(0).startswith('"') else " ", text)
+    try:
+        document = json.loads(_TRAILING_COMMA.sub(r"\1", plain))
+    except ValueError:
+        return None
+    if not isinstance(document, dict):
+        return None
+    document.pop("extends", None)
+    return json.dumps(document)
+
+
+def _is_tsconfig_error(message: str) -> bool:
+    """Erro do TypeScript ao ler o tsconfig: ``extends`` ou arquivo referenciado inexistente."""
+    return any(code in message for code in _TSCONFIG_ERROR_CODES)
 
 
 def _modules(stdout: str) -> list[Any]:

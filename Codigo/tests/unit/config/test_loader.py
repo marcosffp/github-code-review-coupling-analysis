@@ -72,12 +72,20 @@ def test_jobs_is_read_from_the_run_section(tmp_path: Path) -> None:
     assert load_config(_write(tmp_path, content)).run.jobs == 4
 
 
-@pytest.mark.parametrize("value", ["0", "33", "-1", "true", '"4"', "2.5"])
+@pytest.mark.parametrize("value", ["33", "-1", "true", '"4"', "2.5"])
 def test_invalid_jobs_names_the_key(tmp_path: Path, value: str) -> None:
     content = _VALID.replace("seed = 42", f"seed = 42\njobs = {value}")
 
     with pytest.raises(ConfigurationError, match=r"run\.jobs"):
         load_config(_write(tmp_path, content))
+
+
+def test_jobs_zero_means_automatic_and_local_workers_are_read(tmp_path: Path) -> None:
+    content = _VALID.replace("seed = 42", "seed = 42\njobs = 0\nlocal_workers = 3")
+
+    run = load_config(_write(tmp_path, content)).run
+
+    assert (run.jobs, run.local_workers) == (0, 3)
 
 
 def test_bots_extra_logins_are_loaded(tmp_path: Path) -> None:

@@ -39,7 +39,7 @@ class RetryingClient:
         inner: HttpClient,
         sleeper: Sleeper,
         max_retries: int,
-        base_delay: float = 1.0,
+        base_delay: float = 2.0,
         max_delay: float = 60.0,
         jitter: Callable[[], float] = random.random,
     ) -> None:
@@ -81,4 +81,5 @@ class RetryingClient:
         if not 0.0 <= jitter <= 1.0:
             raise ContractViolation(f"jitter must be within [0, 1], got {jitter}")
         exponent = min(attempt, _MAX_EXPONENT)
-        return min(self._max_delay, self._base_delay * 2.0**exponent) * (0.5 + jitter / 2)
+        # 2, 4 e 8 s vezes um fator em [0,5; 1,5] (documento v1.3, 3.9)
+        return min(self._max_delay, self._base_delay * 2.0**exponent) * (0.5 + jitter)

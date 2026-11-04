@@ -41,7 +41,7 @@ Os tokens vêm de `GITHUB_TOKENS` (ou do nome em `github.tokens_env`), separados
 
 - **Escolha do token.** Usa o primeiro token da lista com orçamento acima do piso. O piso é `github.rate_limit_floor` (padrão 100), limitado a um décimo do limite do recurso (a busca tem só 30 por minuto). Um token cujo reset já passou volta a servir.
 - **Todos abaixo do piso.** Espera até o reset mais próximo do recurso, mais 1 segundo (no mínimo 1 segundo). Uma espera maior que 3.660 segundos é considerada implausível e vira `TransientError`.
-- **Limite de esperas por requisição.** `github.max_rate_limit_waits` (padrão 10). Estourado, o pedido falha com `TransientError` (`rate limit wait budget exhausted`).
+- **Limite de esperas por requisição.** `github.max_rate_limit_waits` (padrão 10). Estourado, o pedido falha com `TransientError` (`rate limit wait budget exhausted`). O valor `0` desliga esse limite e deixa o pedido esperando até o GitHub liberar a cota.
 - **Resposta limitada** (403 ou 429 com orçamento zerado, com `Retry-After` ou com a mensagem de limite secundário; ou 200 com erro `RATE_LIMITED` do GraphQL e orçamento zerado; ou 200 que traz só a mensagem de limite secundário, sem `data`): respeita `Retry-After`; no limite secundário espera 60 segundos, dobrando a cada ocorrência seguida até 900 segundos; se o reset informado já passou, espera 60 segundos; senão, tenta logo com outro token.
 
 Durante as esperas o comando fica parado e não imprime nada. Isso é normal.
@@ -243,7 +243,7 @@ O pipeline não trata `Ctrl+C` nem `SIGTERM` de forma especial: o processo para,
 - **Queda de rede ou do computador.** Rode de novo. As respostas já recebidas estão em `brutos/`. Arquivos temporários ocultos (`.<nome>.<aleatório>.tmp`) que sobrarem de uma morte abrupta são inofensivos e podem ser apagados.
 - **Banco SQLite.** Enquanto um comando roda, aparecem `revarq_Pn.sqlite-wal` e `revarq_Pn.sqlite-shm` ao lado de `revarq_Pn.sqlite` (modo WAL do SQLite). Uma queda não deixa uma transação pela metade: o banco volta ao último estado confirmado. Para copiar ou compartilhar o banco, faça-o com nenhum comando rodando; para entregar dados ao grupo, prefira `revarq-export-csv` (comportamento geral do SQLite em modo WAL, não testado aqui).
 - **Clone interrompido.** O clone é feito em `work/<repo>.partial` e só então renomeado. Na próxima execução o pipeline apaga o `.partial` anterior e clona de novo.
-- **Rate limit esgotado em todos os tokens.** O pipeline espera o reset sozinho. Se as esperas estourarem o limite (`github.max_rate_limit_waits`), a unidade falha com `TransientError` e basta rodar de novo mais tarde.
+- **Rate limit esgotado em todos os tokens.** O pipeline espera o reset sozinho. Se as esperas estourarem o limite (`github.max_rate_limit_waits`), a unidade falha com `TransientError` e basta rodar de novo mais tarde. Com valor `0`, espera sem limite.
 - **Etapa abortada por `ContractViolation`.** Leia a mensagem (`<etapa> aborted: ...`). Ela aponta o arquivo ou a chave com problema. Corrija o dado e rode de novo.
 - **Erro de configuração (código 2).** Corrija o `revarq.toml`, a variável de ambiente ou a instalação da ferramenta que faltou e rode de novo. Nada foi perdido.
 

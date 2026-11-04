@@ -226,13 +226,19 @@ def test_exceeding_max_waits_raises_transient_error() -> None:
     assert len(rig.sleeper.sleeps) == 2
 
 
-def test_zero_max_waits_never_sleeps() -> None:
-    rig = _Rig([json_response({}, status=429, headers={"retry-after": "5"})], ["t"], max_waits=0)
+def test_zero_max_waits_waits_without_a_budget() -> None:
+    rig = _Rig(
+        [
+            json_response({}, status=429, headers={"retry-after": "5"}),
+            json_response({}, status=429, headers={"retry-after": "5"}),
+            _ok(),
+        ],
+        ["t"],
+        max_waits=0,
+    )
 
-    with pytest.raises(TransientError):
-        rig.client.send(_REQUEST)
-
-    assert rig.sleeper.sleeps == []
+    assert rig.client.send(_REQUEST).status == 200
+    assert rig.sleeper.sleeps == [5.0, 5.0]
 
 
 def test_search_budget_does_not_block_graphql_calls() -> None:

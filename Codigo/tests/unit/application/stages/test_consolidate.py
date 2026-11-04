@@ -4,6 +4,7 @@ import pytest
 
 from revarq.application.stages.consolidate import Consolidate
 from revarq.domain.errors import ContractViolation
+from revarq.domain.funnel.prefix_coverage import PrefixCoverage
 from revarq.domain.models.delta_record import DeltaRecord
 from revarq.domain.models.member import Member
 from revarq.domain.models.pull_request_record import PullRequestRecord
@@ -161,3 +162,76 @@ def test_the_repositories_file_cannot_also_be_a_plain_file() -> None:
 
     with pytest.raises(ContractViolation, match="repos"):
         Consolidate([repos_file], repos_file, final)
+
+
+def _coverage(prefix: int, approved: tuple[str, ...]) -> PrefixCoverage:
+    return PrefixCoverage(
+        target=5,
+        approved=len(approved),
+        prefix=prefix,
+        frontiers={},
+        short={},
+        duplicates_dropped=0,
+        approved_in_prefix=tuple(RepoId.from_full_name(name) for name in approved),
+    )
+
+
+def test_an_approved_repository_of_the_prefix_without_a_roster_row_is_refused() -> None:
+    repos_file, repos_target = _repos_file({Member.P1: [repository("a/one", draw_position=3)]})
+    final: InMemoryRecords[RepositoryRecord] = InMemoryRecords()
+
+    with pytest.raises(ContractViolation, match=r"no roster row.*b__two"):
+        Consolidate([], repos_file, final, guard=lambda: _coverage(8, ("a/one", "b/two"))).run()
+
+    assert repos_target.read_all() == []  # nada gravado
+    assert final.read_all() == []
+
+
+def test_with_a_global_prefix_only_the_repositories_inside_it_are_consolidated() -> None:
+    inside = repository("a/one", draw_position=3)
+    edge = repository("b/two", draw_position=15)
+    outside = repository("c/three", draw_position=16)
+    repos_file, repos_target = _repos_file({Member.P1: [inside, outside], Member.P2: [edge]})
+    pr_file, pr_target = _pr_file(
+        {
+            Member.P1: [pull_request_record(1, "a/one"), pull_request_record(1, "c/three")],
+            Member.P2: [pull_request_record(7, "b/two")],
+        }
+    )
+    final: InMemoryRecords[RepositoryRecord] = InMemoryRecords()
+
+    Consolidate([pr_file], repos_file, final, guard=lambda: _coverage(15, ("a/one", "b/two"))).run()
+
+    assert [r.repo_id.value for r in repos_target.read_all()] == ["a__one", "b__two"]
+    assert [r.repo_id.value for r in final.read_all()] == ["a__one", "b__two"]
+    assert [(p.repo_id.value, p.pr_id) for p in pr_target.read_all()] == [
+        ("a__one", 1),
+        ("b__two", 7),
+    ]
+
+
+def test_a_guard_without_prefix_keeps_every_repository() -> None:
+    repos_file, repos_target = _repos_file({Member.P1: [repository("a/one", draw_position=900)]})
+    final: InMemoryRecords[RepositoryRecord] = InMemoryRecords()
+
+    Consolidate([], repos_file, final, guard=lambda: None).run()
+
+    assert [r.repo_id.value for r in repos_target.read_all()] == ["a__one"]
+
+
+def test_the_freshness_check_runs_with_the_prefix_before_anything_is_written() -> None:
+    repos_file, repos_target = _repos_file({Member.P1: [repository("a/one", draw_position=3)]})
+    final: InMemoryRecords[RepositoryRecord] = InMemoryRecords()
+    seen: list[int | None] = []
+
+    def refuse(prefix: int | None) -> None:
+        seen.append(prefix)
+        raise ContractViolation("stale evidence")
+
+    with pytest.raises(ContractViolation, match="stale evidence"):
+        Consolidate(
+            [], repos_file, final, guard=lambda: _coverage(15, ("a/one",)), freshness=refuse
+        ).run()
+
+    assert seen == [15]
+    assert repos_target.read_all() == []

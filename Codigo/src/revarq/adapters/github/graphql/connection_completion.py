@@ -12,9 +12,10 @@ from revarq.adapters.github.graphql.pull_request_query import (
 from revarq.adapters.github.mapping.json_reader import JsonObject
 from revarq.domain.errors import PermanentError
 
-__all__ = ["complete_pull_request"]
+__all__ = ["REPAIR_PAGE_SIZE", "complete_pull_request"]
 
 _PAGE_SIZE = 100
+REPAIR_PAGE_SIZE = 20
 _PAGE_INFO = "pageInfo { hasNextPage endCursor }"
 _PAGED_KEYS = frozenset({"pageInfo", "nodes"})
 _PULL_REQUEST = "PullRequest"
@@ -25,6 +26,7 @@ _THREAD = "PullRequestReviewThread"
 class _Completer:
     client: GraphQLClient
     scope: str
+    page_size: int = _PAGE_SIZE
 
     def pull_request(self, node: JsonObject) -> JsonObject:
         completed = dict(node)
@@ -60,7 +62,7 @@ class _Completer:
             return connection
         nodes = paginate_connection(
             self.client,
-            _document(type_name, name, fields),
+            _document(type_name, name, fields, self.page_size),
             {"id": _node_id(owner, where)},
             self.scope,
             ("node", name),
@@ -73,13 +75,15 @@ class _Completer:
         }
 
 
-def complete_pull_request(client: GraphQLClient, node: JsonObject, scope: str) -> JsonObject:
+def complete_pull_request(
+    client: GraphQLClient, node: JsonObject, scope: str, page_size: int = _PAGE_SIZE
+) -> JsonObject:
     """Devolve uma cópia do nó com todas as páginas das conexões; a entrada não muda.
 
     Uma conexão truncada é relida do começo (as páginas já vistas são substituídas),
     o que mantém a proteção contra cursor repetido da paginação.
     """
-    return _Completer(client, scope).pull_request(node)
+    return _Completer(client, scope, page_size).pull_request(node)
 
 
 def _is_truncated(connection: JsonObject, where: str) -> bool:
@@ -99,9 +103,9 @@ def _node_id(owner: JsonObject, where: str) -> str:
     return identifier
 
 
-def _document(type_name: str, name: str, fields: str) -> str:
+def _document(type_name: str, name: str, fields: str, page_size: int = _PAGE_SIZE) -> str:
     return (
         "query($id: ID!, $after: String) { node(id: $id) { "
-        f"... on {type_name} {{ {name}(first: {_PAGE_SIZE}, after: $after) "
+        f"... on {type_name} {{ {name}(first: {page_size}, after: $after) "
         f"{{ {_PAGE_INFO} nodes {{ {fields} }} }} }} }} }}"
     )

@@ -39,8 +39,14 @@ class GrimpExtractor:
             result = self._runner.run(
                 self._command(root, packages), Path(isolated), self._timeout_seconds
             )
-        version, edges, skipped = _parse(result.stdout)
-        return Extraction(f"grimp {version}", edges, skipped)
+        document = _document(result.stdout)
+        return Extraction(
+            f"grimp {_version(document)}",
+            _edges(document.get("edges")),
+            _skipped(document),
+            _unparsed(document),
+            _scanned(document),
+        )
 
     def _command(self, root: Path, packages: tuple[PythonPackage, ...]) -> list[str]:
         return [
@@ -53,14 +59,28 @@ class GrimpExtractor:
         ]
 
 
-def _parse(stdout: str) -> tuple[str, tuple[FileEdge, ...], int]:
+def _document(stdout: str) -> dict[str, Any]:
     try:
         document = json.loads(stdout)
     except ValueError as error:
         raise PermanentError(f"invalid grimp worker output: {error}") from error
     if not isinstance(document, dict):
         raise PermanentError("invalid grimp worker output: top level is not an object")
-    return _version(document), _edges(document.get("edges")), _skipped(document)
+    return document
+
+
+def _unparsed(document: dict[str, Any]) -> tuple[str, ...]:
+    raw = document.get("unparsed", [])
+    if not isinstance(raw, list) or not all(isinstance(item, str) for item in raw):
+        raise PermanentError("invalid grimp worker output: bad 'unparsed'")
+    return tuple(raw)
+
+
+def _scanned(document: dict[str, Any]) -> int:
+    scanned = document.get("scanned", 0)
+    if not isinstance(scanned, int) or isinstance(scanned, bool) or scanned < 0:
+        raise PermanentError("invalid grimp worker output: bad 'scanned'")
+    return scanned
 
 
 def _version(document: dict[str, Any]) -> str:

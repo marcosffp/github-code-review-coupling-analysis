@@ -2,6 +2,19 @@
 
 Esta página descreve cada uma das 11 etapas do piloto, as seis etapas da medição nova (Plano 10) e o comando de exportação: o que faz, o comando, o que lê e escreve e as decisões do plano piloto que aplica. As etapas 10 (métricas) e 11 (análise) também têm a parte do protocolo (Plano 11: SAR por ranks, tabelas `metricas_pr_sar` e `metricas_modulo_janela` e as análises RQ1 a RQ4 novas), descrita nas seções delas. Tudo aqui foi conferido no código. Voltar para o [README](../README.md). O que a coleta corrigida muda em relação ao piloto, como começar um `data_dir` novo e o que ainda está em aberto estão resumidos em [mudanças da coleta](mudancas_da_coleta.md).
 
+## Congelar a configuração (`freeze-config`)
+
+```bash
+uv run revarq-freeze-config --config revarq.toml          # só mostra os hashes
+uv run revarq-freeze-config --config revarq.toml --write  # grava em [preflight]
+```
+
+Calcula `expected_config_hash`, o SHA-256 dos **parâmetros científicos** (`run.seed` e `run.members`, `[selection]`, `[criteria]`, `[bots]`, `[study]` com os pesos do SAR e `[analysis]`), e `expected_bots_hash`, o da lista de bots e agentes de IA. Não entram no hash o integrante e a pasta de dados, o paralelismo, o GitHub, o armazenamento, as ferramentas e a seção `[preflight]`, que guarda o próprio hash; por isso o hash é o mesmo em todas as máquinas e escrevê-lo no arquivo não o muda. O mesmo hash carimba cada linha gravada (`hash_config`), e o `revarq-preflight` recusa a coleta se o do arquivo difere do congelado. A configuração pronta do estudo é o `revarq.v13.toml`.
+
+## Os scripts do fluxo v1.3
+
+`scripts/coletar.sh` (Preflight e `revarq-select-repos`, com recomeço automático), `scripts/medir.sh` (`collect-snapshots`, `define-modules` e `extract-snapshot-edges` sobre os 15 snapshots) e `scripts/fechar.sh` (`consolidate`, `compute-study-metrics`, `analyze` e `export-csv`). Veja o [README](../README.md#fluxo-da-coleta-do-documento-v13). Todos exigem `snapshot_grid = "calendar"`.
+
 ## Opções e comportamento comum
 
 Todo comando de etapa aceita as mesmas quatro opções (`revarq-export-csv` é a exceção: só `--config` e `--only ESQUEMA`, veja a seção dele):
@@ -80,6 +93,8 @@ Como o sorteio grava os arquivos dos seis integrantes, a etapa roda uma vez para
 
 ### A busca
 
+> **Só `mode = "pilot"`.** A busca por estrelas, os critérios C1 a C10 e o sorteio abaixo descrevem o piloto. No modo `protocol` (v1.3) a lista datada vem de `list_min_stars`/`list_max_stars` e quem decide é o funil (veja "Modo `protocol`" mais abaixo); `criteria.min_stars` e os demais `[criteria]` não têm efeito.
+
 A busca usa a API REST de busca com a consulta `language:<Linguagem> stars:>=<min_stars> fork:false archived:false`, ordenada por estrelas (decrescente), em páginas de 100. Traz até `selection.search_limit` repositórios por linguagem (padrão e máximo: 1.000). `min_stars` vem de `criteria.min_stars` (padrão 1.000).
 
 ### Os critérios C1 a C10
@@ -135,6 +150,30 @@ uv run revarq-select-repos --config revarq.toml --force
 
 > **Consumo:** até 3.000 candidatos (1.000 por linguagem). Quem passa por C1 a C5 ainda exige as tags e todos os PRs integrados nas janelas, com reviews, comentários, commits e arquivos, em várias páginas. É a etapa mais cara em rate limit. Veja a [resiliência](resiliencia.md).
 
+**Trava da pasta de dados.** `revarq-select-repos`, `revarq-collect-snapshots` e `revarq-collect-prs` tomam um `.lock` com o PID na pasta de dados. Uma segunda instância viva sobre a mesma pasta não começa e sai com código 2; a trava de um processo que morreu é refeita, e a trava é solta ao fim da etapa mesmo com erro. As demais etapas (validação, métricas, análise) não a tomam.
+
+### Preflight (`revarq-preflight`)
+
+Roda uma vez, antes da coleta (documento v1.3, seção 9.1), na hora 0 de cada máquina. Verifica, sem parar na primeira falha: o hash do `revarq.toml` (contra `[preflight] expected_config_hash`, se houver), a árvore git limpa e o commit, as versões de git, Node (principal `required_node_major`, 22), uv e Python 3.12, a conta de cada token (`viewer { login databaseId }`; o `account_id` vem da API e o token nunca é impresso, só o `token_id`), os limites de `GET /rate_limit`, a lista de bots (hash contra `expected_bots_hash`), núcleos e disco (`min_cpu_count`, `min_free_disk_gb`), a persistência (escrita, leitura de volta, WAL, `integrity_check` e uma escrita interrompida que não pode deixar rastro), a trava `.lock` com PID da pasta de dados e o teste de fumaça (o repositório de `smoke_repo` e seus PRs reais, gravados em SQLite temporário: `persistidos > 0` e zero descartes). Tokens de uma mesma conta passam, mas o relatório avisa que dividem uma cota; uma conta listada para outro integrante em `accounts_registry` aborta. As capacidades opcionais (T6 em lote, snapshots por API, L1) não estão implementadas, e o relatório diz que roda o caminho básico. Código de saída 0 se tudo passou e 2 se algo falhou.
+
+```bash
+uv run revarq-preflight --config revarq.toml
+```
+
+**Node 22 sem mexer no sistema.** Se a máquina tem outro Node, instale um 22 numa pasta própria e ponha-a à frente do `PATH` só para a execução: `npm install --prefix ~/node22 node@22` e `PATH=~/node22/node_modules/.bin:$PATH uv run revarq-preflight --config revarq.toml`. A versão exigida é a de `[preflight] required_node_major`; mudá-la é decisão de reprodutibilidade (a v1.3 pede o mesmo Node em todas as máquinas), não de conveniência.
+
+**Cota por conta.** Com mais de um token, a coleta pergunta à API a conta de cada um (`viewer.databaseId`). Tokens da mesma conta passam a dividir um só orçamento de rate limit por recurso, e só uma requisição fica em voo por conta; tokens de contas diferentes seguem independentes. Se a pergunta falhar, o orçamento fica por token e o motivo vai para o log.
+
+### Validação contra a API real
+
+`tools/validate_funnel_real.py` roda o avaliador do funil contra o GitHub, em pasta temporária e só leitura, e imprime a decisão por RQ, cada critério e o custo de cada etapa:
+
+```bash
+GITHUB_TOKENS=... uv run python tools/validate_funnel_real.py pallets__click:python sindresorhus__ky:typescript
+```
+
+Use-o antes da coleta para conferir contagens (T6, A1) contra a busca do GitHub, a medição de estrutura de repositórios dos dois tipos e o tempo de cada etapa.
+
 ### Modo `protocol` (Plano 12): a seleção do protocolo
 
 `[selection] mode` escolhe o procedimento: `"protocol"` (a seção 5 do protocolo; padrão quando `[study]` está configurado) ou `"pilot"` (tudo o que está descrito acima, que continua valendo sem mudança). Todo o resto desta seção é o modo `protocol`; as opções e os limiares estão no `revarq.example.toml` e a lista dos que continuam **[calibrar]** está em [mudanças da coleta](mudancas_da_coleta.md#seleção-do-protocolo-plano-12).
@@ -147,29 +186,43 @@ uv run revarq-select-repos --config revarq.toml
 
 **Falha de ambiente não é rejeição.** Durante a checagem de estrutura, o erro de extração que vem da ferramenta e não do repositório (`EBADENGINE` ou "Your node version ... is not supported" no stderr do `npx`, falha de resolução de rede do `npx` como `ENOTFOUND`, e executável ausente) interrompe o percurso com erro de configuração (código 2) e **não grava nada** para o candidato: nem `candidatos_rejeitados`, nem `candidatos_estrutura`, nem veredito. Depois de corrigir o ambiente, rodar de novo reavalia esse candidato. Continuam sendo reprovação do candidato (com o motivo em `candidatos_rejeitados`) o import irresolvível, o arquivo que não pôde ser analisado, o repositório sem TypeScript analisável e o estouro de tempo da extração.
 
-Procedimento (protocolo 5.7), sempre nesta ordem:
+Procedimento (funil v1.3, `revarq_documento_unico_v1.3.md`), sempre nesta ordem:
 
-1. **Lista de candidatos.** Consulta à API com o universo (5.1) e a atividade (5.2). A lista sai **com data** em `candidatos_lista_<data>.csv` e não muda depois. Universo: linguagem principal TypeScript ou Python com pelo menos 70% do código de produção; não fork, espelho ou arquivado; não é lista, documentação, dados, tutorial, template nem `awesome` (palavras no nome, nos tópicos e na descrição); licença aberta (`licenseInfo.spdxId` não vazio e diferente de `NOASSERTION` e `OTHER`); sem submódulo git essencial nem código vendorizado dominante (aproximação: `.gitmodules` presente e `vendor/` ou `third_party/` com mais de 30% dos arquivos); e **fora dos 46 repositórios do piloto**, lidos de `[selection] excluded_repos_file` (`../Artefatos/repos_antigos.csv` no exemplo). Atividade: histórico de pelo menos 36 meses, commit nos últimos 6 meses, de 1.000 a 8.000 PRs integrados na janela de estudo (`[study]`) e, **[calibrar]**, mediana de pelo menos 20 PRs revisados por janela de 30 dias com no máximo 10% das janelas abaixo de 8.
-2. **Embaralhar com a semente 42** (`run.seed`; um sorteador por linguagem, rótulo `candidates:<linguagem>`). O resultado depende só da semente e da lista.
-3. **Percorrer em ordem**, aplicando os critérios de 5.3 a 5.6 de forma preguiçosa (para no primeiro que reprova), até `target_per_language` aceitos por linguagem (padrão **25 TypeScript e 25 Python**, meta de 50; o mínimo aceitável é 40). Os critérios, na ordem:
-    - **Ordem de custo (mais barato primeiro):** metadados (U1 a U6, A1, A2), a contagem barata de PRs da janela (A3), depois as medidas que saem só dos PRs da janela (uma única baixa: A4, R1, R2, R4, M1), depois R3, que varre os commits da janela (dezenas de chamadas) e por isso só roda para quem passou em todos os anteriores, e por fim a estrutura, que clona. Um candidato que R1 já reprova nunca paga a varredura de commits; no `candidatos_funil` as contagens de commits ficam vazias para ele. Os limiares e a semântica de cada critério não mudam; só o primeiro critério reprovado registrado pode diferir da ordem antiga (R3 antes de R4 e M1).
-    - **Progresso:** a cada 100 candidatos avaliados por linguagem o log traz os 5 critérios que mais rejeitam e os aceitos até ali; passando de 500 sem nenhum aceito, um aviso único manda conferir o critério que mais rejeita.
-    - **Cultura de revisão (5.3):** pelo menos 60% dos PRs integrados de autor humano têm review ou comentário de um humano que não é o autor; bots e agentes de IA abaixo de 20%; commits sem PR abaixo de 30% **[calibrar]**; entre os PRs revisados, de 20% a 80% têm pelo menos um comentário inline **[calibrar]**.
-    - **Método de merge (5.4):** pelo menos 80% dos PRs por squash ou merge commit. O método `rebase` não é inferível dos dados baratos, então a regra soma `merge` e `squash` inferidos e trata `unknown` como não conforme só quando passa de 20%. A conferência `git diff` × lista de arquivos fica na checagem estrutural.
-    - **Estrutura e extratibilidade (5.5 e 5.6):** último critério da cadeia (código `estrutura`), aplicado no próprio percurso só ao candidato que passou em todos os anteriores, porque clona e extrai. Os limiares ficam em `[selection]` (veja abaixo).
-4. **Rejeições.** Cada rejeitado vai para `dados/candidatos_rejeitados_<Pn>.csv` (repositório, linguagem, critério, valor, limiar, posição no percurso). Todas as contagens do funil são gravadas em `dados/candidatos_funil_<Pn>.csv` para aceitos e rejeitados, e as medidas de estrutura de quem chegou ao último critério em `dados/candidatos_estrutura_<Pn>.csv`.
-    - **Lotes:** cada lote do percurso avalia `max(faltam, batch_factor * jobs)` candidatos em paralelo (`[selection] batch_factor`, padrão 4, mínimo 1), mas aceitos, rejeições e checkpoints são decididos estritamente na ordem do percurso: o que foi avaliado além do candidato que completa a meta (ou da primeira falha) é descartado sem gravar nada. O resultado é idêntico para qualquer `jobs` e `batch_factor`.
-    - **Pré-filtro em lote:** os metadados e a contagem de PRs da janela dos candidatos de cada lote vêm em duas consultas GraphQL com apelidos (`r0: repository(...)` e `c0: search(... type: ISSUE) { issueCount }`), `[selection] prefilter_batch` por consulta (padrão 20), e pré-carregam a evidência; U1 a U6 e A1 a A3 rodam sem chamadas individuais. O resultado por candidato é o da chamada individual; um repositório não encontrado vira `unavailable`, e outro erro do candidato aparece só quando o critério pede o dado. Se a consulta em lote falha, o candidato volta às chamadas individuais.
-    - **Cache das medidas:** com `[selection] measures_cache = true` (padrão), as medidas brutas de cada candidato (contagem da janela, medidas dos PRs e contagem de commits, só as que foram pedidas) vão para `dados/candidatos_medidas_<Pn>.csv` com uma chave de validade: grade de `[study]` (`window_end`, `window_days`, `window_count`), listas de bots e de agentes de IA e `low_window_prs`. Ao reavaliar, as medidas com a chave atual são usadas sem chamar a API (só os limiares dos critérios mudam o veredito; metadados e estrutura continuam sendo consultados quando pedidos); com outra chave elas são descartadas e regravadas.
-5. **Sem substituição à mão.** Se a lista acabar antes da meta, a etapa termina com código 1 e orienta ampliar a consulta (nova versão, com nova data) e continuar em ordem, sem reiniciar o embaralhamento do que já foi avaliado. A reexecução retoma pelo checkpoint por candidato, sem reembaralhar nem reavaliar.
+1. **Lista de candidatos (descoberta R1).** Consulta à API: linguagem TypeScript ou Python, `stars >= list_min_stars` (50), não fork, `pushed >= 2023-07-01`, **sem** filtrar arquivado nem template (F-02); faixas de criação subdividem o que passa de 1.000 resultados. A lista sai **com data** em `candidatos_lista_<data>.csv` e não muda depois. A construção da lista usa as pistas (uma thread por conta) quando `jobs` é maior que 1: as faixas de um mesmo nível da divisão são contadas juntas e as faixas finais são paginadas em paralelo, uma por unidade. A lista resultante é a mesma da execução em série (mesmas requisições, mesma ordem de saída); medido em 2026-10-17 numa faixa de 700 a 1.100 estrelas (96 requisições, 6.929 candidatos): 246 s em série e 101 s com 12 threads. Com `--jobs 1` a listagem é serial. As rodadas de reserva R2 (20 a 49 estrelas) e R3 (10 a 19) são novas datas em `list_dates` com `list_min_stars` e `list_max_stars` próprios; abrir uma é decisão operacional e não altera critério. Os repositórios de `[selection] excluded_repos_file` ficam fora (H-5).
+2. **Ordem global.** TypeScript e Python juntos, por `SHA-256(run.seed || repo_id)`; cada rodada nova só acrescenta o que as anteriores não tinham, então ampliar a lista nunca reordena o que já foi avaliado.
+3. **Avaliar do mais barato ao mais caro**, parando no primeiro critério barato que reprova: **T1** (nem fork nem espelho; indisponível reprova), **T2** (linguagem), **T5** (`pushed_at >= 2023-07-01`), **T7** (idade mínima: `createdAt` até 2024-10-24, isto é, 2 anos em 2026-10-24, a data de corte do estudo e não a de execução; `min_age_years = 2`; sem corte de criação mais antigo; H-13), **T6** (pelo menos `min_merged_prs` = 20 PRs mesclados na janela, de qualquer autor), depois a coleta completa de PRs (**A1**: 20 autores humanos para a RQ1, 30 para RQ2 a RQ4; **A3**: pelo menos 95% dos PRs legíveis) e, só com 30 PRs mesclados ou mais (gate de clone), a estrutura do snapshot final (**S2**: cobertura de parse e arestas não resolvidas; **S1**: módulos e arestas entre módulos, por RQ). **A2** (RQ4) depende dos 14 snapshots intermediários e fica `INDETERMINADO` nesta etapa. Cada critério vale `PASSA`, `REPROVA`, `INDETERMINADO`, `FALHA` ou `FALHA_PERSISTENTE`; falha técnica nunca vira `REPROVA`.
+4. **Decisão por RQ.** `candidatos_decisao_<Pn>.csv` guarda `ELEGIVEL`, `NAO_ELEGIVEL`, `INDETERMINADO` ou `NAO_DETERMINADO` para cada RQ (precedência: reprova, indeterminado, falha) e o primeiro critério reprovado da RQ1; `candidatos_avaliacao_<Pn>.csv` guarda cada critério (RQ, estado, valor e limiar). **Aprovado** é elegível à RQ4 (que implica a RQ3 e a RQ1; coleta v1.3.4).
+    **Evidência bruta e versão do critério.** Tudo o que o funil observa é gravado antes da decisão em `dados/evidencia_bruta_<Pn>.csv` (chave: repositório, recurso, escopo, hash da requisição e formato; sem versão de critério): metadados, contagem de PRs mesclados (T6), a coleta de PRs e a medição de estrutura. Reavaliar (por exemplo com outro limiar ou outra `versao_criterio`) lê essas linhas e não chama a rede. Falha técnica nunca é gravada, então a retentativa mede de novo. `candidatos_avaliacao_<Pn>.csv` leva a `versao_criterio` na chave: uma versão nova acrescenta linhas e não apaga as anteriores.
+    **Instrumentação (`funil_evento`).** Cada candidato grava uma linha por etapa e tentativa em `dados/funil_evento_<Pn>.csv`: `repo_id`, linguagem, etapa (`universe` = T1/T2/T5/T7, `t6`, `harvest` = A1/A3, `structure` = S2/S1), rodada de descoberta, tentativa, resultado (`PASSA`, `REPROVA`, `INDET`, `FALHA` ou `FP` para falha persistente), o motivo, o valor e o limiar do critério que decidiu, a `versao_criterio`, `t_inicio`, `t_fim`, a espera de rate limit, os pedidos GraphQL, REST e de busca que foram à rede (o cache não conta), a CPU e o `run_id`. O custo é medido por thread, então vale mesmo com `--jobs` maior que 1. Ainda não são medidos os pontos GraphQL, os bytes de git, o disco, o `token_id` e o `account_id`. O relatório do `revarq-monitor` é derivado dessas linhas e das decisões.
+    **Fail-fast.** A etapa aborta (código 1, `FailFastAbort`) quando o mesmo defeito técnico se repete, para não gastar a lista nem a cota com ele; a retomada é idempotente. (a) 5 candidatos seguidos com a mesma classe de erro técnico (o tipo do erro e o começo da mensagem, sem números nem nomes de repositório). (b) 10 falhas técnicas ou mais nos últimos 50 candidatos, mesmo de classes diferentes. (c) Por repositório, mais de 5% dos PRs descartados e registrados na coleta faz a unidade falhar (`PermanentError`), e a coleta ruim **não** é gravada na evidência bruta, então a retentativa busca de novo. Há ainda a regra de saída: 5 coletas de PRs seguidas que não devolvem nada e não registram nenhum descarte abortam a etapa (o defeito da v2). Uma falha técnica nunca vira `REPROVA`: qualquer erro de rede, de consulta, de dado fora do contrato ou de descarte em excesso de **um** repositório vira `FALHA` do critério em curso, é reavaliado uma vez no passe final e, se persistir, `FALHA_PERSISTENTE`, sem derrubar a coleta; só o fail-fast acima (o mesmo defeito em vários repositórios) aborta a etapa.
+    **Carimbo de execução.** Toda linha que o funil grava (`candidatos_decisao`, `candidatos_avaliacao`, `evidencia_bruta` e `funil_evento`) leva `execucao_id` (a coleta inteira: criado na primeira execução em `logs/execucao_id.txt` e relido nas seguintes), `run_id` (este processo), `commit_revarq`, `arvore_limpa` (se o `git status` estava limpo) e `hash_config` (SHA-256 do `revarq.toml`). Fora de um repositório git, o commit vira `desconhecida` e a árvore conta como não limpa. Ainda não há `token_id` nem `account_id` por linha.
+    **Período e contagens.** O período é `[2023-07-01, 2026-10-24)` em UTC. O `merged:` do GitHub é inclusivo nas duas pontas e tem resolução de segundo, então T6 conta `[2023-07-01T00:00:00Z, 2026-10-23T23:59:59Z]` e a coleta de PRs filtra `(início - 1 s, 2026-10-23T23:59:59Z]`; os dois cobrem o mesmo período. T6 conta PRs de qualquer base e de qualquer autor, e a coleta traz só os PRs mesclados na **branch padrão**; por isso T6 é sempre maior ou igual ao número de PRs coletados (é um pré-filtro monotônico, não o denominador). Um repositório em que T6 viu PRs mas a coleta não trouxe nenhum fica `INDETERMINADO` em A1 e A3 (defeito da coleta, não prova de falta de autores humanos).
+5. **Parada por prefixo.** A etapa avalia em lotes do tamanho do que falta e fecha no menor prefixo da ordem com `target_approved` (1.000) aprovados em que todos os candidatos estão resolvidos; terminar fora de ordem não adianta a inclusão. Antes de fechar, cada `NAO_DETERMINADO` do prefixo é reavaliado uma vez (passe final); se a falha persiste, o candidato sai sem ser aprovado. Lista esgotada antes da meta **não é erro**: a etapa registra quantos aprovados obteve. A reexecução retoma pelo checkpoint por candidato. Depois de cada lote o roster `repos_<Pn>` recebe os aprovados do **prefixo já resolvido** (até o primeiro candidato sem decisão final), então uma parada antes da meta (prazo, falha, Ctrl+C) deixa o que foi aprovado até ali; o roster definitivo sobrescreve este quando a meta é atingida.
 
-**Divisão por integrante.** `[run] members` (padrão `["P1", "P2", "P3", "P4", "P5", "P6"]`) e `[selection] split = "round_robin"`: os aceitos, na ordem do percurso, são distribuídos um a um entre os integrantes, separadamente por linguagem, e cada `repos_<Pn>.csv` recebe os seus. Não existe mais titular nem reserva, e a paridade da posição deixou de decidir a divisão. O restante do pipeline lê o roster de cada integrante como antes.
+**Divisão por integrante.** `[run] members` (padrão `["P1", "P2", "P3", "P4", "P5", "P6"]`) e `[selection] split = "round_robin"`: os aprovados, na ordem do percurso, são distribuídos um a um entre os integrantes (as duas linguagens juntas), e cada `repos_<Pn>.csv` recebe os seus. Não existe mais titular nem reserva, e a paridade da posição deixou de decidir a divisão. O restante do pipeline lê o roster de cada integrante como antes.
 
-**Disjunção dos 46 antigos.** `Artefatos/repos_antigos.csv` (colunas `repo_id` e `linguagem`) lista os titulares do piloto. Para regerá-lo a partir dos dados do piloto, na raiz do repositório:
+**Partição por hash.** Com `[selection] split = "hash"` e `partition_salt = "<sal>"` (obrigatório, diferente do sal da ordem e da atribuição de pista), cada aprovado vai para `members[SHA-256(sal | repo_id) mod nº de integrantes]` (documento v1.3, seção 8.1). A fatia de um repositório não depende dos outros: ampliar a lista não muda quem já foi atribuído, a união das fatias é a lista e a interseção é vazia. O padrão continua `round_robin`.
 
-```bash
-(echo repo_id,linguagem; for f in dados/dados/repos_P*.csv; do awk -F, '$9=="titular"{print $1","$3}' "$f"; done | sort -u) > Artefatos/repos_antigos.csv
-```
+**Disjunção dos 46 antigos.** `Artefatos/repos_antigos.csv` (colunas `repo_id` e `linguagem`) lista os titulares do piloto e é lido por `excluded_repos_file`. O arquivo está versionado; os dados do piloto de onde ele saiu foram removidos do repositório e continuam no histórico do git.
+
+### Desvios registrados do documento v1.3
+
+O que o código faz de diferente do texto aprovado, aceito e registrado aqui:
+
+- **S2 em TypeScript.** A cobertura de parse conta como total, porque o dependency-cruiser não
+  informa leitura por arquivo; só o corte de arestas não resolvidas filtra (veja a medição acima).
+- **Snapshot por `history(until:)`, não *first-parent* (6.2).** O 3.8 admite a variante. Um commit
+  de merge cuja linha de ascendência passa por outro ramo pode dar um SHA diferente do
+  *first-parent*; o SHA usado fica gravado em `snapshots`.
+- **T1 `indisponivel` (3.9).** Vem do `NOT_FOUND` da consulta por `owner/name`, não de uma consulta
+  por ID numérico: a lista de candidatos não guarda o ID. O GitHub segue o redirecionamento de
+  repositório renomeado ou transferido, então o efeito prático é pequeno.
+- **Gravação da unidade (8.2).** Avaliações, eventos e decisão são três gravações, não uma
+  transação. A decisão vai por último e é o que a retomada relê; as outras são substituídas por
+  chave, então uma queda no meio refaz a unidade sem decisão sem eventos nem linha repetida.
+- **Lote do percurso.** O percurso espera o lote inteiro; um repositório gigante no fim segura as
+  outras pistas. Não foi alterado: aumentar o lote além do que falta avaliaria candidatos fora do
+  prefixo e tiraria a igualdade de decisões entre 1 e N pistas. Medir no lote curto real.
 
 ## Etapa 2: coletar as releases
 
@@ -254,7 +307,7 @@ uv run revarq-check-repo --config revarq.toml --force
 ### `check-repo` nos dois modos (Plano 12)
 
 - **`mode = "pilot"`:** como descrito acima (C11, C12 e promoção de reserva).
-- **`mode = "protocol"`:** a checagem de estrutura (5.5 e 5.6) é por candidato e roda dentro do percurso da etapa 1 (`revarq-select-repos`), como último critério, só para o candidato aceito pelo funil de 5.3 e 5.4; não há reserva para promover. Para cada um, a sonda usa o commit do fim da primeira e da última janela da grade de `[study]` e até `pilot_prs` PRs (padrão 20, espaçados por igual entre os PRs integrados que têm pai, commit de merge e lista de arquivos completa). O candidato é clonado (com o portão de rede e a repetição do Plano 8), recebe o layout congelado do último snapshot e é extraído nos dois snapshots com os extratores de snapshot. Os limiares, em `[selection]` com estes nomes (padrão entre parênteses): `min_modules` (8) e `max_modules` (60); `max_module_share` (0,40, o maior módulo); `min_cross_edge_share` (0,20) **[calibrar]**; `min_retained_share` (0,80, módulos do último snapshot já com arquivos no primeiro); `min_edge_coverage` (0,90, só Python: arquivos com import interno que têm aresta de saída); `max_unresolved_ratio` (0,30, só TypeScript: não resolvidos sobre medidos); `max_extraction_seconds` (60 s por commit, o maior dos dois snapshots); e `min_diff_agreement` (0,90: `git diff --name-only pai merge` igual à lista de arquivos do PR). Falha de clone, layout ou extração, ou candidato sem PR comparável ou sem commit nas duas pontas da grade, também reprova. O resultado fica em `candidatos_estrutura_<Pn>.csv`, e o candidato que reprova vai para `candidatos_rejeitados_<Pn>.csv` com o critério `estrutura`, o valor e o limiar da primeira medida que falhou; o percurso continua até a meta por linguagem. `revarq-check-repo` em si não muda neste modo.
+- **`mode = "protocol"`:** a medição de estrutura é por candidato e roda dentro do percurso da etapa 1 (`revarq-select-repos`), depois de T1 a T6, A1 e A3 e só com o gate de clone; não há reserva para promover. Quem decide é o funil v1.3 (S2 e S1, com os limiares `min_parsed_ratio`, `max_unresolved_edge_ratio`, `min_modules_rq2`, `min_modules_rq3_rq4` e `min_cross_edges_rq3_rq4`); os limiares antigos de estrutura (`min_modules`, `max_modules`, `max_module_share`, `min_cross_edge_share`, `min_retained_share`, `min_edge_coverage`, `max_unresolved_ratio`, `max_extraction_seconds`, `min_diff_agreement`) **não** reprovam mais ninguém no percurso. A sonda ainda usa o commit do fim da primeira e da última janela da grade de `[study]` e até `pilot_prs` PRs (padrão 20, espaçados por igual entre os PRs integrados que têm pai, commit de merge e lista de arquivos completa); o candidato é clonado, recebe o layout congelado do último snapshot e é extraído nos dois. As medidas alimentam S1 e S2 (**desvio documentado do S2:** a cobertura de parse de Python vem dos arquivos que o extrator informa não ter lido; o dependency-cruiser, em TypeScript, não informa leitura por arquivo, então lá a cobertura conta como total e só o corte de 50% de arestas não resolvidas filtra. O corte de não resolvidas vale para as duas linguagens; `I` por módulo só existe na etapa de acoplamento, então S1 da RQ2 usa o total de módulos como limite superior). O `npx` do dependency-cruiser e do TypeScript roda com `--prefix` numa pasta neutra do sistema, para o npm não ler os `workspaces` do repositório clonado (um monorepo com dois pacotes de mesmo nome abortava com `EDUPLICATEWORKSPACE`). Falha de clone, layout ou extração vira `FALHA` (reavaliada uma vez), nunca `REPROVA`. A medição fica em `evidencia_bruta_<Pn>.csv` (recurso `structure`) e a decisão das RQs em `candidatos_decisao_<Pn>.csv`; o percurso não grava mais `candidatos_estrutura_<Pn>.csv`. `revarq-check-repo` em si não muda neste modo.
 
 ## Etapa 4: coletar todos os PRs integrados (censo)
 
@@ -309,8 +362,8 @@ Arquivo de produção, por linguagem:
 | `autor_login` | Login do autor do PR; `ghost` quando a conta foi removida |
 | `autor_e_bot` | `1` se o autor é bot (tipo `Bot`, login terminado em `[bot]`, `bots.extra_logins` ou agente de IA) |
 | `autor_e_agente_ia` | `1` se o login do autor está na lista de agentes de IA: a lista padrão (`copilot-swe-agent`, `devin-ai-integration[bot]`, `chatgpt-codex-connector[bot]`) somada a `bots.ai_agent_logins` |
-| `teve_revisao_humana` | `1` se houve review ou comentário inline de humano que não é o autor (`n_revisores` maior ou igual a 1) |
-| `n_revisores` | Humanos distintos com review ou comentário de revisão, sem o autor, bots e contas removidas |
+| `teve_revisao_humana` | `1` se houve review ou comentário inline de humano que não é o autor (`n_revisores` maior ou igual a 1) (mesma ressalva de `n_revisores` abaixo: definição do piloto, não a do v1.3) |
+| `n_revisores` | Humanos distintos com review ou comentário de revisão, sem o autor, bots e contas removidas **Não é o "review humano válido" do documento v1.3 (6.2).** Estes dois campos são do contrato do piloto: contam também reviews enviados depois do merge, `COMMENTED` sem corpo nem comentário inline e `DISMISSED`. As métricas v1.3 (DR, TI, AR, NR, SAR) não os usam: `revarq-compute-study-metrics` refaz cada PR dos reviews brutos e aplica a regra v1.3. Conferido na rodada de 5 repositórios (2026-10-17): 52 de 2.603 PRs diferem entre o campo e a regra v1.3, e as métricas por repositório recalculadas à parte coincidem com `repository_metrics` nos 30 valores comparados. |
 | `n_comentarios` | Comentários de revisão inline mais comentários da conversa de humanos que **não são o autor do PR** (login comparado sem diferenciar maiúsculas); bots e contas removidas ficam de fora, e o texto de um review não é contado (L5 do protocolo; ver [o que mudou em relação ao piloto](#o-que-mudou-em-relacao-ao-piloto)) |
 | `n_iteracoes` | Commits do PR com data posterior ao primeiro review de um humano que não é o autor (D4). Sem review, 0 |
 | `tempo_merge_h` | Horas entre `created_at` e `merged_at` |
@@ -545,6 +598,8 @@ uv run revarq-consolidate --config revarq.toml
 
 **Lê.** Os arquivos `_P1` a `_P6` de `releases`, `snapshots`, `pr_dados`, `pr_arquivos`, `reviews`, `comentarios_inline`, `comentarios_conversa`, `commits_pr`, `arestas`, `acoplamento`, `delta_pr`, `modulos`, `modulos_resumo`, `arestas_snapshot`, `nao_resolvidos`, `snapshot_modulos`, `pr_arestas`, `modulo_janela`, `diff_local` e `repos`, todos em `dados/` (o `diff_local`, em `validacao/`). Arquivo de integrante ausente conta como vazio. A consolidação não valida; rode a etapa 8 de cada integrante antes.
 
+**Conferência do prefixo global (`revarq-check-prefix`).** Antes de gravar qualquer coisa, a consolidação roda a conferência da seção 4.5 do documento v1.3 (e o comando `uv run revarq-check-prefix --config revarq.toml` a roda sozinha): une `candidatos_decisao_Pn` dos integrantes, tira o repositório repetido por `databaseId` (vale o de menor posição) e confere que todas as máquinas avaliaram e resolveram a sua fatia até a posição do aprovado de número `selection.target_approved`. Uma máquina que parou antes recusa o conjunto (código 1), dizendo qual. Sem decisões do funil (coleta do piloto), não faz nada. Veja [coleta em grupo](coleta_em_grupo.md).
+
 **Escreve.**
 
 - `dados/repos_consolidado.csv`: todas as linhas de `repos` dos seis integrantes (titulares, reservas e rejeitados).
@@ -614,6 +669,75 @@ Casos de borda do `sar_encolhido`: unidade sem PR fica vazia; unidade com 1 PR �
 
 Sem `[study].window_end`, ou sem PRs com janela fixa, a parte nova é pulada com um aviso (`modulo_janela` ou `pr_arestas` vazios pulam só a segunda tabela).
 
+## Métricas v1.3 (`compute-study-metrics`)
+
+**O que faz.** Calcula, sobre os PRs que o funil já gravou, as métricas do documento v1.3 (seções 6.3 e 7.2): DR, TI, AR e NR do repositório (RQ1), o nível de atividade de revisão (SAR, de 0 a 1) de cada PR, a exposição `x_k` do repositório em cada janela de 90 dias (RQ4) e a confiabilidade dessa exposição. Não usa releases nem a grade de 30 dias das etapas anteriores: o calendário é o `STUDY_CALENDAR` (13 janelas `[início, fim)` de 90 dias a partir de 2023-07-01 mais o resto de 41 dias, corte *as-of* em 2026-10-24T00:00Z).
+
+```bash
+uv run revarq-compute-study-metrics --config revarq.toml
+```
+
+**Lê.** Os consolidados `repos`, `pr_dados`, `pr_arquivos`, `reviews`, `comentarios_inline`, `comentarios_conversa` e `commits_pr` (rode `revarq-consolidate` antes) e `candidatos_decisao_Pn` de cada integrante, para saber quem é elegível a RQ2, RQ3 ou RQ4. Sem PRs consolidados ou sem decisões, aborta (`ContractViolation`): sem as decisões a população de ajuste dos ranks não existe e adivinhá-la mudaria o SAR. Ignora `--only` e `--force`.
+
+**Escreve** (por inteiro a cada execução; as mesmas entradas dão os mesmos bytes):
+
+| Tabela | Uma linha por | Colunas principais |
+|---|---|---|
+| `metricas_repositorio` | repositório titular | `n_prs_humanos`, `n_prs_revisados`, `dr`, `ti_horas`, `ar`, `nr` e as características da RQ1: `linhas_producao` (snapshot final), `idade_anos` (em 2026-10-24), `tem_ci` e `n_autores_prs` (autores humanos de PR no período, o proxy de contribuidores; vazias sem a evidência) |
+| `metricas_pr_v13` | PR da população de ajuste | `janela` (vazia no resto de 41 dias), `c_pr`, `i_pr`, `a_pr`, `n_pr`, `n_reviews_validos`, `rank_c/i/a/n`, `sar`, `sar_igual`, `sar_residual` |
+| `metricas_repo_janela` | repositório e janela (1 a 13) | `n_prs`, `n_prs_revisados`, `x_k` (vazio abaixo de `n_min` PRs revisados), `elegivel_rq4` |
+| `metricas_modulo_total` | módulo do layout (RQ2) | `n_prs`, `sar_medio`, `sar_encolhido` (período inteiro, 3 PRs ou mais), `i_final`, `b_final`, `n_arquivos_final` (snapshot final, vazios se ele não vale) |
+| `metricas_confiabilidade_v13` | escopo (`rq4`) | `n_unidades`, `n_observacoes`, `icc`, `tamanho_mediano`, `confiabilidade`, `veredito` |
+
+**Repositório (período inteiro, PRs de autor humano mesclados em `[2023-07-01, 2026-10-24)`).** `DR` = PRs com ao menos um review válido ÷ PRs; `TI` = mediana, em horas, de `createdAt` ao primeiro review válido; `AR` = reviews válidos ÷ PRs revisados; `NR` = revisores humanos distintos. Denominador zero é vazio (`NA`), nunca 0. **Review válido:** de humano que não é o autor, nem bot, agente de IA ou `ghost`, com `submittedAt` até o merge e antes do corte; `APPROVED` e `CHANGES_REQUESTED` sempre contam, `COMMENTED` conta com corpo ou comentário inline, `DISMISSED` e `PENDING` não.
+
+**Os quatro fatores do PR** (só PRs de autor humano com ao menos um arquivo de produção; arquivo de produção é o gravado em `pr_arquivos.producao`):
+
+| Fator | Definição |
+|---|---|
+| `c_pr` (comentários) | comentários humanos que não são do autor (inline, corpo de review válido e conversa), até o merge, ÷ arquivos de produção alterados |
+| `i_pr` (iterações) | commits depois do primeiro review válido ÷ `max(dias abertos, 1)`; 0 sem review válido |
+| `a_pr` (abrangência) | arquivos de produção com comentário inline humano ÷ arquivos de produção; um comentário no caminho antigo de um arquivo renomeado cobre o novo |
+| `n_pr` (revisores) | revisores humanos distintos nos reviews válidos |
+
+**SAR: média ponderada, com peso e justificativa por fator.** Cada fator vira rank percentil `(r − 1) / (n − 1)` (empate = média dos ranks) sobre a **população de ajuste**: PRs humanos mesclados no período, com ao menos um arquivo de produção, dos repositórios elegíveis a RQ2, RQ3 ou RQ4. O SAR do PR é `Σ peso × rank`, em [0, 1]. Os pesos ficam em `[study.sar]` do `revarq.toml` e **cada um traz a sua justificativa** (a seção é tudo ou nada; pesos sem justificativa ou que não somam 1 recusam a configuração). Os valores declarados no documento:
+
+| Fator | Peso | Por quê |
+|---|---|---|
+| comentários | 0,30 | o vestígio mais direto de exame da mudança, mas é o que mais acontece e o mais fácil de inflar (revisor prolixo, conversa de ida e volta): não passa de 0,30 |
+| abrangência | 0,30 | amplitude do exame; limitada a [0, 1] e não cresce com a quantidade de comentários nem com rebase |
+| revisores | 0,25 | olhares independentes; em repositório pequeno reflete mais o tamanho da equipe, e quase todo PR tem 0 ou 1 |
+| iterações | 0,15 | mostra que a revisão mexeu no código, mas é o mais ruidoso (o autor também empurra commits, o rebase reescreve `committed_at`) e é zero na maioria dos PRs |
+
+O rank já tira a escala dos fatores; o peso é a forma explícita e auditável de dizer que o que acontece mais (comentários) não deve sobressair ao que acontece menos. `sar_igual` é a média simples (0,25 cada), a sensibilidade pré-declarada. `sar_residual` é o resíduo do OLS de `sar` sobre `log1p(linhas alteradas)`, `log1p(arquivos de produção)`, nº de módulos tocados e efeito fixo de repositório (o tipo do PR só entra como sensibilidade); repositório com um só PR na população fica sem resíduo.
+
+**Janela e RQ4.** `x_k` é a média do `sar_residual` dos PRs mesclados na janela `k`; só vale com ao menos `n_min` (10) PRs revisados na janela. A confiabilidade (7.2) é o ICC(1) do `sar` dentro de repositório e janela, centrado por repositório, e `R = n·ICC / (1 + (n−1)·ICC)` com `n` a mediana dos PRs das unidades válidas: `R ≥ 0,5` confirmatória, `0,3 ≤ R < 0,5` confirmatória com atenuação, `R < 0,3` exploratória.
+
+### Estrutura por módulo e par de snapshots (RQ3) e crescimento (RQ4)
+
+Com `[study] snapshot_grid = "calendar"`, `revarq-collect-snapshots` grava 15 snapshots em vez da grade de 30 dias: a janela `w` da tabela é o `S_{w-1}`, ou seja, `S_0` a `S_13` (a cada 90 dias a partir de 2023-07-01) e o final `S_14`; cada um é o último commit **estritamente anterior** a `T_k`. `revarq-define-modules` congela o layout no `S_14` e `revarq-extract-snapshot-edges` grava, por snapshot, as arestas, os arquivos por módulo e a nova tabela `snapshot_cobertura` (arquivos de produção e arquivos que o extrator não leu). Um snapshot com cobertura de parse abaixo de 90% vale `NA`.
+
+Com essas tabelas consolidadas, `revarq-compute-study-metrics` grava também:
+
+| Tabela | Uma linha por | Colunas principais |
+|---|---|---|
+| `metricas_modulo_par` | módulo do layout e par `p` de 1 a 14 | `n_prs`, `sar_medio`, `sar_encolhido`, `sar_residual` (todos vazios com menos de 3 PRs), `n_arquivos_anterior`, `churn_entre`, `churn_total`, `i_anterior`, `i_posterior`, `motivo_na` |
+
+O par `p` (1 a 13) vai de `S_{p-1}` a `S_p` e usa os PRs mesclados na janela `p`; o par 14 é o final de 41 dias (`S_13` a `S_14`), só sensibilidade. Só entram os repositórios elegíveis à RQ3.
+
+- **`churn_entre(m)`** é o tamanho da diferença simétrica das arestas entre módulos que saem de arquivos de `m`, depois de mapear as renomeações do `git diff -M` (50%). **`churn_total`** soma as arestas dentro de `m`. A instabilidade `I = Ce / (Ca + Ce)` conta módulos distintos; `ΔI = i_posterior − i_anterior`, vazio se `Ca + Ce = 0` em um dos dois.
+- **`NA`, nunca 0:** módulo sem arquivo de produção em um dos snapshots (`modulo_ausente`) ou snapshot ausente ou com cobertura abaixo de 90% (`snapshot_indisponivel`).
+- **SAR encolhido por repositório:** cada observação perde a média do próprio repositório, `τ²` e `σ²` saem dos resíduos de todos os repositórios (ANOVA, sem iteração) e a média do repositório volta no fim. A unidade é puxada para o seu repositório, não para a média geral.
+- **`metricas_repo_janela`** passa a trazer `arestas_entre` (`E_k`, do `S_k` ao fim da janela) e `crescimento` (`g_{k+1}`) para qualquer repositório com snapshots gravados, com a mesma regra de cobertura; sem snapshots, valem os insumos da evidência do funil (só para quem chegou ao A2).
+
+O módulo de cada arquivo de PR vem do layout congelado (`modulos`), o mesmo que atribui o módulo às arestas. A grade antiga ainda é o padrão (`snapshot_grid = "legacy"`) e é a do `piloto_*`. No modo `calendar`, `revarq-aggregate-module-windows` continua valendo e conta, na linha do snapshot `w` (o `S_{w-1}`), os PRs da janela `w - 1`, o fim da qual o snapshot foi tirado (a linha do `S_0` não tem PRs), e `revarq-validate` confere a `janela_fixa` de cada PR contra o calendário de 90 dias: o PR dos 41 dias finais, depois da janela 13, fica sem janela e não é violação (não há janela por release).
+
+### Os 14 snapshots intermediários e o A2
+
+O A2 (RQ4: ao menos `k_min` = 4 pares `(x_k, g_{k+1})` válidos) deixou de ser sempre `INDETERMINADO`. No funil, depois do snapshot final, `IntermediateSnapshots` mede `S_0` a `S_13` (`T_k = 2023-07-01 + 90·k` dias; último commit **estritamente anterior** a `T_k`) com o layout congelado do snapshot final. Só roda para o repositório que já passou em A1, A3, S1 e S2 da RQ4: nos demais o custo (até 14 extrações) não mudaria a decisão. Cada snapshot com cobertura de parse abaixo de 90% vale `NA`; repositório mais novo que o snapshot também. Falha permanente de clone ou extração vira `FALHA` só do A2 (reavaliada no passe final), nunca `REPROVA`.
+
+A evidência bruta guarda os insumos, não só a contagem: os PRs revisados de cada janela e o `E_k` de cada snapshot. Com eles, as sensibilidades `n_min = 8` e `k_min = 3` (7.3) saem sem nova extração.
+
 ## Etapa 11: analisar (RQ1 a RQ4)
 
 **O que faz.** Responde às perguntas de pesquisa com tabelas e gráficos, a partir dos arquivos consolidados e das métricas.
@@ -623,6 +747,25 @@ uv run revarq-analyze --config revarq.toml
 ```
 
 **Lê.** Para as análises do piloto: `metricas/metricas_pr_consolidado.csv`, `metricas/metricas_release_consolidado.csv`, `dados/pr_dados_consolidado.csv` e `dados/repos_consolidado.csv` (só os titulares). Para as do protocolo (só com `[study] window_end`): `metricas/metricas_pr_sar_consolidado.csv`, `metricas/metricas_modulo_janela_consolidado.csv` e `dados/pr_arestas_consolidado.csv`. Sem `[study] window_end`, qualquer arquivo do piloto ausente ou vazio aborta a etapa com `run revarq-compute-metrics first` e código 1, antes de qualquer análise. Com `window_end`, a falta dos dados do piloto (comum numa coleta nova, sem `delta_pr`) só pula as análises do piloto, com um aviso. Ignora `--only` e `--force`.
+
+**RQ3 e RQ4 do documento v1.3 (`*_v13`).** Quando `revarq-compute-study-metrics` já rodou, a etapa também analisa as tabelas `metricas_modulo_par` e `metricas_repo_janela`; sem elas, essas análises são puladas e o resto não muda. O resultado vai para `analise/`:
+
+| Arquivo | Conteúdo |
+|---|---|
+| `rq1_v13_descritivas` / `rq1_v13_associacoes` | RQ1 (descritiva e exploratória): descritivas de DR, TI, AR, NR, `nr_por_100_prs` e da fração de PRs sem revisão (`sem_revisao_por_repo`, `sem_revisao_agregada`); Spearman de cada métrica com `log(linhas)`, `log(autores de PR)`, idade, linguagem e CI, com IC por *bootstrap* de repositórios e `q_bh` (Benjamini-Hochberg dentro de cada conjunto); a sensibilidade `a1_30` fica só com repositórios de 30 ou mais PRs humanos |
+| `rq2_v13_por_repositorio` / `rq2_v13_meta` | RQ2-A (exploratória): Spearman entre o SAR encolhido do módulo e `I` por repositório com 8 ou mais módulos válidos, e a meta-análise de efeitos aleatórios (DerSimonian-Laird, z de Fisher), com `I²` e um estrato por linguagem. Sensibilidades: `fronteira_b` e `instabilidade_i_parcial` (Spearman parcial por `log(arquivos)` e `log(PRs)` do módulo, sem p por repositório) |
+| `rq2_v13_evolucao_e_k` | RQ2-D (descritiva): Mann-Kendall de `E_k` por repositório com 8 ou mais snapshots válidos, `tau`, `p` e `q_bh` |
+| `rq3_v13_principal` | C1, parte A: logística de `churn_entre > 0` sobre o SAR residual do módulo, `log(arquivos em S_{k-1})` e linguagem, erro padrão agrupado por repositório; com menos de 50 repositórios, uma linha extra `parte_a_wild_bootstrap` traz o p do *wild cluster bootstrap* de escore (é ele que entra em Holm). O modelo leva também `log(PRs do módulo na janela)`, porque o churn cresce com o volume de mudança |
+| `rq3_v13_prevalencia` | a guarda de viabilidade da logística: prevalência de `churn_entre > 0` (e de `churn_adicionado > 0`), eventos por parâmetro e `guarda` (`ok` com prevalência entre 10% e 90% e ao menos 10 eventos por parâmetro) |
+| `rq3_v13_secundarias` | parte B (OLS de `log churn_entre` entre os pares com churn), ΔI, `churn_total` e as arestas adicionadas (`arestas_adicionadas_logit` e `_magnitude`) |
+| `rq3_v13_robustez` | SAR encolhido, exposição defasada, par final de 41 dias e sem cada linguagem |
+| `rq4_v13_principal` | C2: modelo misto `g_{k+1} ~ x_k + log E_k + log(nº PRs)_k + linguagem + (1\|repo)`, `g` truncado em p1/p99 |
+| `rq4_v13_secundarias` / `rq4_v13_robustez` | sem truncar, p5/p95, `log(E_{k+1}/E_k)`, `exposicao_contemporanea` (`x_{k+1}` × `g_{k+1}`), `controle_crescimento_anterior` (`g_k` como controle) e sem cada linguagem |
+| `rq4_v13_ols_agrupado` | o modelo principal em OLS com erro padrão agrupado por repositório (CR1): a referência quando há menos de 50 repositórios |
+| `confirmatorias_v13` | estimativa e IC na escala do SESOI, `p` e `p_holm` (Holm entre C1 e C2) e o rótulo: apoiada, contrária, nulo informativo ou inconclusiva |
+| `poder_v13` | n efetivo, rho mínimo detectável e confiabilidade, como em `poder` |
+
+O efeito de C1 é a razão de chances por +1 DP de SAR residual (em log; SESOI `OR ≤ 0,83` ou `≥ 1,20`) e o de C2 é o β padronizado (SESOI `|β| ≥ 0,10`). Preveem-se efeitos **negativos** (H3, H4). O resultado é "inconclusiva" sempre que o efeito mínimo detectável (80%) passa do dobro do SESOI, com o n efetivo do delineamento `N_eff = n / (1 + (m − 1)·ICC)` (ICC do desfecho medido nos dados, nunca abaixo do nº de repositórios); em C1 o efeito é o log da razão de chances por DP, em C2 o rho. Se a confiabilidade da exposição (seção 7.2) rebaixa a RQ4 (`R < 0,3`, ou não estimável), C2 sai de Holm, sai sem rótulo e a classe das tabelas dele é `exploratoria`. O teste de C1 usa erro padrão agrupado e o bootstrap de repositórios das demais análises; o *wild cluster bootstrap* do documento (menos de 50 repositórios) ainda não existe.
 
 **Escreve.** Em `analise/`, as análises do protocolo: `rq1_descritivas.csv`, `rq1_concentracao.csv`, `rq2_arestas_por_janela.csv`, `rq2_modelos.csv`, `rq2_comparacao.csv`, `rq2_tendencia_por_repo.csv`, `rq2_resumo_linguagem.csv`, `rq3_principal.csv`, `rq3_secundarias.csv`, `rq3_robustez.csv`, `rq4_principal.csv`, `rq4_secundarias.csv`, `rq4_robustez.csv`, `poder.csv` e `confiabilidade_sar.csv`; e as do piloto, exploratórias e com o mesmo cálculo de antes: `piloto_rq1_descritivas.csv`, `piloto_rq1_concentracao.csv`, `piloto_rq2_asi_por_release.csv`, `piloto_rq2_tendencia_por_repo.csv`, `piloto_rq2_resumo_linguagem.csv`, `piloto_rq3_correlacao.csv`, `piloto_rq3_regressao.csv`, `piloto_rq4_correlacao.csv` e `piloto_rq4_regressao.csv`. Em `graficos/`: `rq1_hist_*.png`, `rq2_arestas_linhas.png`, `rq3_sar_residual_churn.png`, `rq4_sar_encolhido_crescimento.png` e os `piloto_rq*` equivalentes aos de antes.
 
@@ -685,6 +828,7 @@ uv run revarq-define-modules --config revarq.toml --only apache__kafka --force -
 | Python | `core`: os arquivos do pacote raiz fora dos subpacotes (com vários pacotes raiz, o módulo desses arquivos tem o nome do pacote) | `python_core` |
 | TypeScript | cada pacote de workspace de primeiro nível (`package.json`, `pnpm-workspace.yaml`, `lerna.json`), nomeado pelo caminho; pacote aninhado pertence ao externo | `ts_pacote_workspace` |
 | TypeScript, pacote único | cada pasta de primeiro nível sob `src/`, nomeada `src/pasta` | `ts_diretorio_src` |
+| TypeScript, sem workspace e sem `src/` | cada pasta de primeiro nível sob `projects/`, nomeada `projects/pasta` | `ts_diretorio_projects` |
 | TypeScript, pacote único | `core`: os arquivos soltos de `src/` | `ts_src_core` |
 
 Sem o módulo único `<root>` do piloto: um repositório TypeScript sem workspace e sem `src/` fica com zero módulos (aparece em `modulos_resumo` com `n_modulos = 0`). Módulo sem nenhum arquivo de produção não existe. O dono é sempre o módulo de raiz mais específica, então `core` só possui o que os submódulos não possuem.

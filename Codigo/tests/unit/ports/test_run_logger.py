@@ -8,9 +8,6 @@ class _ListLogger:
     def info(self, message: str) -> None:
         self.lines.append(message)
 
-    def warning(self, message: str) -> None:
-        self.lines.append(message)
-
     def failure(self, unit: str, reason: str) -> None:
         self.lines.append(f"{unit}: {reason}")
 

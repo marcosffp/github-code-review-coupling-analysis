@@ -4,10 +4,11 @@ from pathlib import Path
 import pytest
 
 from revarq.config.loader import load_config
+from revarq.config.preflight_config import PreflightConfig
 from revarq.config.selection_config import SelectionConfig, SelectionMode
-from revarq.domain.criteria.funnel_thresholds import FunnelThresholds
 from revarq.domain.criteria.structure_thresholds import StructureThresholds
 from revarq.domain.errors import ConfigurationError
+from revarq.domain.funnel.thresholds import FunnelV13Thresholds
 from tests.fakes.app_config_builders import EXAMPLE_CONFIG
 
 
@@ -22,38 +23,46 @@ def _write(tmp_path: Path, extra: str = "") -> Path:
     return path
 
 
+def test_the_walk_batch_floor_is_read_from_the_selection_section(tmp_path: Path) -> None:
+    assert load_config(_write(tmp_path)).selection.walk_batch_floor == 1
+    assert load_config(_write(tmp_path, "walk_batch_floor = 100")).selection.walk_batch_floor == 100
+
+
 def test_selection_defaults_follow_the_protocol(tmp_path: Path) -> None:
     selection = load_config(_write(tmp_path)).selection
 
     assert selection.mode is None
-    assert selection.target_per_language == 25
+    assert selection.target_approved == 1000
+    assert selection.list_min_stars == 50
+    assert selection.list_max_stars is None
     assert selection.split == "round_robin"
     assert selection.list_dates == ()
     assert selection.excluded_repos_file is None
-    assert selection.thresholds == FunnelThresholds()
+    assert selection.thresholds == FunnelV13Thresholds()
     assert selection.structure == StructureThresholds()
     assert selection.pilot_prs == 20
-    assert (selection.batch_factor, selection.prefilter_batch) == (4, 20)
-    assert selection.measures_cache is True
 
 
 def test_selection_protocol_keys_are_loaded(tmp_path: Path) -> None:
     extra = (
-        'mode = "pilot"\ntarget_per_language = 5\n'
+        'mode = "pilot"\ntarget_approved = 5\n'
+        "list_max_stars = 49\n"
         'list_dates = ["2026-01-02", "2026-03-04"]\n'
         'excluded_repos_file = "../Artefatos/x.csv"\n'
-        'min_window_prs = 500\nmax_bot_ratio = 0.3\nexcluded_words = ["foo"]'
+        "min_merged_prs = 25\nmin_parsed_ratio = 0.8\npushed_since = 2023-08-01\nmin_age_years = 3"
     )
 
     selection = load_config(_write(tmp_path, extra)).selection
 
     assert selection.mode is SelectionMode.PILOT
-    assert selection.target_per_language == 5
+    assert selection.target_approved == 5
+    assert selection.list_max_stars == 49
     assert selection.list_dates == (date(2026, 1, 2), date(2026, 3, 4))
     assert selection.excluded_repos_file == (tmp_path / "Artefatos" / "x.csv").resolve()
-    assert selection.thresholds.min_window_prs == 500
-    assert selection.thresholds.max_bot_ratio == 0.3
-    assert selection.thresholds.excluded_words == ("foo",)
+    assert selection.thresholds.min_merged_prs == 25
+    assert selection.thresholds.min_parsed_ratio == 0.8
+    assert selection.thresholds.pushed_since == date(2023, 8, 1)
+    assert selection.thresholds.min_age_years == 3
 
 
 @pytest.mark.parametrize(
@@ -61,7 +70,8 @@ def test_selection_protocol_keys_are_loaded(tmp_path: Path) -> None:
     [
         ('mode = "other"', r"selection\.mode"),
         ('split = "random"', r"selection\.split"),
-        ("max_bot_ratio = 2.0", r"selection: max_bot_ratio"),
+        ('split = "hash"', r"selection\.partition_salt"),
+        ("min_parsed_ratio = 2.0", r"selection: min_parsed_ratio"),
         ('list_dates = ["2026-03-04", "2026-01-02"]', r"selection\.list_dates"),
         ('list_dates = ["nope"]', r"selection\.list_dates"),
     ],
@@ -104,8 +114,6 @@ def test_structure_thresholds_and_pilot_size_are_loaded(tmp_path: Path) -> None:
         ("max_module_share = 1.5", r"selection: max_module_share"),
         ("min_modules = 70", r"selection: min_modules"),
         ("pilot_prs = 0", r"selection\.pilot_prs"),
-        ("batch_factor = 0", r"selection\.batch_factor"),
-        ("prefilter_batch = 0", r"selection\.prefilter_batch"),
     ],
 )
 def test_invalid_structure_keys_name_the_key(tmp_path: Path, line: str, message: str) -> None:
@@ -113,10 +121,25 @@ def test_invalid_structure_keys_name_the_key(tmp_path: Path, line: str, message:
         load_config(_write(tmp_path, line))
 
 
-def test_the_performance_keys_are_loaded(tmp_path: Path) -> None:
-    extra = "batch_factor = 2\nprefilter_batch = 5\nmeasures_cache = false"
+def test_preflight_section_is_optional_and_loaded(tmp_path: Path) -> None:
+    assert load_config(_write(tmp_path)).preflight == PreflightConfig()
+    text = EXAMPLE_CONFIG.read_text(encoding="utf-8") + (
+        '\n[preflight]\nmin_cpu_count = 8\nmin_free_disk_gb = 50\nsmoke_repo = "acme__tiny"\n'
+        'accounts_registry = "contas.csv"\nexpected_config_hash = "abc"\n'
+    )
+    path = tmp_path / "other.toml"
+    path.write_text(text, encoding="utf-8")
 
-    selection = load_config(_write(tmp_path, extra)).selection
+    preflight = load_config(path).preflight
 
-    assert (selection.batch_factor, selection.prefilter_batch) == (2, 5)
-    assert selection.measures_cache is False
+    assert (preflight.min_cpu_count, preflight.min_free_disk_gb) == (8, 50.0)
+    assert preflight.smoke_repo == "acme__tiny"
+    assert preflight.expected_config_hash == "abc"
+    assert preflight.expected_bots_hash is None
+    assert preflight.accounts_registry == (tmp_path / "contas.csv").resolve()
+
+
+def test_hash_split_reads_the_partition_salt(tmp_path: Path) -> None:
+    selection = load_config(_write(tmp_path, 'split = "hash"\npartition_salt = "abc"')).selection
+
+    assert (selection.split, selection.partition_salt) == ("hash", "abc")

@@ -7,7 +7,7 @@ from typing import NamedTuple
 from revarq.domain.eligibility.merged_into_branch import MergedIntoBranch
 from revarq.domain.models.pull_request import PullRequest
 from revarq.domain.models.window_index import WindowIndex
-from revarq.domain.rules.fixed_window_grid import FixedWindowGrid
+from revarq.domain.rules.pr_windows import PrWindows
 from revarq.domain.rules.window_assigner import WindowAssigner
 
 __all__ = ["PlacedPullRequest", "census_of_pull_requests", "collection_intervals"]
@@ -23,7 +23,7 @@ class PlacedPullRequest(NamedTuple):
     fixed_window: int | None
 
 
-def collection_intervals(releases: Interval, grid: FixedWindowGrid | None) -> tuple[Interval, ...]:
+def collection_intervals(releases: Interval, grid: PrWindows | None) -> tuple[Interval, ...]:
     """Os intervalos ``(início, fim]`` a buscar: a união do intervalo das releases e da grade.
 
     Sem grade, só o das releases (o comportamento do piloto). Com grade, os dois se fundem em um
@@ -42,7 +42,7 @@ def census_of_pull_requests(
     prs: Sequence[PullRequest],
     assigner: WindowAssigner,
     default_branch: str,
-    grid: FixedWindowGrid | None = None,
+    grid: PrWindows | None = None,
 ) -> tuple[PlacedPullRequest, ...]:
     """Todos os PRs integrados em ``default_branch`` com ``merged_at`` dentro das janelas.
 

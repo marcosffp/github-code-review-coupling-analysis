@@ -29,15 +29,20 @@ class SnapshotExtraction:
     """Arestas brutas da ferramenta e os imports não resolvidos.
 
     ``unresolved`` é ``None`` quando a ferramenta não produziu o registro dos não resolvidos;
-    isso é diferente de uma tupla vazia (registro gerado, nada a registrar).
+    isso é diferente de uma tupla vazia (registro gerado, nada a registrar). ``unparsed`` são os
+    arquivos de código que o extrator não conseguiu ler (erro de sintaxe) e ``scanned`` o total
+    examinado, ou 0 se a ferramenta não informa.
     """
 
     tool: str
     edges: tuple[FileEdge, ...]
     unresolved: tuple[UnresolvedImport, ...] | None = None
+    unparsed: tuple[str, ...] = ()
+    scanned: int = 0
 
     def __post_init__(self) -> None:
         require_non_blank(self.tool, "tool")
         object.__setattr__(self, "edges", tuple(sorted(set(self.edges))))
+        object.__setattr__(self, "unparsed", tuple(sorted(set(self.unparsed))))
         if self.unresolved is not None:
             object.__setattr__(self, "unresolved", tuple(sorted(set(self.unresolved))))

@@ -12,6 +12,7 @@ from revarq.adapters.github.http.http_types import HttpResponse
 from revarq.domain.errors import (
     ConfigurationError,
     ContractViolation,
+    FailFastAbort,
     PermanentError,
     TransientError,
 )
@@ -201,7 +202,7 @@ def test_a_client_permanent_error_propagates() -> None:
 
 
 def test_a_client_error_while_paging_propagates() -> None:
-    with pytest.raises(PermanentError, match="HTTP 400"):
+    with pytest.raises(FailFastAbort, match="HTTP 400"):
         _run(_count(1), json_response({}, status=400))
 
 
@@ -289,7 +290,10 @@ def test_completion_failures_skip_only_that_pr() -> None:
     prs, _, logger = _run(
         _count(3),
         _page([_node(6), no_id, gone], count=3),
+        _page([], count=0),  # repair of #7: the narrow search finds nothing
         gone_response,
+        gone_response,  # repair of #8: smaller pages fail the same way
+        _page([], count=0),
         page_size=10,
     )
 
@@ -299,6 +303,38 @@ def test_completion_failures_skip_only_that_pr() -> None:
     assert "no id" in logger.failures[0][1]
     assert logger.failures[1][1].startswith("PR #8: ")
     assert "gone" in logger.failures[1][1]
+
+
+def test_a_truncated_pr_is_repaired_with_a_narrow_search_before_it_is_dropped() -> None:
+    broken = _node(7)
+    del broken["id"]
+    broken["files"] = _truncated_files()
+    good = _node(7)
+
+    prs, fake, logger = _run(_count(1), _page([broken], count=1), _page([good], count=1))
+
+    assert [pr.number for pr in prs] == [7]
+    assert logger.failures == []
+    narrow = _variables(fake, 2)
+    assert narrow["first"] == 1
+    assert narrow["query"] == (
+        'repo:acme/widget is:pr is:merged base:"main" '
+        "merged:2025-03-10T00:00:00Z..2025-03-10T00:00:00Z"
+    )
+
+
+def test_a_truncated_pr_is_repaired_with_a_smaller_page_size() -> None:
+    node = _node(5)
+    node["files"] = _truncated_files()
+    extra = [{"path": "b", "additions": 2, "deletions": 3}]
+    first_try = json_response({"errors": [{"type": "NOT_FOUND", "message": "gone"}]})
+
+    prs, fake, logger = _run(_count(1), _page([node], count=1), first_try, _extra("files", extra))
+
+    assert [pr.number for pr in prs] == [5]
+    assert logger.failures == []
+    assert "first: 100" in str(fake.requests[2].json_body)
+    assert "first: 20" in str(fake.requests[3].json_body)
 
 
 @pytest.mark.parametrize(("status", "error"), [(500, TransientError), (401, ConfigurationError)])

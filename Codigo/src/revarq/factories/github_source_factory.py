@@ -2,11 +2,10 @@
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import datetime
 from types import MappingProxyType
 from typing import Final
 
-from revarq.adapters.github.graphql.candidate_prefetch import GraphQLCandidatePrefetch
+from revarq.adapters.github.fallback_merged_count import FallbackMergedCount
 from revarq.adapters.github.graphql.commit_activity_source import GraphQLCommitActivitySource
 from revarq.adapters.github.graphql.graphql_client import GraphQLClient
 from revarq.adapters.github.graphql.pull_request_source import GraphQLPullRequestSource
@@ -16,13 +15,14 @@ from revarq.adapters.github.graphql.window_commit_source import GraphQLWindowCom
 from revarq.adapters.github.http.http_client import HttpClient
 from revarq.adapters.github.rest.rest_candidate_search import RestCandidateSearch
 from revarq.adapters.github.rest.rest_client import RestClient
+from revarq.adapters.github.rest.rest_merged_count import RestMergedCount
 from revarq.adapters.github.rest.rest_repository_search import RestRepositorySearch
 from revarq.config.github_config import GitHubConfig, GitHubStrategy
 from revarq.domain.errors import ConfigurationError
-from revarq.ports.candidate_prefetch import CandidatePrefetch
 from revarq.ports.candidate_search import CandidateSearch
 from revarq.ports.commit_activity import CommitActivitySource
 from revarq.ports.merged_count import MergedCountSource
+from revarq.ports.parallel_map import ParallelMap
 from revarq.ports.pull_request_source import PullRequestSource
 from revarq.ports.release_source import ReleaseSource
 from revarq.ports.repository_info import RepositoryInfoSource
@@ -127,22 +127,18 @@ class GitHubSourceFactory:
         """O commit do branch padrão numa data; só existe a estratégia GraphQL (sem chave)."""
         return GraphQLWindowCommitSource(self._context.graphql())
 
-    def candidate_search(self) -> CandidateSearch:
+    def candidate_search(self, parallel: ParallelMap | None = None) -> CandidateSearch:
         """A lista de candidatos do protocolo; só existe a estratégia REST (sem chave)."""
-        return RestCandidateSearch(self._context.rest(), self._context.logger)
+        return RestCandidateSearch(self._context.rest(), self._context.logger, parallel)
 
     def merged_counts(self) -> MergedCountSource:
-        """Contagem barata de PRs integrados; só existe a estratégia GraphQL (sem chave)."""
-        return GraphQLRepositoryInfoSource(
-            self._context.graphql(), self._context.config.manifest_files
-        )
-
-    def candidate_prefetch(
-        self, span: tuple[datetime, datetime], batch_size: int
-    ) -> CandidatePrefetch:
-        """Metadados e contagem da janela em lote; só existe a estratégia GraphQL (sem chave)."""
-        return GraphQLCandidatePrefetch(
-            self._context.graphql(), self._context.config.manifest_files, span, batch_size
+        """Contagem barata de PRs integrados: GraphQL e, se falhar, a busca REST (3.9)."""
+        return FallbackMergedCount(
+            GraphQLRepositoryInfoSource(
+                self._context.graphql(), self._context.config.manifest_files
+            ),
+            RestMergedCount(self._context.rest()),
+            self._context.logger,
         )
 
     def commit_activity(self) -> CommitActivitySource:

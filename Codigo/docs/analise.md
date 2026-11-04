@@ -2,6 +2,8 @@
 
 Esta página explica como rodar a etapa 11 (`revarq-analyze`) e como ler cada tabela e cada gráfico. Voltar para o [README](../README.md). As fórmulas das métricas estão na página de [etapas](etapas.md).
 
+> **Qual análise vale para a coleta do documento v1.3.** As RQs, as hipóteses e o método oficiais estão no documento `Documentacao/revarq_documento_unico_v1.3.md` (seções 6.1, 6.5 e 7.1). Quem responde a elas são as tabelas `*_v13` (`rq1_v13_*` a `rq4_v13_*`, `confirmatorias_v13`, `poder_v13`), descritas em [etapas](etapas.md#etapa-11-analisar-rq1-a-rq4). As tabelas `analise/rq1_*` a `rq4_*` descritas abaixo são o **protocolo anterior** (RQ4 por módulo × janela de 30 dias, sem Holm, "nenhum teste corrigido"): continuam gerando, mas **não** são as análises confirmatórias do v1.3 e não devem ser citadas como tais.
+>
 > **Duas famílias de saídas.** Com `[study] window_end` no `revarq.toml`, a etapa roda as análises do **protocolo** (RQ1 a RQ4 fixadas antes, seção 9), que gravam `analise/rq*`, `poder.csv` e `confiabilidade_sar.csv` a partir de `metricas_pr_sar`, `pr_arestas` e `metricas_modulo_janela`. Sempre que os dados do piloto existem, a etapa roda também as análises **do piloto** (SAR por min-max, ΔI, erros padrão clássicos), com o mesmo cálculo de antes e os mesmos números, em `analise/piloto_*`; elas são exploratórias e o nome dos arquivos e a coluna `classe` (`exploratoria_piloto`) deixam isso explícito. Os números do piloto sobre a coleta nova não respondem às hipóteses do protocolo.
 >
 > **Nomes mudaram.** Antes do Plano 11, `analise/rq1_*` a `rq4_*` eram as tabelas do piloto. Hoje esses nomes são das análises do protocolo, e as do piloto passaram para `analise/piloto_rq*` (e `graficos/piloto_rq*`). Não compare um arquivo `rq*` de uma execução antiga com um de hoje. Os arquivos do piloto versionados em `dados/analise/` e `dados/graficos/` continuam com os nomes antigos.
@@ -241,3 +243,14 @@ Colunas: `termo`, `coeficiente`, `erro_padrao`, `p`, `r2`, `n`. OLS de `delta_i_
 3. **Referência das dummies.** A categoria de referência é definida pela ordem alfabética dos tipos presentes, não por um critério do estudo. Os coeficientes de `tipo_pr` são diferenças em relação a essa categoria, e a referência pode mudar se um tipo deixar de aparecer nos dados.
 4. **Precisão dos números.** Os CSVs de `analise/` guardam 6 dígitos significativos. Não use esses arquivos como entrada de novos cálculos que exijam mais precisão.
 5. **Escopo.** Os extratores diferem entre linguagens, então as análises de acoplamento (RQ2 a RQ4) devem ser lidas também por linguagem (RQ2 e RQ4 trazem o resumo por linguagem; a regressão da RQ3 e a da RQ4 são gerais).
+
+## Calendário e métricas do estudo (documento v1.3, seções 6.2 a 6.4)
+
+O pacote `revarq.domain.study` guarda as definições do v1.3 como funções puras, ainda **sem ligação com as etapas do pipeline** (que seguem na grade antiga de 30 dias, ancorada no fim):
+
+- **Calendário** (`calendar.py`): período 2023-07-01 a 2026-10-23, inclusive (corte *as-of* em `2026-10-24T00:00Z`), com 13 janelas de 90 dias em `[início, fim)` ancoradas no início e um resto de 41 dias que só serve de sensibilidade. Os 14 snapshots intermediários são `T0` a `T13`, e o final é o corte. O RQ3 usa 13 pares `(S_{k-1}, S_k)`; o RQ4, os `k` de 1 a 12 com `x_k` válido e `g_{k+1}` definido, não necessariamente consecutivos.
+- **Reviews** (`reviews.py`): autor humano (nem bot, nem agente de IA, nem `ghost`) e review humano válido (de humano diferente do autor, `submittedAt <= mergedAt` e antes do corte; `APPROVED` e `CHANGES_REQUESTED` sempre contam, `COMMENTED` com corpo ou comentário inline, `DISMISSED` não; os pós-merge ficam à parte).
+- **Repositório** (`repository_metrics.py`): `DR`, `TI` (mediana em horas), `AR` e `NR`, com `NA` quando o denominador é zero.
+- **Estrutura** (`structure.py`): arestas `entre` módulos, fronteira `b` (soma igual ao dobro de `E_k`), `churn_entre` (diferença simétrica com renomeações mapeadas), crescimento relativo `g`, `ASI` e truncamento em p1/p99.
+
+Fora destas funções, ainda faltam: o `SAR` residual e o encolhido, o `x_k` por janela, a ligação do calendário às etapas de snapshot e de PRs, e os modelos das RQs.

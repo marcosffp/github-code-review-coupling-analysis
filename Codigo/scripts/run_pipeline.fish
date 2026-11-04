@@ -9,6 +9,7 @@
 #
 # Variáveis de ambiente (todas opcionais):
 #   REVARQ_RETRIES            tentativas extras por comando (padrão 2).
+#   REVARQ_SELECT_RETRIES     tentativas extras para seleção de repositórios (padrão 0).
 #   REVARQ_MEMBER_JOBS        cadeias de integrante ao mesmo tempo, de 1 a 6 (padrão 1,
 #                             o comportamento serial de sempre). Com mais de 1, cada cadeia
 #                             roda num processo fish filho deste mesmo script.
@@ -64,11 +65,11 @@ if not set -q GITHUB_TOKENS; or test -z "$GITHUB_TOKENS"
     exit 2
 end
 
-set script_dir (cd (dirname -- (status filename)) && pwd)
-set script_file "$script_dir/"(basename -- (status filename))
 set config_dir (cd (dirname -- "$config_path") && pwd)
 set config_name (basename -- "$config_path")
 set config_path "$config_dir/$config_name"
+set script_dir (cd (dirname -- (status filename)) && pwd)
+set script_file "$script_dir/"(basename -- (status filename))
 set data_dir_match (string match -r '^[[:space:]]*data_dir[[:space:]]*=[[:space:]]*"([^"]+)"' <"$config_path")
 set data_dir $data_dir_match[2]
 if test (count $data_dir) -eq 0
@@ -82,6 +83,10 @@ set run_log "$data_path/logs/orquestrador.log"
 set retry_limit 2
 if set -q REVARQ_RETRIES
     set retry_limit $REVARQ_RETRIES
+end
+set select_retry_limit 0
+if set -q REVARQ_SELECT_RETRIES
+    set select_retry_limit $REVARQ_SELECT_RETRIES
 end
 set heartbeat_seconds 60
 if set -q REVARQ_HEARTBEAT_SECONDS
@@ -174,8 +179,12 @@ end
 function run_command
     set -l label $argv[1]
     set -e argv[1]
+    set -l command_retry_limit $retry_limit
+    if test "$label" = 'stage 1: repository selection'
+        set command_retry_limit $select_retry_limit
+    end
     set -l attempt 1
-    while test $attempt -le (math $retry_limit + 1)
+    while test $attempt -le (math $command_retry_limit + 1)
         emit out '%s (attempt %d)' "$label" $attempt
         set -l status_file (mktemp "$config_dir/.revarq-status.XXXXXX")
         set -ga temp_files $status_file
@@ -238,17 +247,6 @@ function run_member_chain
     set -g member_config ''
     set -g chain_log ''
     return $chain_status
-end
-
-function require_rosters
-    for member in $members
-        set -l roster "$data_path/dados/repos_$member.csv"
-        if not test -s "$roster"
-            emit err 'missing roster: %s' "$roster"
-            emit err 'pipeline stopped: selection did not produce all six rosters'
-            exit 1
-        end
-    end
 end
 
 function preflight
@@ -350,7 +348,6 @@ emit out 'pipeline started; log: %s' "$run_log"
 preflight
 run_required 'stage 1: repository selection' \
     uv run revarq-select-repos --config "$config_path" $jobs_args
-require_rosters
 
 emit out 'member chains: %d at a time; logs: %s/orquestrador-<member>.log' \
     $member_jobs "$data_path/logs"

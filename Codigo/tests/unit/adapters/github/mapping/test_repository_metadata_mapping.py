@@ -166,3 +166,28 @@ def test_missing_stars_is_permanent_error_with_path() -> None:
 
     with pytest.raises(PermanentError, match=r"stargazerCount"):
         repository_metadata_from_json(_REPO, JsonReader(node), _MANIFESTS)
+
+
+def test_the_repository_identity_and_push_date_are_mapped_when_present() -> None:
+    node = {
+        **_fixture(),
+        "pushedAt": "2026-09-22T11:29:41Z",
+        "databaseId": 123456,
+        "isTemplate": True,
+        "diskUsage": 2048,
+    }
+
+    metadata = repository_metadata_from_json(_REPO, JsonReader(node), _MANIFESTS)
+
+    assert metadata.pushed_at == datetime(2026, 9, 22, 11, 29, 41, tzinfo=UTC)
+    assert metadata.database_id == 123456
+    assert metadata.is_template is True
+    assert metadata.disk_usage_kb == 2048
+
+
+def test_those_fields_are_optional_in_older_responses() -> None:
+    metadata = repository_metadata_from_json(_REPO, JsonReader(_fixture()), _MANIFESTS)
+
+    assert metadata.pushed_at is None
+    assert metadata.database_id is None
+    assert metadata.is_template is False

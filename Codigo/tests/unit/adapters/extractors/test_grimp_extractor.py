@@ -176,9 +176,19 @@ def test_package_under_src_is_found_through_the_symlink(tmp_path: Path) -> None:
     assert extraction.edges == (FileEdge("src/lib/a.py", "src/lib/b.py"),)
 
 
-def test_syntax_error_in_the_repository_is_a_readable_permanent_error(tmp_path: Path) -> None:
-    files = {"pkg/__init__.py": "", "pkg/bad.py": "def (:\n"}
+def test_a_file_with_a_syntax_error_is_reported_as_unparsed_and_the_rest_is_extracted(
+    tmp_path: Path,
+) -> None:
+    files = {
+        "pkg/__init__.py": "",
+        "pkg/a.py": "from pkg import b\n",
+        "pkg/b.py": "",
+        "pkg/bad.py": "def (:\n",
+    }
     _write_repo(tmp_path, files)
 
-    with pytest.raises(PermanentError, match=r"syntax error in pkg/bad\.py"):
-        _extractor().extract(tmp_path, tuple(files))
+    extraction = _extractor().extract(tmp_path, tuple(files))
+
+    assert extraction.unparsed == ("pkg/bad.py",)
+    assert extraction.scanned == 4
+    assert [(e.source, e.target) for e in extraction.edges] == [("pkg/a.py", "pkg/b.py")]

@@ -37,7 +37,7 @@ def test_retries_502_then_returns_200_after_one_sleep() -> None:
 
     assert response.status == 200
     assert len(fake.requests) == 2
-    assert sleeper.sleeps == [1.0]
+    assert sleeper.sleeps == [1.5]
 
 
 def test_retries_408() -> None:
@@ -60,7 +60,7 @@ def test_delays_grow_exponentially_and_respect_max_delay() -> None:
 
     client.send(_REQUEST)
 
-    assert sleeper.sleeps == [1.0, 2.0, 4.0, 5.0, 5.0]
+    assert sleeper.sleeps == [1.5, 3.0, 6.0, 7.5, 7.5]
 
 
 def test_very_large_max_retries_does_not_overflow_the_delay() -> None:
@@ -70,10 +70,10 @@ def test_very_large_max_retries_does_not_overflow_the_delay() -> None:
 
     assert client.send(_REQUEST).status == 200
     assert len(sleeper.sleeps) == attempts
-    assert sleeper.sleeps[-1] == 60.0
+    assert sleeper.sleeps[-1] == 90.0
 
 
-def test_jitter_scales_delay_between_half_and_full() -> None:
+def test_jitter_scales_delay_between_half_and_one_and_a_half() -> None:
     low, _, low_sleeper = _client([json_response({}, status=500), json_response({})], jitter=0.0)
     high, _, high_sleeper = _client([json_response({}, status=500), json_response({})], jitter=1.0)
 
@@ -81,7 +81,7 @@ def test_jitter_scales_delay_between_half_and_full() -> None:
     high.send(_REQUEST)
 
     assert low_sleeper.sleeps == [0.5]
-    assert high_sleeper.sleeps == [1.0]
+    assert high_sleeper.sleeps == [1.5]
 
 
 def test_exhausted_status_retries_raise_transient_error_with_status() -> None:

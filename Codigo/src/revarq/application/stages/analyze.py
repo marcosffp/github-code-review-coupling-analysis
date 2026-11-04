@@ -14,6 +14,12 @@ from revarq.application.analysis.rq1 import analyze_rq1
 from revarq.application.analysis.rq2 import analyze_rq2
 from revarq.application.analysis.rq3 import analyze_rq3
 from revarq.application.analysis.rq4 import analyze_rq4
+from revarq.application.analysis.v13_common import Confirmatory
+from revarq.application.analysis.v13_rq1 import analyze_rq1_v13
+from revarq.application.analysis.v13_rq2 import analyze_rq2_v13
+from revarq.application.analysis.v13_rq3 import analyze_rq3_v13
+from revarq.application.analysis.v13_rq4 import analyze_rq4_v13
+from revarq.application.analysis.v13_run import rq4_is_confirmatory, write_confirmatory
 from revarq.domain.errors import PermanentError, RevarqError
 from revarq.domain.inference.analysis_settings import AnalysisSettings
 from revarq.domain.models.analysis_input import AnalysisInput
@@ -25,6 +31,7 @@ from revarq.ports.run_logger import RunLogger
 from revarq.ports.statistical_tests import StatisticalTests
 from revarq.ports.study_analysis_source import StudyAnalysisSource
 from revarq.ports.study_statistics import StudyStatistics
+from revarq.ports.study_v13_source import StudyV13Source
 
 __all__ = ["Analyze", "StudySetup"]
 
@@ -39,6 +46,11 @@ class StudySetup:
     stats: StudyStatistics
     settings: AnalysisSettings = field(default_factory=AnalysisSettings)
     seed: int = 42
+    v13_source: StudyV13Source | None = None
+    legacy: bool = True
+    """``False`` no fluxo v1.3 (grade ``calendar``): as ``rq1`` a ``rq4`` do Plano 11 pedem tabelas
+    da medição por PR (``metricas_pr_sar``, ``metricas_modulo_janela``, ``pr_arestas``) que esse
+    fluxo não produz, então não rodam; as análises ``_v13`` rodam."""
 
     def context(self) -> AnalysisContext:
         return AnalysisContext(self.stats, self.settings, self.seed)
@@ -77,9 +89,15 @@ class Analyze:
         """Roda as análises do protocolo e depois as do piloto, cada uma isolada das outras."""
         pilot = self._pilot_data()
         reports: list[RqReport] = []
-        analyses = self._study_analyses(reports) + self._pilot_analyses(pilot)
+        confirmatory: list[Confirmatory] = []
+        analyses = (
+            self._study_analyses(reports)
+            + self._v13_analyses(confirmatory)
+            + self._pilot_analyses(pilot)
+        )
         failed = [name for name, run in analyses if not self._attempt(name, run)]
         self._write_gates(reports)
+        self._write_v13(confirmatory)
         if failed:
             raise PermanentError(f"analyses failed: {', '.join(failed)}")
 
@@ -108,6 +126,9 @@ class Analyze:
         study = self._study
         if study is None:
             return []
+        if not study.legacy:
+            self._logger.info("protocol analyses of the per-PR measurement skipped (v1.3 flow)")
+            return []
         charts, sink, context = self._charts, self._sink, study.context()
         loaded = _Loaded(study.source)
         return [
@@ -116,6 +137,39 @@ class Analyze:
             ("rq3", lambda: reports.append(analyze_rq3(loaded.get(), context, charts, sink))),
             ("rq4", lambda: reports.append(analyze_rq4(loaded.get(), context, charts, sink))),
         ]
+
+    def _v13_analyses(self, results: list[Confirmatory]) -> list[tuple[str, Callable[[], None]]]:
+        """RQ3 (C1) e RQ4 (C2) sobre as tabelas ``_v13``; sem elas (etapa não rodou) são puladas."""
+        study = self._study
+        source = None if study is None else study.v13_source
+        if study is None or source is None:
+            return []
+        data = source.load()
+        if not (data.module_pairs or data.repository_windows or data.repositories):
+            self._logger.info("v13 analyses skipped: run revarq-compute-study-metrics first")
+            return []
+        context, charts, sink = study.context(), self._charts, self._sink
+        return [
+            ("rq1_v13", lambda: analyze_rq1_v13(data, context, sink)),
+            ("rq2_v13", lambda: analyze_rq2_v13(data, context, sink)),
+            ("rq3_v13", lambda: results.append(analyze_rq3_v13(data, context, charts, sink))),
+            (
+                "rq4_v13",
+                lambda: results.append(
+                    analyze_rq4_v13(
+                        data, context, charts, sink, principal=rq4_is_confirmatory(data)
+                    )
+                ),
+            ),
+        ]
+
+    def _write_v13(self, results: list[Confirmatory]) -> None:
+        """Holm, rótulos e poder do que as análises v1.3 entregaram (nada, se nenhuma rodou)."""
+        study = self._study
+        source = None if study is None else study.v13_source
+        if not results or study is None or source is None:
+            return
+        write_confirmatory(source.load(), study.context(), results, self._sink)
 
     def _write_gates(self, reports: list[RqReport]) -> None:
         """Grava ``poder`` e ``confiabilidade_sar`` com o que as análises principais entregaram.
