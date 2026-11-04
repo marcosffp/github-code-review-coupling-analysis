@@ -7,7 +7,7 @@ from revarq.application.selection.candidate_structure import (
     production_lines,
 )
 from revarq.application.selection.structure_probe import PilotPullRequest, StructureProbe
-from revarq.domain.errors import ContractViolation, PermanentError
+from revarq.domain.errors import ConfigurationError, ContractViolation, PermanentError
 from revarq.domain.models.file_edge import FileEdge
 from revarq.domain.models.frozen_layout import FrozenLayout, FrozenModule
 from revarq.domain.models.language import Language
@@ -61,10 +61,11 @@ class _Extractor:
         self.seconds = seconds
         self.checkout = checkout
         self.fail = False
+        self.failure_message = "grimp crashed"
 
     def extract(self, root: Path, files: tuple[str, ...]) -> SnapshotExtraction:
         if self.fail:
-            raise PermanentError("grimp crashed")
+            raise PermanentError(self.failure_message)
         self.clock.advance(self.seconds[self.checkout.current])
         return SnapshotExtraction("grimp", (FileEdge("pkg/a/x.py", "pkg/b/z.py"),), ())
 
@@ -223,3 +224,47 @@ def test_production_loc_is_counted_on_the_last_snapshot_not_on_whatever_was_chec
     assert result.failure is None
     assert result.measures is not None
     assert result.measures.production_loc == 42  # 30 + 12 do último snapshot, não 7 do primeiro
+
+
+_EBADENGINE = (
+    "npx exited with 1: npm warn EBADENGINE Unsupported engine {\n"
+    "Your node version (25.6.1) is not supported by dependency-cruiser"
+)
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        _EBADENGINE,
+        "npx exited with 1: Your node version (25.6.1) is not supported",
+        "npx exited with 1: npm error code ENOTFOUND registry.npmjs.org",
+    ],
+)
+def test_a_toolchain_failure_aborts_instead_of_rejecting_the_candidate(
+    tmp_path: Path, message: str
+) -> None:
+    assessor, _, _, extractor = _assessor(tmp_path)
+    extractor.fail = True
+    extractor.failure_message = message
+
+    with pytest.raises(ConfigurationError, match="sem veredito"):
+        assessor.assess(_probe())
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "dependency-cruiser analysed no TypeScript files",
+        "invalid dependency-cruiser output: bad 'dependencies'",
+        "npx exited with 1: Error: Cannot parse src/a.ts: unexpected token",
+        "npx timed out after 600s",
+    ],
+)
+def test_a_legitimate_extraction_failure_is_still_a_rejection(tmp_path: Path, message: str) -> None:
+    assessor, _, _, extractor = _assessor(tmp_path)
+    extractor.fail = True
+    extractor.failure_message = message
+
+    assessment = assessor.assess(_probe())
+
+    assert (assessment.measures, assessment.failure) == (None, message)

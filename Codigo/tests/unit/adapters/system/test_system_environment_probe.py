@@ -69,3 +69,20 @@ def test_an_output_that_is_not_a_commit_hash_is_unknown(tmp_path: Path) -> None:
     runner = FakeCommandRunner([_ok("garbage\n"), _ok("v1\n")])
 
     assert _probe(runner, tmp_path).probe().code_hash == UNKNOWN
+
+
+def test_the_toolchain_versions_are_none_when_the_command_is_missing(tmp_path: Path) -> None:
+    runner = FakeCommandRunner(
+        [
+            _ok("v22.13.0\n"),
+            _ok("git version 2.45.0\n"),
+            ConfigurationError("x"),
+            PermanentError("y"),
+        ]
+    )
+    probe = _probe(runner, tmp_path)
+
+    assert probe.node_version() == "v22.13.0"
+    assert probe.git_version() == "git version 2.45.0"
+    assert probe.node_version() is None
+    assert probe.git_version() is None

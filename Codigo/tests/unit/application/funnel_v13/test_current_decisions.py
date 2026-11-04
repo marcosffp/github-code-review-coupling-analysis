@@ -33,6 +33,6 @@ def test_decisions_made_before_t7_stay_stored_but_are_not_the_current_ones() -> 
     )  # fmt: skip
     rows = [previous]
 
-    assert CRITERION_VERSION != "v1.3.0"  # a regra da idade mínima mudou a versão do critério
+    assert str(CRITERION_VERSION) != "v1.3.0"  # a regra da idade mínima mudou a versão do critério
     assert CurrentDecisionReader(_Reader(rows)).read_all() == []  # reavaliada, não herdada
     assert rows == [previous]  # e a decisão antiga continua rastreável

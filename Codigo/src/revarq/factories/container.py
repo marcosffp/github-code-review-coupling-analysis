@@ -151,6 +151,7 @@ from revarq.application.selection.intermediate_snapshots import (
 )
 from revarq.application.selection.selection_criteria import selection_criteria
 from revarq.application.selection.structure_measurer import StructureMeasurer
+from revarq.application.selection.toolchain_preflight import check_toolchain
 from revarq.application.snapshot_roster import SnapshotRosterReader
 from revarq.application.snapshot_source import SnapshotSource
 from revarq.application.stages.aggregate_coupling import AggregateCoupling, CouplingInputs
@@ -256,6 +257,7 @@ from revarq.ports.search_tally import SearchTally
 from revarq.ports.snapshot_extractor import SnapshotExtractor
 from revarq.ports.snapshot_source import WindowCommitSource
 from revarq.ports.storage import RecordReader, RecordWriter
+from revarq.ports.toolchain_probe import ToolchainProbe
 
 __all__ = ["CONSOLIDATED_SUFFIX", "FINAL_SUFFIX", "Container", "ContainerOverrides"]
 
@@ -325,6 +327,7 @@ class ContainerOverrides:
     structure_assessor: StructureAssessor | None = None
     pair_completer: PairCompleter | None = None
     accounts: Mapping[str, str] | None = None
+    toolchain: ToolchainProbe | None = None
 
 
 def _synchronized_reader[R](reader: RecordReader[R]) -> RecordReader[R]:
@@ -601,6 +604,7 @@ class Container:
     def _shuffled_walk(self) -> FunnelWalk:
         config = self._config
         grid = config.study.grid()  # a configuração é conferida antes dos tokens
+        self._check_toolchain()
         stores = WalkStores(
             decisions=self._writer(CANDIDATE_DECISION_SCHEMA),
             decision_reader=CurrentDecisionReader(self._reader(CANDIDATE_DECISION_SCHEMA)),
@@ -658,6 +662,17 @@ class Container:
                 items, members, salt, lambda record: record.repo_id.value
             )
         return split_round_robin
+
+    def _check_toolchain(self) -> None:
+        """Verificação prévia: sem ferramentas utilizáveis, nenhum candidato é avaliado.
+
+        Pulada quando o avaliador de estrutura foi trocado (testes) sem trocar a sonda.
+        """
+        overrides = self._overrides
+        if overrides.toolchain is None and overrides.structure_assessor is not None:
+            return
+        probe = overrides.toolchain or self._environment_probe_system
+        check_toolchain(probe, Language, self._config.extractors.dependency_cruiser_version)
 
     def _candidate_lists(self) -> CandidateLists:
         selection = self._config.selection
@@ -1302,19 +1317,20 @@ class Container:
         return CsvCollectionQcStore(self.paths.collection_qc(self._config.run.member))
 
     @cached_property
-    def _environment_probe(self) -> RunEnvironmentProbe:
+    def _environment_probe_system(self) -> SystemEnvironmentProbe:
         extractors = self._config.extractors
-        return _chosen(
-            self._overrides.environment,
-            lambda: SystemEnvironmentProbe(
-                self._runner,
-                code_root=Path(__file__).resolve().parent,
-                git_executable=extractors.git_executable,
-                node_executable="node",
-                dependency_cruiser_version=extractors.dependency_cruiser_version,
-                typescript_version=extractors.typescript_version,
-            ),
+        return SystemEnvironmentProbe(
+            self._runner,
+            code_root=Path(__file__).resolve().parent,
+            git_executable=extractors.git_executable,
+            node_executable="node",
+            dependency_cruiser_version=extractors.dependency_cruiser_version,
+            typescript_version=extractors.typescript_version,
         )
+
+    @cached_property
+    def _environment_probe(self) -> RunEnvironmentProbe:
+        return _chosen(self._overrides.environment, lambda: self._environment_probe_system)
 
     @cached_property
     def _files(self) -> MemberFiles:

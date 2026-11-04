@@ -4,6 +4,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from revarq.application.selection.structure_probe import PilotPullRequest, StructureProbe
+from revarq.application.selection.toolchain_failure import as_toolchain_failure
 from revarq.domain.errors import PermanentError
 from revarq.domain.models.language import Language
 from revarq.domain.models.repo_id import RepoId
@@ -44,7 +45,9 @@ class CandidateStructureAssessor:
 
     Um ``PermanentError`` de clone, layout ou extração vira ``StructureAssessment`` com ``failure``
     (o candidato reprova, não a execução). Um PR do piloto que não pôde ser comparado conta como
-    divergente. ``ConfigurationError`` e ``TransientError`` esgotado sobem para a etapa.
+    divergente. ``ConfigurationError`` e ``TransientError`` esgotado sobem para a etapa, e o
+    mesmo vale para o ``PermanentError`` que vem do ambiente (ver ``as_toolchain_failure``): falha
+    de ferramenta nunca é veredito, e o candidato fica sem registro para ser reavaliado.
     """
 
     def __init__(
@@ -66,6 +69,9 @@ class CandidateStructureAssessor:
         try:
             return self._measure(probe)
         except PermanentError as error:
+            environment = as_toolchain_failure(error)
+            if environment is not None:
+                raise environment from error
             return StructureAssessment(None, str(error))
 
     def _measure(self, probe: StructureProbe) -> StructureAssessment:

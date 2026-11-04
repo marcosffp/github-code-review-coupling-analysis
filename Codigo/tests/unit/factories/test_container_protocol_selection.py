@@ -180,6 +180,38 @@ def test_the_protocol_mode_needs_the_study_window_end(tmp_path: Path) -> None:
         container.select_repositories()
 
 
+class _Toolchain:
+    def __init__(self, node: str | None) -> None:
+        self.node = node
+
+    def node_version(self) -> str | None:
+        return self.node
+
+    def git_version(self) -> str | None:
+        return "git version 2.45.0"
+
+
+def test_an_unsupported_node_aborts_the_protocol_walk_before_any_candidate(
+    tmp_path: Path,
+) -> None:
+    search = _Search(1)
+    overrides = replace(_overrides(search), toolchain=_Toolchain("v25.6.1"))
+
+    with (
+        Container(_config(tmp_path), {}, overrides) as container,
+        pytest.raises(ConfigurationError, match=r"25\.6\.1"),
+    ):
+        container.select_repositories()
+    assert search.queries == 0
+
+
+def test_a_supported_node_lets_the_protocol_walk_start(tmp_path: Path) -> None:
+    overrides = replace(_overrides(_Search(1)), toolchain=_Toolchain("v24.1.0"))
+
+    with Container(_config(tmp_path), {}, overrides) as container:
+        assert isinstance(container.select_repositories(), FunnelWalk)
+
+
 def test_the_walk_selects_a_roster_for_the_configured_members(tmp_path: Path) -> None:
     config = _config(tmp_path, "target_approved = 4", run='members = ["P1", "ana", "bia"]')
     search = _Search(6)

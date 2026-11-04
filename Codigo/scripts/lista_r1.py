@@ -6,7 +6,8 @@ uso: lista_r1.py install <pasta-de-dados>   copia a lista do repositório para a
 
 A lista fica em Artefatos/lista_r1/. O arquivo é conferido por `sha256` (SHA256SUMS) e, depois que
 o programa a abre (o SQLite muda o arquivo), pelo `sha256` do conteúdo (CONTEUDO_SHA256): as linhas
-`repo_id,linguagem` em ordem. Sai com 2 se a lista não confere; nunca sobrescreve uma lista diferente.
+`repo_id,linguagem` em ordem. Sai com 2 se a lista não confere; nunca sobrescreve uma lista
+diferente.
 """
 
 import hashlib
@@ -16,6 +17,7 @@ import sys
 from pathlib import Path
 
 LIST_DATE = "2026-10-24"
+ARGUMENT_COUNT = 3  # programa, comando e pasta de dados
 OFFICIAL = Path(__file__).resolve().parents[2] / "Artefatos" / "lista_r1"
 SOURCE = OFFICIAL / f"lista_r1_{LIST_DATE}.sqlite"
 
@@ -38,7 +40,7 @@ def _file_sha256(path: Path) -> str:
 
 
 def content_sha256(path: Path) -> str:
-    """Hash das linhas ``repo_id,linguagem`` em ordem; não muda quando o SQLite reescreve o arquivo."""
+    """Hash das linhas ``repo_id,linguagem`` em ordem; não muda se o SQLite reescreve o arquivo."""
     connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
     try:
         rows = connection.execute(
@@ -88,7 +90,7 @@ def check(data_dir: Path) -> None:
 
 
 def main(argv: list[str]) -> None:
-    if len(argv) != 3 or argv[1] not in {"install", "check"}:
+    if len(argv) != ARGUMENT_COUNT or argv[1] not in {"install", "check"}:
         _fail("usage: lista_r1.py install|check <data-dir>")
     {"install": install, "check": check}[argv[1]](Path(argv[2]))
 
