@@ -1,6 +1,0 @@
-modelo,termo,coeficiente,erro_padrao,erro_padrao_classico,ic95_baixo,ic95_alto,p,n,n_repos,n_modulos,variancia_repo,variancia_modulo,variancia_residual,status,mensagem,classe
-janelas_60_dias,sar_encolhido,0.181024,0.121272,,-0.0566652,0.418712,0.135514,1577,29,379,0.0235557,0.0369646,0.0313254,ok,,exploratoria
-minimo_2_prs,sar_encolhido,0.0975961,0.0483247,,0.00288143,0.192311,0.0434259,2871,29,453,0.00153544,0.00154857,0.0139895,singular,random-effect variance on the boundary,exploratoria
-minimo_5_prs,sar_encolhido,0.00168409,0.0503864,,-0.0970714,0.10044,0.973337,1002,29,198,0.000507655,0.00157056,0.00671852,singular,random-effect variance on the boundary,exploratoria
-defasagem_1_janela,sar_encolhido,,,,,,,1938,29,355,,,,not_converged,optimizer did not converge,exploratoria
-sem_tres_maiores_crescimentos,sar_encolhido,0.0567012,0.0426682,,-0.0269269,0.140329,0.183885,1888,29,347,0.00089377,0.000778273,0.00801955,singular,random-effect variance on the boundary,exploratoria

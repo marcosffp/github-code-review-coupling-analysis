@@ -1,3 +1,0 @@
-modelo,termo,coeficiente,erro_padrao,erro_padrao_classico,ic95_baixo,ic95_alto,p,n,n_repos,n_modulos,variancia_repo,variancia_modulo,variancia_residual,status,mensagem,classe,efeito_padronizado,efeito_ic_baixo,efeito_ic_alto,bootstrap_estimativa_ols,bootstrap_dp,bootstrap_ic_baixo,bootstrap_ic_alto,bootstrap_validas,bootstrap_status
-principal,intercept,0.00443113,0.0270738,,-0.0486326,0.0574949,0.869992,1891,29,348,0.00128582,0.00200085,0.0101252,singular,random-effect variance on the boundary,principal,,,,,,,,,
-principal,sar_encolhido,0.0690903,0.0488385,,-0.0266315,0.164812,0.157166,1891,29,348,0.00128582,0.00200085,0.0101252,singular,random-effect variance on the boundary,principal,0.0398978,-0.0153789,0.0951745,0.0431783,0.0575736,-0.0640483,0.157989,2000,ok
