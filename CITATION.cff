@@ -1,31 +1,27 @@
-cff-version: 1.0.1
+cff-version: 1.2.0
 message: Please cite this software using these metadata.
-title: 
+title: "Revisão de código e acoplamento entre módulos"
 authors:
-  - family-names: 
-    given-names: 
-  - family-names: 
-    given-names: 
-  - family-names: 
-    given-names: 
-  - family-names: 
-    given-names: 
-  - family-names: 
-    given-names: 
-  - family-names: 
-    given-names:
-  - name-suffix: Professor
-    affiliation: PUC Minas
-    family-names: 
-    given-names: 
-  - name-suffix: Professor
-    affiliation: PUC Minas
-    family-names: 
-    given-names: 
+  - family-names: Alvim
+    given-names: Bernardo
+  - family-names: Figueiredo
+    given-names: Carlos
+  - family-names: Alvarenga
+    given-names: Gabriela
+  - family-names: Vieira
+    given-names: Guilherme
+  - family-names: Alberto
+    given-names: Marcos
+  - family-names: Araujo
+    given-names: Mateus
+  - family-names: Moura
+    given-names: Rafael
 keywords:
-  - 
-  - 
-repository-code: 
+  - revisão de código
+  - acoplamento entre módulos
+  - engenharia de software empírica
+  - mineração de repositórios
+repository-code: "https://github.com/ICEI-PUC-Minas-PPLES-TI/plf-es-2026-2-ti6-8508100-revisao-arquitetural"
 license: CC-BY-4.0
 version: 1.0.0
-date-released: 2022-07-14
+date-released: 2026-11-03

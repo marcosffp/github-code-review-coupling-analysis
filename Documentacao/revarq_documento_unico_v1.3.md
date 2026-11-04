@@ -392,7 +392,7 @@ Esta é a fonte oficial das RQs e hipóteses. **Hipótese de pesquisa** (o que s
 
 **Estimando de C1 e C2: intra-repositório.** O SAR residual é centrado em cada repositório (efeito fixo na regressão do PR), então as hipóteses H3 e H4 falam de **mais revisão do que o habitual naquele projeto**, não de repositórios que revisam mais do que outros. A comparação entre repositórios é a RQ1-A.
 
-**Correspondência com o GQM** (`Artefatos/TI_GQM_atualizado(1).docx`; o GQM precisa de nova versão, H-10):
+**Correspondência com o GQM** (`Artefatos/TI_GQM_atualizado(1).docx`; o GQM foi atualizado em 04/11/2026, H-10):
 
 | GQM | v1.3 | O que mudou |
 |---|---|---|
@@ -703,7 +703,7 @@ Nenhuma é presumida. Sem resposta até 21/10, vale a v1.2 atual.
 | **H-7** | Autorizar **L-primeiro** (coletar PRs só de quem passou na estrutura) como contingência | reduz coletas completas, mas **faz a amostra da RQ1 depender do resultado estrutural** | não usar; vale H-6 |
 | **H-8** | Antecipar congelamento e início (coleta incremental com complemento em 24/10) | até +7 dias; exige código novo (marca-d'água por repositório) | início em 24/10 |
 | **H-9** | Aceitar C-01 e C-02 (operacionalização de RQ3 e RQ4, abaixo) | métricas RQ3/RQ4 congelam | permanece a operacionalização da v1.1 (ΔI degenerado) |
-| **H-10** | Nova versão do GQM alinhada a este documento (RQs e hipóteses de 6.1; a tabela de correspondência já está em 6.1) | evita GQM desatualizado | relatório final bloqueado |
+| **H-10** | Nova versão do GQM alinhada a este documento (RQs e hipóteses de 6.1; a tabela de correspondência já está em 6.1). **Atendida em 04/11/2026**: o GQM foi atualizado com as RQs, hipóteses, métricas e testes da coleta oficial | evita GQM desatualizado | relatório final bloqueado |
 | **H-11** | Aprovar os pesos do SAR e as justificativas (6.3): comentários 0,30 · abrangência 0,30 · revisores 0,25 · iterações 0,15 | o SAR congela com esses pesos; a média simples vira sensibilidade | vale a média simples (0,25 cada) |
 | **H-12** | Aprovar a revisão das RQs e hipóteses (C-11 a C-19): RQ1 em D e A, RQ2 em A e D, H3 com direção justificada e `log(PRs do módulo)`, `N_eff` do delineamento, contemporânea e `g_k` na RQ4 | 6.1, 6.3 e 7.1 valem como estão; congelam com o `revarq.toml` | vale a 6.1/7.1 anteriores (sem as sensibilidades e com a regra de poder por nº de repositórios) |
 
@@ -806,7 +806,7 @@ Janelas (13 × 90 dias + 41), contrato de persistência, orçamento por conta, t
 | P-2 | *Wild cluster bootstrap* para a RQ4 com < 50 repositórios (hoje só o OLS agrupado ao lado) | código |
 | P-3 | Sensibilidades pós-coleta de 7.3 e das linhas RQ1 (arquivados, templates, rodada, `DR_todos`, AR(1), SAR encolhido e ranks por repositório na RQ4, `sar_igual` nas RQ3/RQ4) | código |
 | P-4 | Concentração dos fatores brutos por PR (hoje a RQ1-D lê `1 − DR`) | código |
-| P-5 | Nova versão do GQM (H-10) e do README raiz, ainda com as RQs do piloto | documento |
+| P-5 | ~~Nova versão do GQM (H-10) e do README raiz, ainda com as RQs do piloto~~ **Atendida em 04/11/2026**: GQM e README raiz atualizados | documento |
 | P-6 | Aprovação de H-12 antes do congelamento de 21/10 | decisão humana |
 | P-7 | Confirmar que o limiar 0,20 do MDE de C2 (2 × SESOI) e a guarda de prevalência de C1 (10–90%, 10 eventos/parâmetro) são os desejados | decisão humana |
 

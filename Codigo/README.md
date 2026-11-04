@@ -4,11 +4,11 @@ Pipeline de coleta e análise do estudo "atividade de revisão de código × aco
 
 Cada etapa é um comando (`revarq-*`). As etapas só se comunicam por arquivos CSV, e rodar uma etapa de novo é seguro: ela retoma de onde parou e não duplica linhas.
 
-A definição do estudo do piloto (critérios C1 a C12, janelas, contrato de dados e decisões D1 a D8) está em [`../Artefatos/plano_piloto.md`](../Artefatos/plano_piloto.md). Estas páginas descrevem o que o código faz hoje, que já inclui as correções da coleta (Plano 9), a medição nova (Plano 10), o SAR e a análise do protocolo (Plano 11) e a seleção do protocolo (Plano 12). **Para quem vai coletar: comece por [`docs/mudancas_da_coleta.md`](docs/mudancas_da_coleta.md)**, que resume o que mudou em relação ao piloto, como começar uma pasta de dados nova e o que ainda não está pronto.
+A definição do estudo (RQs, hipóteses, métricas, janelas, critérios e decisões) está em [`../Documentacao/revarq_documento_unico_v1.3.md`](../Documentacao/revarq_documento_unico_v1.3.md). Estas páginas descrevem o que o código faz hoje, que já inclui as correções da coleta (Plano 9), a medição nova (Plano 10), o SAR e a análise do protocolo (Plano 11) e a seleção do protocolo (Plano 12). **Para quem vai coletar: comece por [`docs/mudancas_da_coleta.md`](docs/mudancas_da_coleta.md)**, que resume o que mudou em relação ao piloto, como começar uma pasta de dados nova e o que ainda não está pronto.
 
 ## Estado do projeto
 
-> **O piloto (a primeira coleta, agora tratada como exploratória) foi executado sobre dados reais do GitHub com a versão antiga do pipeline.** Os dados dele, as métricas (`dados/metricas/`), as tabelas de análise (`dados/analise/`), os gráficos (`dados/graficos/`) e os logs de validação (`dados/logs/`) estão versionados no repositório. O piloto cobre 46 repositórios e 920 PRs (uma amostra de PRs elegíveis por repositório, com Java incluído); o formato novo **não lê** esses arquivos, e a coleta corrigida, a medição nova e a análise nova ainda não foram executadas contra o GitHub real nem sobre clones reais (a análise nova só foi exercitada com dados sintéticos); as respostas a RQ1 a RQ4 estão em [`../Artefatos/respostas_rqs.md`](../Artefatos/respostas_rqs.md), e a forma de ler cada tabela está em [`docs/analise.md`](docs/analise.md). Os arquivos versionados do piloto em `dados/analise/` e `dados/graficos/` têm os nomes antigos (`rq1_*.csv` a `rq4_*.csv`, sem o prefixo `piloto_` que o pipeline atual usa). Os arquivos de arestas do piloto (ver "Dados do piloto") só servem para consulta. Ao rodar o pipeline com outros repositórios, use outra pasta de dados e leia os arquivos em `logs/`.
+> **Estado atual.** A coleta oficial (1.000 repositórios, sete integrantes) foi concluída e consolidada em 03/11/2026; os resultados estão em [`../Artefatos/relatorio_final_rqs.md`](../Artefatos/relatorio_final_rqs.md). O piloto (46 repositórios, 920 PRs) usou a versão antiga do pipeline, é apenas exploratório e **foi removido do repositório** (continua no histórico do git); o formato atual não lê os arquivos dele. A forma de ler cada tabela de análise está em [`docs/analise.md`](docs/analise.md). Ao rodar o pipeline com outros repositórios, use outra pasta de dados e leia os arquivos em `logs/`.
 
 ## Requisitos
 
@@ -375,28 +375,6 @@ Codigo/
 - [Etapas](docs/etapas.md): o que cada uma das 11 etapas e as seis da medição nova lê, escreve e decide, e a ordem de execução.
 - [Resiliência](docs/resiliencia.md): cadeia HTTP, checkpoint por unidade e por PR, controle de qualidade, `--force`, `--only` e o que fazer quando algo cai.
 - [Coleta em grupo](docs/coleta_em_grupo.md): o que o funil grava de cada PR, uma pista por token, `jobs = 0`, partição entre máquinas (`own_partition`), `scripts/coletar.sh` e espera por queda de rede.
-- [Pendências da próxima etapa](docs/pendencias_proxima_etapa.md): o que ficou para o teste do fluxo inteiro (lote maior, congelamento, TypeScript, máquinas reais, métricas v1.3).
-- [Auditoria do funil](docs/auditoria_funil.md): a revisão completa do funil v1.3, o que foi conferido contra a API real, os defeitos achados e corrigidos e as pendências que dependem de decisão.
 - [Análise](docs/analise.md): como rodar e ler as tabelas e os gráficos das análises do protocolo (população, `classe`, `status`, poder, atenuação, bootstrap e a escala do efeito) e as do piloto, exploratórias.
 - [Extratores](docs/extratores.md): instalação e uso do dependency-cruiser e do grimp, a extração local ao diff e a resolução de imports do TypeScript.
 - [Docker](docs/docker.md): contêiner opcional com todas as ferramentas.
-
-## Dados do piloto
-
-Os arquivos de arestas **do piloto** (`arestas_P*.csv` e `arestas_consolidado.csv`) são grandes
-demais para o GitHub e estão no Dropbox, compactados em `.csv.gz`. São dados exploratórios e o formato novo não os lê:
-
-**Download:** https://www.dropbox.com/scl/fo/xdiinjznexdbueytou4x6/AFc6Y54xihlkGseMVa2oJbw?rlkey=rrgv204etenf9rija3mjzqkh7&st=74s5ez0n&dl=0
-
-### Como usar
-
-1. Baixe os arquivos do link acima para uma pasta local.
-2. Confira a integridade (opcional, dentro da pasta dos `.gz`):
-```bash
-   sha256sum -c SHA256SUMS.txt
-```
-3. Descompacte para `dados/dados/`:
-```bash
-   gunzip -k arestas_*.csv.gz
-   mv arestas_*.csv dados/dados/
-```

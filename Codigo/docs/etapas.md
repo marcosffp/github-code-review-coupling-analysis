@@ -199,16 +199,11 @@ Procedimento (funil v1.3, `revarq_documento_unico_v1.3.md`), sempre nesta ordem:
 
 **Partição por hash.** Com `[selection] split = "hash"` e `partition_salt = "<sal>"` (obrigatório, diferente do sal da ordem e da atribuição de pista), cada aprovado vai para `members[SHA-256(sal | repo_id) mod nº de integrantes]` (documento v1.3, seção 8.1). A fatia de um repositório não depende dos outros: ampliar a lista não muda quem já foi atribuído, a união das fatias é a lista e a interseção é vazia. O padrão continua `round_robin`.
 
-**Disjunção dos 46 antigos.** `Artefatos/repos_antigos.csv` (colunas `repo_id` e `linguagem`) lista os titulares do piloto. Para regerá-lo a partir dos dados do piloto, na raiz do repositório:
-
-```bash
-(echo repo_id,linguagem; for f in dados/dados/repos_P*.csv; do awk -F, '$9=="titular"{print $1","$3}' "$f"; done | sort -u) > Artefatos/repos_antigos.csv
-```
+**Disjunção dos 46 antigos.** `Artefatos/repos_antigos.csv` (colunas `repo_id` e `linguagem`) lista os titulares do piloto e é lido por `excluded_repos_file`. O arquivo está versionado; os dados do piloto de onde ele saiu foram removidos do repositório e continuam no histórico do git.
 
 ### Desvios registrados do documento v1.3
 
-O que o código faz de diferente do texto aprovado, aceito e registrado aqui (a auditoria completa
-está em [auditoria_regressao_v13.md](auditoria_regressao_v13.md)):
+O que o código faz de diferente do texto aprovado, aceito e registrado aqui:
 
 - **S2 em TypeScript.** A cobertura de parse conta como total, porque o dependency-cruiser não
   informa leitura por arquivo; só o corte de arestas não resolvidas filtra (veja a medição acima).
@@ -223,8 +218,7 @@ está em [auditoria_regressao_v13.md](auditoria_regressao_v13.md)):
   chave, então uma queda no meio refaz a unidade sem decisão sem eventos nem linha repetida.
 - **Lote do percurso.** O percurso espera o lote inteiro; um repositório gigante no fim segura as
   outras pistas. Não foi alterado: aumentar o lote além do que falta avaliaria candidatos fora do
-  prefixo e tiraria a igualdade de decisões entre 1 e N pistas. Medir no lote curto real
-  (`pendencias_proxima_etapa.md`, item 1).
+  prefixo e tiraria a igualdade de decisões entre 1 e N pistas. Medir no lote curto real.
 
 ## Etapa 2: coletar as releases
 

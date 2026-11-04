@@ -1,8 +1,8 @@
 # Coleta oficial em grupo: o que cada pessoa faz
 
-Este arquivo é o roteiro da coleta oficial do estudo (documento `revarq_documento_unico_v1.3.md`, na raiz do repositório). Ele vale para **as sete pessoas que vão minerar** e para qualquer **assistente de IA** que uma delas use (veja a seção 9). Siga na ordem e **não improvise**: o resultado só é válido se todo mundo rodar a mesma versão do código, a mesma configuração e a mesma lista de candidatos.
+Este arquivo é o roteiro da coleta oficial do estudo (documento `Documentacao/revarq_documento_unico_v1.3.md`). Ele vale para **as sete pessoas que vão minerar** e para qualquer **assistente de IA** que uma delas use (veja a seção 9). Siga na ordem e **não improvise**: o resultado só é válido se todo mundo rodar a mesma versão do código, a mesma configuração e a mesma lista de candidatos.
 
-> **Tudo o que está aqui foi testado numa simulação** com 6 e com 7 integrantes (os 7 códigos, cada um com a sua pasta de dados e a sua conta, na mesma máquina, com 5 repositórios de 1000 a 1100 estrelas), não na coleta de verdade. A coleta em escala (milhares de repositórios, horas de execução) ainda não foi feita por ninguém; o primeiro dia é de observação (seção 7).
+> **Estado.** A coleta oficial foi executada pelos sete integrantes e consolidada em 03/11/2026 (1.000 repositórios no prefixo global). Este roteiro é o que foi seguido e fica como registro e como guia para repetir a coleta; os resultados estão em `Artefatos/relatorio_final_rqs.md`.
 
 > **O que é "aprovado" (coleta v1.3.4, meta na RQ4).** Na coleta, **aprovado = elegível à RQ4**, e não mais só à RQ1. A RQ4 exige tudo o que a RQ3 e a RQ1 exigem, então os mesmos 1.000 repositórios valem para as **RQ1, RQ3 e RQ4**; a RQ2 só vale dentro deles, quando o repositório também é elegível a ela (`candidatos_decisao` guarda as quatro decisões de cada candidato). A meta de 1.000 e os 179 por máquina contam esses aprovados. A RQ4 é bem mais rara que a RQ1, então são avaliados **muito mais candidatos** (estimativa: cerca de 65 mil da lista, uns 40%, contra cerca de 5 mil antes) e a coleta dura mais. Os critérios, a semente, a lista e o hash da configuração **não mudaram**. O `revarq.v13.toml` traz agora `walk_batch_floor = 100` (lote mínimo do percurso, operacional, fora do hash): mantenha-o. Como a mudança é só de onde a coleta para, **use uma pasta de dados nova**: dados da coleta anterior (que parava na RQ1) não valem como amostra desta.
 
@@ -53,7 +53,6 @@ O estudo é medido **como estava no corte** (2026-10-24 00:00 UTC): só entram P
 
 - **O complemento é obrigatório.** O `fechar.sh` (Marcos) **recusa** o arquivo de quem não o rodou, dizendo quem foi.
 - `medir.sh`, `fechar.sh` e `complementar.sh` **só rodam depois do corte**, porque dependem do snapshot do corte.
-- O que ainda não foi medido em escala: o tempo do complemento. Ele refaz a medição de estrutura dos candidatos que chegaram a essa etapa (trabalho local, sem API), e isso pode levar horas por máquina.
 
 ### O que cada máquina precisa
 

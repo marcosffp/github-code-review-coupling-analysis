@@ -1,5 +1,7 @@
 # Mudanças da coleta
 
+> **Atualização (03/11/2026).** A coleta oficial já foi executada contra o GitHub real e consolidada. As ressalvas abaixo de que algo "ainda não foi executado" descrevem o estado de outubro, antes da coleta, e ficam como registro do que foi planejado e verificado em teste.
+
 > **Coleta do documento v1.3.** Esta página descreve a coleta corrigida do protocolo v2 (releases, grade de 30 dias). O fluxo da coleta v1.3 (funil, 15 snapshots de 90 dias, métricas e análises `_v13`, configuração congelada em `revarq.v13.toml`) está no [README](../README.md#fluxo-da-coleta-do-documento-v13) e em [etapas](etapas.md); `scripts/run_pipeline.sh` não é o caminho dele.
 
 Esta é a página para o grupo: o que a coleta corrigida (Plano 9) muda em relação ao piloto, o que a medição nova (Plano 10: janelas fixas, módulo congelado e respostas de acoplamento por PR) acrescenta e em que ordem rodar, o que o Plano 11 mudou nas métricas e na análise (SAR por ranks, tabelas novas, RQ1 a RQ4 do protocolo), como começar uma coleta nova, o que fazer com o rate limit e com os tokens, o que o grupo ainda precisa decidir e o que ainda **não** está pronto. As siglas L1 a L30 e D1 a D9 são as lições e as decisões do protocolo da nova coleta. Voltar para o [README](../README.md). Os detalhes de cada etapa estão em [etapas](etapas.md).

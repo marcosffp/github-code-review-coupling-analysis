@@ -38,7 +38,7 @@ As demais chaves seguem o `revarq.example.toml`, cujo `storage.adapter` padrão 
 
 ## Rodar
 
-> **Atenção:** as etapas 1, 2 e 4 consomem o rate limit dos seus tokens e as etapas 3 a 7 clonam repositórios. A coleta corrigida (censo, texto dos comentários, SQLite) ainda não foi executada contra o GitHub real. Teste antes com `--only`. Use uma pasta de dados nova e vazia: os dados do piloto não são lidos pelo formato novo (veja [mudanças da coleta](mudancas_da_coleta.md)).
+> **Atenção:** as etapas 1, 2 e 4 consomem o rate limit dos seus tokens e as etapas 3 a 7 clonam repositórios. Teste antes com `--only`. Use uma pasta de dados nova e vazia: os dados do piloto não são lidos pelo formato novo (veja [mudanças da coleta](mudancas_da_coleta.md)).
 
 Passe os tokens por variável de ambiente (nunca grave em arquivo ou na imagem), monte o `revarq.toml` e uma pasta de dados. `GITHUB_TOKENS` sem valor (`-e GITHUB_TOKENS`) copia o valor do seu ambiente:
 
