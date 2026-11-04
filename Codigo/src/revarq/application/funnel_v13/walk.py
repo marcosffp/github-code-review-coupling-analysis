@@ -258,7 +258,10 @@ class FunnelWalk:
 
     def _work(self, repo: RepoId, language: Language, position: int, *, attempts: int) -> None:
         verdict = self._evaluate(repo, language)
-        self._guard.observe(_technical_class(verdict))
+        # o passe final só reavalia o que já falhou: contar essas falhas esperadas no fail-fast
+        # seria abortar a etapa por uma rajada que não é um defeito novo
+        if attempts == 1:
+            self._guard.observe(_technical_class(verdict))
         rq1, failed = verdict.decisions[Rq.RQ1]
         record = FunnelDecisionRecord(
             repo,
