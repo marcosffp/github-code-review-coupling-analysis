@@ -15,9 +15,15 @@ from __future__ import annotations
 
 import argparse
 import logging
+import platform
+import re
+import shutil
 import subprocess
 import sys
+import tarfile
+import tempfile
 from pathlib import Path
+from urllib.request import urlopen
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PAPER_DIR = REPO_ROOT / "Artefatos" / "artigo"
@@ -61,13 +67,48 @@ def _import_pytinytex():
     return pytinytex
 
 
+def _download_tinytex_linux_xz(target: Path) -> None:
+    """Alternativa para Linux: os releases recentes do TinyTeX só trazem ``.tar.xz``.
+
+    O PyTinyTeX 0.5.1 só reconhece ``.tar.gz``/``.tgz``/``.zip`` e falha com "Can't handle
+    your platform"; aqui baixamos o ``.tar.xz`` da arquitetura certa direto do GitHub.
+    """
+    arch = "arm64" if platform.machine().lower() in ("aarch64", "arm64") else "x86_64"
+    base = "https://github.com/rstudio/tinytex-releases/releases"
+    with urlopen(f"{base}/latest") as resp:
+        tag = resp.url.rstrip("/").split("/")[-1]
+    with urlopen(f"{base}/expanded_assets/{tag}") as resp:
+        html = resp.read().decode("utf-8")
+    pattern = rf"/rstudio/tinytex-releases/releases/download/[^\"]*/TinyTeX-1-linux-{arch}-[^\"]*\.tar\.xz"
+    found = re.search(pattern, html)
+    if not found:
+        sys.exit(f"Nenhum TinyTeX .tar.xz para linux-{arch} em {tag}.")
+    url = "https://github.com" + found.group(0)
+    LOG.info("baixando %s", url)
+    with tempfile.TemporaryDirectory() as tmp:
+        archive = Path(tmp) / "tinytex.tar.xz"
+        with urlopen(url) as resp, archive.open("wb") as out:
+            shutil.copyfileobj(resp, out)
+        with tarfile.open(archive, "r:xz") as tf:
+            tf.extractall(tmp, filter="data")
+        extracted = next(Path(tmp).glob(".TinyTeX"), None) or Path(tmp) / "TinyTeX"
+        target.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(extracted, target, dirs_exist_ok=True)
+
+
 def ensure_tinytex(pytinytex) -> None:
     """Garante o TinyTeX instalado (baixa na primeira vez)."""
     try:
         pytinytex.ensure_tinytex_installed()
     except RuntimeError:
         LOG.info("TinyTeX não encontrado; baixando (só na primeira vez, ~100 MB)...")
-        pytinytex.download_tinytex(variation=1)
+        try:
+            pytinytex.download_tinytex(variation=1)
+        except RuntimeError as exc:
+            if not sys.platform.startswith("linux"):
+                raise
+            LOG.info("PyTinyTeX não achou o pacote (%s); tentando o .tar.xz", exc)
+            _download_tinytex_linux_xz(Path.home() / ".pytinytex")
         pytinytex.ensure_tinytex_installed()
     LOG.info("TinyTeX: %s", pytinytex.get_tinytex_path())
 
