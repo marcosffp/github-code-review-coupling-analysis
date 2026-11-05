@@ -35,10 +35,14 @@ TL_PACKAGES = (
     "float",
     "geometry",
     "graphics",
+    "grfext",
     "helvetic",
+    "microtype",
+    "pgf",  # TikZ: as figuras do artigo são desenhadas no próprio main.tex
     "psnfss",
     "titlesec",
     "times",
+    "tools",  # tabularx
     "url",
 )
 AUX_SUFFIXES = (".aux", ".bbl", ".blg", ".log", ".out", ".toc", ".lof", ".lot", ".pdf")

@@ -1,7 +1,10 @@
 % Referências do trabalho. Entradas marcadas com "base" serviram de embasamento da pesquisa e
 % podem não estar citadas no texto (o BibTeX só lista o que é citado com \cite).
-% Conferir antes da entrega: bacchelli:13, mcintosh:14 e benjamini:95 foram digitadas de
-% memória; olewicki:24 (autores) e desilva:23 (demais autores) vieram incompletas da lista.
+% Conferência (05/11/2026): título, autores, veículo, páginas e DOI das entradas citadas foram
+% conferidos no Crossref. Corrigidos: paixao:21 (DOI), thongtanunam:21 (ano, volume e páginas),
+% li:23 (DOI), fregnan:22 (número), capilla:24 (autores e volume), bochicchio:25 (autores e
+% volume), mcintosh:14 e bacchelli:13 (título completo, páginas e DOI), wan:23 (páginas).
+% Ainda incompletas (não citadas no texto): olewicki:24 (autores) e desilva:23 (demais autores).
 
 %% ---------- Revisão de código ----------
 
@@ -9,16 +12,31 @@
   author    = {Alberto Bacchelli and Christian Bird},
   title     = {Expectations, outcomes, and challenges of modern code review},
   booktitle = {Proceedings of the 35th International Conference on Software Engineering (ICSE)},
+  pages     = {712--721},
   year      = {2013},
-  publisher = {IEEE}
+  publisher = {IEEE},
+  doi       = {10.1109/ICSE.2013.6606617}
 }
 
 @inproceedings{mcintosh:14,
   author    = {Shane McIntosh and Yasutaka Kamei and Bram Adams and Ahmed E. Hassan},
-  title     = {The impact of code review coverage and code review participation on software quality},
+  title     = {The impact of code review coverage and code review participation on software quality: a case study of the {Qt}, {VTK}, and {ITK} projects},
   booktitle = {Proceedings of the 11th Working Conference on Mining Software Repositories (MSR)},
+  pages     = {192--201},
   year      = {2014},
-  publisher = {ACM}
+  publisher = {ACM},
+  doi       = {10.1145/2597073.2597076}
+}
+
+@article{mcintosh:16,
+  author  = {Shane McIntosh and Yasutaka Kamei and Bram Adams and Ahmed E. Hassan},
+  title   = {An empirical study of the impact of modern code review practices on software quality},
+  journal = {Empirical Software Engineering},
+  volume  = {21},
+  number  = {5},
+  pages   = {2146--2189},
+  year    = {2016},
+  doi     = {10.1007/s10664-015-9381-9}
 }
 
 @article{khatami:24,
@@ -43,11 +61,14 @@
   doi     = {10.1007/s10664-024-10560-7}
 }
 
-@article{thongtanunam:20,
+@article{thongtanunam:21,
   author  = {Thongtanunam, Patanamon and Hassan, Ahmed E.},
   title   = {Review dynamics and their impact on software quality},
   journal = {IEEE Transactions on Software Engineering},
-  year    = {2020},
+  volume  = {47},
+  number  = {12},
+  pages   = {2698--2712},
+  year    = {2021},
   doi     = {10.1109/TSE.2020.2964660}
 }
 
@@ -56,6 +77,7 @@
   title   = {The evolution of the code during review: an investigation on review changes},
   journal = {Empirical Software Engineering},
   volume  = {27},
+  number  = {7},
   pages   = {177},
   year    = {2022},
   doi     = {10.1007/s10664-022-10205-7}
@@ -143,7 +165,17 @@
   number  = {5},
   pages   = {1041--1059},
   year    = {2021},
-  doi     = {10.1109/TSE.2019.2892900}
+  doi     = {10.1109/TSE.2019.2912113}
+}
+
+@inproceedings{uchoa:20,
+  author    = {Uch{\^o}a, Anderson and Barbosa, Caio and Oizumi, Willian and Blen{\'\i}lio, P{\'u}blio and Lima, Rafael and Garcia, Alessandro and Bezerra, Carla},
+  title     = {How does modern code review impact software design degradation? {An} in-depth empirical study},
+  booktitle = {Proceedings of the 36th IEEE International Conference on Software Maintenance and Evolution (ICSME)},
+  pages     = {511--522},
+  year      = {2020},
+  publisher = {IEEE},
+  doi       = {10.1109/ICSME46990.2020.00055}
 }
 
 @inproceedings{barbosa:23,
@@ -152,15 +184,17 @@
   booktitle = {Proceedings of the 17th ACM/IEEE International Symposium on Empirical Software Engineering and Measurement (ESEM)},
   pages     = {1--12},
   year      = {2023},
+  publisher = {IEEE},
   doi       = {10.1109/ESEM56168.2023.10304805}
 }
 
 @inproceedings{uchoa:21,
-  author    = {Uch{\^o}a, Anderson G. and Barbosa, Caio and Coutinho, Daniel and Oizumi, Willian and Assun{\c{c}}{\~a}o, Wesley K. G. and Vergilio, Silvia Regina and Pereira, Juliana Alves and Oliveira, Anderson and Garcia, Alessandro F.},
+  author    = {Uch{\^o}a, Anderson and Barbosa, Caio and Coutinho, Daniel and Oizumi, Willian and Assun{\c{c}}{\~a}o, Wesley K. G. and Vergilio, Silvia Regina and Pereira, Juliana Alves and Oliveira, Anderson and Garcia, Alessandro},
   title     = {Predicting design impactful changes in modern code review: a large-scale empirical study},
   booktitle = {Proceedings of the 18th IEEE/ACM International Conference on Mining Software Repositories (MSR)},
   pages     = {471--482},
   year      = {2021},
+  publisher = {IEEE},
   doi       = {10.1109/MSR52588.2021.00059}
 }
 
@@ -171,20 +205,20 @@
   volume  = {164},
   pages   = {107319},
   year    = {2023},
-  doi     = {10.1016/j.infsof.2022.107319}
+  doi     = {10.1016/j.infsof.2023.107319}
 }
 
 @inproceedings{li:22,
   author    = {Li, Ruiyin and Soliman, Mohamed and Liang, Peng and Avgeriou, Paris},
   title     = {Symptoms of architecture erosion in code reviews: a study of two {OpenStack} projects},
-  booktitle = {2022 IEEE 19th International Conference on Software Architecture (ICSA)},
+  booktitle = {Proceedings of the 19th IEEE International Conference on Software Architecture (ICSA)},
   pages     = {24--35},
   year      = {2022},
   publisher = {IEEE},
   doi       = {10.1109/ICSA53651.2022.00011}
 }
 
-%% ---------- Acoplamento, instabilidade e arquitetura ----------
+%% ---------- Acoplamento, instabilidade, erosão e evolução ----------
 
 @book{martin:03,
   author    = {Martin, Robert C.},
@@ -192,6 +226,28 @@
   publisher = {Prentice Hall},
   address   = {Upper Saddle River, NJ},
   year      = {2003}
+}
+
+@article{lehman:80,
+  author  = {Lehman, Meir M.},
+  title   = {Programs, life cycles, and laws of software evolution},
+  journal = {Proceedings of the IEEE},
+  volume  = {68},
+  number  = {9},
+  pages   = {1060--1076},
+  year    = {1980},
+  doi     = {10.1109/PROC.1980.11805}
+}
+
+@article{desilva:12,
+  author  = {de Silva, Lakshitha and Balasubramaniam, Dharini},
+  title   = {Controlling software architecture erosion: a survey},
+  journal = {Journal of Systems and Software},
+  volume  = {85},
+  number  = {1},
+  pages   = {132--151},
+  year    = {2012},
+  doi     = {10.1016/j.jss.2011.07.036}
 }
 
 @article{gnoyke:24,
@@ -205,17 +261,21 @@
 }
 
 @article{capilla:24,
-  author  = {Capilla, Rafael and Salamanca, Jes{\'u}s and Valdezate, Daniel and Robles, Gregorio},
+  author  = {Capilla, Rafael and Salamanca, Victor and Valdezate, Alejandro and Robles, Gregorio},
   title   = {Can instability variations warn developers when open-source projects boost?},
   journal = {Empirical Software Engineering},
+  volume  = {29},
+  number  = {4},
+  pages   = {97},
   year    = {2024},
   doi     = {10.1007/s10664-024-10482-4}
 }
 
 @article{bochicchio:25,
-  author  = {Bochicchio, Antonio and Sas, Darius and Gilardi, Luca and Arcelli Fontana, Francesca},
+  author  = {Bochicchio, Matteo and Sas, Darius and Gilardi, Alessandro and Arcelli Fontana, Francesca},
   title   = {An empirical study on architectural smells through a pipeline for continuous technical debt assessment},
   journal = {Information and Software Technology},
+  volume  = {185},
   pages   = {107783},
   year    = {2025},
   doi     = {10.1016/j.infsof.2025.107783}
@@ -245,6 +305,7 @@
   author    = {Wan, Zhiyuan and Zhang, Yun and Xia, Xin and Jiang, Yi and Lo, David},
   title     = {Software architecture in practice: challenges and opportunities},
   booktitle = {Proceedings of the 31st ACM Joint European Software Engineering Conference and Symposium on the Foundations of Software Engineering (ESEC/FSE)},
+  pages     = {1457--1469},
   year      = {2023},
   publisher = {ACM},
   doi       = {10.1145/3611643.3616367}
@@ -261,14 +322,95 @@
   doi     = {10.1145/3715734}
 }
 
-%% ---------- Estatística ----------
+%% ---------- Método e estatística ----------
+
+@incollection{basili:94,
+  author    = {Basili, Victor R. and Caldiera, Gianluigi and Rombach, H. Dieter},
+  title     = {The goal question metric approach},
+  booktitle = {Encyclopedia of Software Engineering},
+  editor    = {Marciniak, John J.},
+  publisher = {Wiley},
+  pages     = {528--532},
+  year      = {1994}
+}
+
+@book{fenton:14,
+  author    = {Fenton, Norman and Bieman, James},
+  title     = {Software Metrics: A Rigorous and Practical Approach},
+  edition   = {3rd},
+  publisher = {CRC Press},
+  address   = {Boca Raton},
+  year      = {2014}
+}
+
+@book{wohlin:12,
+  author    = {Wohlin, Claes and Runeson, Per and H{\"o}st, Martin and Ohlsson, Magnus C. and Regnell, Bj{\"o}rn and Wessl{\'e}n, Anders},
+  title     = {Experimentation in Software Engineering},
+  publisher = {Springer},
+  address   = {Berlin, Heidelberg},
+  year      = {2012},
+  doi       = {10.1007/978-3-642-29044-2}
+}
 
 @article{benjamini:95,
-  author  = {Yoav Benjamini and Yosef Hochberg},
+  author  = {Benjamini, Yoav and Hochberg, Yosef},
   title   = {Controlling the false discovery rate: a practical and powerful approach to multiple testing},
-  journal = {Journal of the Royal Statistical Society: Series B},
+  journal = {Journal of the Royal Statistical Society: Series B (Methodological)},
   volume  = {57},
   number  = {1},
   pages   = {289--300},
-  year    = {1995}
+  year    = {1995},
+  doi     = {10.1111/j.2517-6161.1995.tb02031.x}
+}
+
+@article{holm:79,
+  author  = {Holm, Sture},
+  title   = {A simple sequentially rejective multiple test procedure},
+  journal = {Scandinavian Journal of Statistics},
+  volume  = {6},
+  number  = {2},
+  pages   = {65--70},
+  year    = {1979}
+}
+
+@article{mann:45,
+  author  = {Mann, Henry B.},
+  title   = {Nonparametric tests against trend},
+  journal = {Econometrica},
+  volume  = {13},
+  number  = {3},
+  pages   = {245--259},
+  year    = {1945},
+  doi     = {10.2307/1907187}
+}
+
+@book{kendall:75,
+  author    = {Kendall, Maurice G.},
+  title     = {Rank Correlation Methods},
+  edition   = {4th},
+  publisher = {Charles Griffin},
+  address   = {London},
+  year      = {1975}
+}
+
+@article{dersimonian:86,
+  author  = {DerSimonian, Rebecca and Laird, Nan},
+  title   = {Meta-analysis in clinical trials},
+  journal = {Controlled Clinical Trials},
+  volume  = {7},
+  number  = {3},
+  pages   = {177--188},
+  year    = {1986},
+  doi     = {10.1016/0197-2456(86)90046-2}
+}
+
+@article{lakens:17,
+  author  = {Lakens, Dani{\"e}l},
+  title   = {Equivalence tests: a practical primer for t tests, correlations, and meta-analyses},
+  journal = {Social Psychological and Personality Science},
+  volume  = {8},
+  number  = {4},
+  pages   = {355--362},
+  year    = {2017},
+  doi     = {10.1177/1948550617697177}
 }

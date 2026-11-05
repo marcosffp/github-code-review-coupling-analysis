@@ -26,8 +26,9 @@ O comando `paper` é um lançador fino (`src/revarq/cli/paper.py`) que executa [
 
 | Arquivo | O que é |
 |---|---|
-| `main.tex` | Texto do artigo (esboço; trechos `TODO` pendem de decisão do grupo) |
-| `refs.bib` | Referências (BibTeX, estilo `sbc`) |
+| `main.tex` | Texto do artigo (Introdução, Trabalhos Relacionados, Metodologia, Resultados, Discussão e Conclusão). As três figuras (metodologia, desenho temporal e estimativas da RQ3/RQ4) são desenhadas em TikZ no próprio arquivo. O `TODO` restante é o nome completo e a matrícula do Guilherme Vieira no bloco de autores |
+| `refs.bib` | Referências (BibTeX, estilo `sbc`); as citadas foram conferidas no Crossref |
+| `figures/metodologia.png` | Figura antiga da metodologia, substituída pela Figura 1 em TikZ e não mais usada no texto |
 | `sbc-template.sty`, `sbc.bst`, `caption2.sty` | Arquivos do template SBC, copiados de `__template__/` |
 | `__template__/` | Template original, intocado, como referência |
 
@@ -40,4 +41,6 @@ O comando `paper` é um lançador fino (`src/revarq/cli/paper.py`) que executa [
 - **Fonte não encontrada (`.tfm`):** costuma faltar o pacote de fontes (por exemplo, `courier` para o Courier do template); acrescente-o em `TL_PACKAGES`.
 - **TeX do sistema:** o comando usa só o TinyTeX do PyTinyTeX, e não o TeX instalado no sistema.
 
-Os números do texto vêm de [`../../Artefatos/relatorio_final_rqs.md`](../../Artefatos/relatorio_final_rqs.md) e hoje estão digitados à mão no `main.tex`; se a consolidação mudar, atualize-os.
+Os números do texto vêm de [`../../Artefatos/relatorio_final_rqs.md`](../../Artefatos/relatorio_final_rqs.md) e de [`../../Artefatos/resultados_normalidade/`](../../Artefatos/resultados_normalidade/) e hoje estão digitados à mão no `main.tex` (inclusive nas figuras); se a consolidação mudar, atualize-os.
+
+O limite da disciplina é de 15 páginas de texto, sem contar as referências. Depois de editar, confira no PDF que a Conclusão ainda termina até a página 15 (as Referências podem começar na página 16). Hoje sobram só algumas linhas na página 15.
