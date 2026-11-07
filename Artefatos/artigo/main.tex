@@ -311,7 +311,7 @@ Li et al. (2022) & 2 projetos; 21.274 comentários & conteúdo dos comentários 
 sintomas de erosão (comentário) \\
 \midrule
 \textbf{Este trabalho} & 1.000 repositórios; 1,34 milhão de PRs & volume de revisão
-(repositório) e SAR residual (PR) & arestas entre módulos (módulo e janela) \\
+(repositório) e índice de atividade de revisão (SAR) residual (PR) & arestas entre módulos (módulo e janela) \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -381,7 +381,8 @@ legíveis; no \emph{snapshot} final, ao menos 90\% dos arquivos de produção
 analisados pelo extrator e no máximo 50\% de dependências não resolvidas; ao
 menos 3 módulos e 10 arestas entre módulos (8 módulos na RQ2); e, para a RQ4, ao
 menos quatro pares de janelas válidos, cada janela com ao menos 10 PRs revisados.
-Falhas técnicas nunca reprovaram candidatos: foram repetidas até um passe final.
+Falhas técnicas nunca reprovaram candidatos: foram repetidas até um passe final, e o candidato em que a falha persistiu ficou
+indeterminado, e não reprovado.
 Um repositório foi aprovado quando elegível à RQ4, a análise mais exigente, de
 modo que os mesmos repositórios servem às RQ1, RQ3 e RQ4. A coleta parou no menor
 prefixo da ordem sorteada com 1.000 aprovados (Seção~\ref{sec:caracterizacao}).
@@ -533,7 +534,7 @@ descritivas; a RQ3 e a RQ4 são os dois testes confirmatórios do estudo.
 NR, relacionam-se as cinco métricas de revisão às cinco características da
 Tabela~\ref{tab:setup}, sem direção esperada para cada par. Aplica-se a correlação
 de Spearman, que não exige normalidade (com as variáveis indicadoras de
-linguagem e de CI, equivale ao teste de Mann--Whitney), com intervalos de
+linguagem e de integração contínua (CI), equivale ao teste de Mann--Whitney), com intervalos de
 confiança (IC) por \emph{bootstrap} de repositórios (2.000 reamostras) e correção de
 Benjamini--Hochberg (BH) para os 25 testes \cite{benjamini:95}.
 
@@ -607,7 +608,8 @@ A Tabela~\ref{tab:funil} resume o funil de seleção. A lista congelada tinha
 161.531 candidatos (110.492 em Python e 51.039 em TypeScript), e foi preciso
 avaliar 84.256 deles, 52,2\% da lista, para fechar 1.000 aprovados: cerca de um
 aprovado a cada 84 avaliados. Dos avaliados, 72.213 foram reprovados nos
-critérios gerais, 68 ficaram indeterminados e 11.975 os atenderam. Entre estes, 1.000 também atenderam aos
+critérios gerais, 68 ficaram indeterminados por falha técnica persistente da API
+e 11.975 os atenderam. Entre estes, 1.000 também atenderam aos
 critérios da RQ4, a meta mais exigente, 2.305 ficaram indeterminados e 216 não
 determinados.
 
@@ -623,6 +625,7 @@ determinados.
 Candidatos listados (TypeScript e Python) & 161.531 \\
 Avaliados até fechar 1.000 aprovados & 84.256 \\
 Reprovados nos critérios gerais & 72.213 \\
+Indeterminados (falha técnica persistente da API) & 68 \\
 Aprovados nos critérios gerais (elegíveis à RQ1) & 11.975 \\
 Elegíveis à RQ4 (repositórios do estudo) & 1.000 \\
 Elegíveis à RQ2, dentro dos 1.000 & 979 \\
@@ -810,7 +813,7 @@ de alterar suas dependências, em magnitude relevante.
  & \textbf{RQ3 (logística)} & \textbf{RQ4 (modelo misto)} \\
 \midrule
 Repositórios / unidades & 1.000 / 55.059 & 1.000 / 7.933 \\
-Efeito por $+1$ DP da exposição & OR $=1{,}02$ & $\beta=-0{,}011$ \\
+Efeito por $+1$ desvio-padrão da exposição & OR $=1{,}02$ & $\beta=-0{,}011$ \\
 IC 95\% & [0,99; 1,05] & [$-0{,}031$; 0,010] \\
 $p$ (bicaudal) / $p$ com Holm & 0,199 / 0,397 & 0,308 / 0,397 \\
 \sesoi & OR fora de [0,83; 1,20] & $|\beta|\geq 0{,}10$ \\
@@ -820,7 +823,7 @@ Rótulo & Nulo informativo & Nulo informativo \\
 SAR encolhido / exposição defasada & 0,79 / 0,61 & -- \\
 Sem o par final de 41 dias & 0,25 & -- \\
 Sem Python / sem TypeScript & 0,99 / 0,11 & 0,78 / 0,45 \\
-OLS com EP agrupado / truncamento em p5--p95 & -- & 0,72 / 0,71 \\
+Mínimos quadrados, erro padrão agrupado / truncamento p5--p95 & -- & 0,72 / 0,71 \\
 Desfecho $\log(E_{k+1}/E_k)$ / controle de $g_k$ & -- & 0,37 / 0,80 \\
 \emph{Bootstrap} de repositórios & 0,240 & 0,734 \\
 \midrule
@@ -849,7 +852,7 @@ Exposição contemporânea ($x_{k+1}$; não planejada) & -- & 0,004 \\
       {OR = 1,02 [0,99; 1,05]};
     \node[anchor=west, font=\sffamily\fontsize{7.5}{9}\selectfont\bfseries]
       at (0.15,1.45) {(a) RQ3};
-    \node at (3.3,-0.62) {OR por $+$1 DP de SAR residual (escala log)};
+    \node at (3.3,-0.62) {OR por $+$1 desvio-padrão de SAR residual (escala log)};
   \end{scope}
   % (b) RQ4: coeficiente padronizado; x = 3,3 + 21 beta
   \begin{scope}[xshift=7.7cm]
@@ -1141,7 +1144,7 @@ Mann--Kendall, BH; meta-análise \\
 \addlinespace
 RQ3 & Módulo $\times$ janela (55.059) & SAR residual médio do módulo na janela
 (padronizado) & $\churn>0$; controles: log dos arquivos do módulo, log dos PRs do
-módulo, linguagem & Regressão logística, EP agrupado por repositório \\
+módulo, linguagem & Regressão logística, erro padrão agrupado por repositório \\
 \addlinespace
 RQ4 & Repositório $\times$ janela (7.933) & $x_k$ (padronizado) & $g_{k+1}$;
 controles: $\log E_k$, log dos PRs da janela, linguagem & Modelo misto (REML),
