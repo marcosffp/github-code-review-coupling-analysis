@@ -96,15 +96,15 @@ das dependências.
 
 Sistemas de software evoluem continuamente e, a cada mudança, sua estrutura tende
 a ficar mais complexa, a menos que haja trabalho explícito para contê-la
-\cite{lehman:80}. No nível da arquitetura, esse processo é conhecido como erosão:
+\cite{lehman:80,herraiz:13}. No nível da arquitetura, esse processo é conhecido como erosão:
 a estrutura implementada se afasta da pretendida e acumula dependências que não
-deveriam existir \cite{desilva:12}, fenômeno ainda medido em estudos recentes por
+deveriam existir \cite{desilva:12,li:22map}, fenômeno ainda medido em estudos recentes por
 meio de \emph{smells} arquiteturais \cite{bochicchio:25,gnoyke:24}. Uma das
 manifestações mais diretas da erosão é o aumento do acoplamento entre módulos
 \cite{martin:03}, cuja medição em estruturas modulares segue sendo refinada
 \cite{pisch:24}: quanto mais dependências ligam partes do sistema que deveriam
 evoluir de forma independente, mais as mudanças se propagam e mais caros ficam o
-entendimento, o teste e a evolução do código \cite{desilva:12,gnoyke:24}.
+entendimento, o teste e a evolução do código \cite{desilva:12,li:22map,gnoyke:24}.
 Profissionais apontam a degradação arquitetural entre os desafios recorrentes da
 manutenção e relatam falta de apoio ferramental à prática da arquitetura
 \cite{wan:23}.
@@ -112,7 +112,7 @@ manutenção e relatam falta de apoio ferramental à prática da arquitetura
 Entre as práticas usadas para conter a degradação, a revisão de código moderna é
 provavelmente a mais difundida: no desenvolvimento baseado em \emph{pull
 requests}, como no GitHub, cada mudança é examinada por outros desenvolvedores
-antes de ser integrada \cite{bacchelli:13}, e a revisão figura entre as práticas
+antes de ser integrada \cite{bacchelli:13,badampudi:23}, e a revisão figura entre as práticas
 de garantia de qualidade estudadas em projetos de código aberto
 \cite{khatami:24}. Costuma-se supor que revisões mais robustas, com mais
 revisores, mais discussão e mais rodadas de ajuste, mantêm o sistema mais
