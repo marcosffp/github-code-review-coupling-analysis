@@ -4,3 +4,12 @@ dados/work/
 Codigo/.revarq-*.toml
 dados_coleta/work/
 dados_coleta/**/*.sqlite*
+
+# Artigo: saídas da compilação LaTeX (uv run paper)
+Artefatos/artigo/main.pdf
+Artefatos/artigo/main.aux
+Artefatos/artigo/main.bbl
+Artefatos/artigo/main.blg
+Artefatos/artigo/main.log
+Artefatos/artigo/main.out
+Artefatos/artigo/missfont.log

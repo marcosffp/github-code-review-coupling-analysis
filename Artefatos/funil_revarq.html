@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Consolidação revarq — Funil e dados coletados</title>
+<style>
+  :root{--bg:#f7f8fa;--card:#fff;--ink:#1c2230;--muted:#667085;--line:#e4e7ec;--accent:#2f5bea;--accent2:#e5edff;--bad:#d9534f}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif}
+  main{max-width:960px;margin:0 auto;padding:40px 20px 64px}
+  h1{font-size:26px;margin:0 0 4px}
+  .sub{color:var(--muted);margin:0 0 28px}
+  h2{font-size:18px;margin:36px 0 12px}
+  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+  .kpi{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+  .kpi b{display:block;font-size:24px;color:var(--accent)}
+  .kpi span{color:var(--muted);font-size:13px}
+  table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  th,td{padding:10px 14px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
+  th{background:#f0f2f6;font-size:13px;text-transform:uppercase;letter-spacing:.03em;color:var(--muted)}
+  tr:last-child td{border-bottom:0}
+  td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:600}
+  td small{color:var(--muted);font-weight:400}
+  .bar{display:block;height:6px;border-radius:3px;background:var(--bad);margin-top:6px;opacity:.75}
+  .bar.ok{background:var(--accent)}
+  .note{background:var(--accent2);border-left:4px solid var(--accent);padding:12px 16px;border-radius:6px;margin:14px 0}
+  ul{padding-left:20px} li{margin:6px 0}
+  footer{margin-top:40px;color:var(--muted);font-size:13px}
+</style>
+</head>
+<body>
+<main>
+  <h1>Consolidação revarq — números do estudo</h1>
+  <p class="sub">Levantado direto dos bancos da consolidação de 03/11 (<code>revarq_consolidado.sqlite</code> e os sete <code>revarq_P*.sqlite</code>). Os totais batem com o <code>relatorio_final_rqs.md</code> e com o <code>consolidar_sql.log</code>.</p>
+
+  <div class="kpis">
+    <div class="kpi"><b>1.000</b><span>repositórios no estudo</span></div>
+    <div class="kpi"><b>532 / 468</b><span>Python / TypeScript</span></div>
+    <div class="kpi"><b>1.336.052</b><span>PRs mesclados</span></div>
+    <div class="kpi"><b>5.153.113</b><span>comentários (inline + conversa)</span></div>
+  </div>
+
+  <h2>Funil: de candidato a repositório aprovado</h2>
+  <table>
+    <thead><tr><th>Etapa</th><th style="text-align:right">Quantidade</th></tr></thead>
+    <tbody>
+      <tr><td>Repositórios candidatos listados (TS + Python, ≥ 50 estrelas, <code>fork:false</code>)</td><td class="n">161.531<br><small>51.039 TS · 110.492 Python</small></td></tr>
+      <tr><td>Candidatos avaliados até fechar 1.000 aprovados (prefixo global, semente 42)</td><td class="n">84.256<br><small>52,2% da lista</small></td></tr>
+      <tr><td>Reprovados nos critérios gerais (N0)</td><td class="n">72.213</td></tr>
+      <tr><td>Passaram os critérios gerais (elegíveis à RQ1)</td><td class="n">11.975</td></tr>
+      <tr><td>Desses, elegíveis à RQ4 (a meta mais exigente)</td><td class="n">1.000</td></tr>
+      <tr><td>Elegíveis à RQ2 (dentro dos 1.000)</td><td class="n">979</td></tr>
+      <tr><td><b>Repositórios no estudo</b></td><td class="n">1.000<br><small>532 Python · 468 TypeScript</small></td></tr>
+    </tbody>
+  </table>
+
+  <h2>Motivos de reprovação dos 72.213</h2>
+  <p style="margin-top:0;color:var(--muted)">Critério que barrou o repositório.</p>
+  <table>
+    <thead><tr><th>Critério</th><th style="text-align:right">Repositórios</th></tr></thead>
+    <tbody>
+      <tr><td>T6: PRs mesclados insuficientes (≥ 20)<span class="bar" style="width:100%"></span></td><td class="n">43.533</td></tr>
+      <tr><td>T7: idade mínima<span class="bar" style="width:61.2%"></span></td><td class="n">26.624</td></tr>
+      <tr><td>A1: autores humanos insuficientes<span class="bar" style="width:4.5%"></span></td><td class="n">1.940</td></tr>
+      <tr><td>A3: qualidade dos dados de PR<span class="bar" style="width:0.5%"></span></td><td class="n">45</td></tr>
+      <tr><td>T1: duplicado/indisponível<span class="bar" style="width:0.4%"></span></td><td class="n">37</td></tr>
+      <tr><td>T2: linguagem<span class="bar" style="width:0.4%"></span></td><td class="n">34</td></tr>
+    </tbody>
+  </table>
+  <div class="note">Entre os 11.975 que passaram o geral, nos critérios da RQ4, <b>2.305</b> ficaram indeterminados e <b>216</b> não determinados.</div>
+
+  <h2>Dados coletados nos 1.000 repositórios</h2>
+  <table>
+    <thead><tr><th>Dado</th><th style="text-align:right">Quantidade</th></tr></thead>
+    <tbody>
+      <tr><td>PRs mesclados</td><td class="n">1.336.052</td></tr>
+      <tr><td>PRs com SAR calculado (autor humano)</td><td class="n">733.876</td></tr>
+      <tr><td>Arquivos alterados em PRs</td><td class="n">12.266.567</td></tr>
+      <tr><td>Commits de PRs</td><td class="n">5.697.504</td></tr>
+      <tr><td>Reviews</td><td class="n">3.341.896</td></tr>
+      <tr><td>Comentários inline de revisão</td><td class="n">2.739.110</td></tr>
+      <tr><td>Comentários de conversa</td><td class="n">2.414.003</td></tr>
+      <tr><td>Total de comentários (inline + conversa)</td><td class="n">5.153.113</td></tr>
+      <tr><td>Módulos identificados</td><td class="n">17.906</td></tr>
+      <tr><td>Snapshots do código (13 janelas)</td><td class="n">15.000</td></tr>
+      <tr><td>Arestas de dependência entre arquivos</td><td class="n">23.209.967</td></tr>
+      <tr><td>Unidades de análise RQ3 (módulo × …)</td><td class="n">55.059</td></tr>
+      <tr><td>Unidades de análise RQ4 (repositório × …)</td><td class="n">7.933</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Esforço da coleta (por integrante)</h2>
+  <table>
+    <thead><tr><th>Integrante</th><th style="text-align:right">Aprovados</th><th style="text-align:right">Candidatos avaliados no banco bruto</th></tr></thead>
+    <tbody>
+      <tr><td>P1</td><td class="n">147</td><td class="n">16.613</td></tr>
+      <tr><td>P2</td><td class="n">135</td><td class="n">16.137</td></tr>
+      <tr><td>P3</td><td class="n">157</td><td class="n">15.202</td></tr>
+      <tr><td>P4</td><td class="n">128</td><td class="n">16.829</td></tr>
+      <tr><td>P5</td><td class="n">132</td><td class="n">16.829</td></tr>
+      <tr><td>P6</td><td class="n">146</td><td class="n">14.395</td></tr>
+      <tr><td>P7</td><td class="n">155</td><td class="n">15.622</td></tr>
+      <tr><td><b>Total</b></td><td class="n">1.000</td><td class="n">—</td></tr>
+    </tbody>
+  </table>
+  <p style="color:var(--muted);font-size:13px">O banco bruto inclui folga além do prefixo, por isso a soma dos avaliados passa dos 84.256.</p>
+
+  <h2>Observações</h2>
+  <ul>
+    <li>Os PRs e reviews são de repositórios aprovados. Os 84.256 avaliados e as reprovações vêm de <code>candidatos_decisao</code>, recortados no prefixo.</li>
+    <li>Os números do funil foram recalculados a partir dos bancos. O relatório só traz 161.531, 84.256 e 1.000.</li>
+    <li>Autores distintos e estrelas medianas não foram calculados: as consultas nos bancos de 8 a 22 GB demoram alguns minutos.</li>
+  </ul>
+
+  <footer>Fonte: bancos da consolidação de 03/11.</footer>
+</main>
+</body>
+</html>

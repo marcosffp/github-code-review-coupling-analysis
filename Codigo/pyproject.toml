@@ -22,7 +22,15 @@ dev = [
     "ruff>=0.8",
 ]
 
+[dependency-groups]
+# Compilação do artigo (`uv run paper`): PyTinyTeX baixa o TinyTeX, sem instalar TeX no sistema.
+paper = ["pytinytex>=0.5.1"]
+
+[tool.uv]
+default-groups = ["paper"]
+
 [project.scripts]
+paper = "revarq.cli.paper:main"
 revarq-monitor = "revarq.cli.monitor:main"
 revarq-freeze-config = "revarq.cli.freeze_config:main"
 revarq-preflight = "revarq.cli.preflight:main"
