@@ -15,6 +15,7 @@
 \usepackage[hyphens]{url}
 \usepackage{amsmath}
 \usepackage{booktabs}
+\usepackage{float}
 \usepackage{tabularx}
 \usepackage{microtype}
 \usepackage{tikz}
@@ -39,7 +40,7 @@
 
 \address{Pontifícia Universidade Católica de Minas Gerais (PUC Minas)\\
   Belo Horizonte -- MG -- Brasil
-  \email{\{1507022,1528669,1487920,1026227,1523749,1456345,628585\}@pucminas.edu.br}
+  \email{\footnotesize\{1507022,1528669,1487920,1026227,1523749,1456345,628585\}@pucminas.edu.br}
 }
 
 \begin{document}
@@ -424,11 +425,11 @@ da janela $k$ precede o crescimento da janela $k+1$.
 
 \begin{figure}[t]
 \centering
-\begin{tikzpicture}[x=1cm, y=1cm, font=\sffamily\fontsize{7}{8.4}\selectfont,
+\begin{tikzpicture}[x=1cm, y=1cm, font=\sffamily\fontsize{8}{9.6}\selectfont,
   seta/.style={-{Stealth[length=1.8mm,width=1.5mm]}, line width=0.7pt, draw=black!70},
   tag/.style={fill=black!78, text=white, rounded corners=1.5pt, inner sep=2.5pt,
-    font=\sffamily\fontsize{7}{8}\selectfont\bfseries},
-  mini/.style={font=\sffamily\fontsize{6}{7}\selectfont, inner sep=1.5pt}]
+    font=\sffamily\fontsize{8}{9}\selectfont\bfseries},
+  mini/.style={font=\sffamily\fontsize{7}{8.4}\selectfont, inner sep=1.5pt}]
   % calendário em escala: 1.211 dias em 14,2 cm (90 dias = 1,0553 cm)
   \fill[black!12] ({0.4+5*1.0553},-0.2) rectangle ({0.4+7*1.0553},0.2);
   \draw[line width=0.6pt] (0.4,0) -- (14.6,0);
@@ -470,7 +471,7 @@ da janela $k$ precede o crescimento da janela $k+1$.
     {$g_{k+1}=(E_{k+1}-E_k)/E_k$\\crescimento na janela $k+1$};
   \draw[seta] (xk.east) -- node[below, inner sep=2pt] {precede} (gk.west);
 \end{tikzpicture}
-\caption{Desenho temporal: calendário comum e alinhamento entre exposição e desfecho}
+\caption{Desenho temporal e alinhamento entre exposição e desfecho}
 \label{fig:janelas}
 \fonte
 \end{figure}
@@ -611,8 +612,14 @@ um aprovado a cada 84 avaliados. A maior parte dos avaliados foi reprovada nos
 critérios gerais; uma parcela mínima (68) não foi reprovada nem aprovada, porque
 a falha técnica da API persistiu e o candidato ficou indeterminado. Os demais
 atenderam aos critérios gerais e seguiram para a RQ1. Entre estes, 1.000 também
-atenderam aos critérios da RQ4, a meta mais exigente, 2.305 ficaram
-indeterminados e 216 não determinados.
+atenderam aos critérios da RQ4, a meta mais exigente; 2.305 ficaram
+indeterminados, 216 não determinados e os 8.454 restantes não atenderam aos
+critérios estruturais da RQ4.
+% TODO(Marcos): o 8.454 (11.975 - 1.000 - 2.305 - 216) é por exclusão, pelo código
+% (funnel/eligibility.py); confirmar nos bancos. Também confirmar se os 68 são
+% INDETERMINADO ou NAO_DETERMINADO: no código, falha persistente da API gera
+% NAO_DETERMINADO. Se forem, trocar "indeterminados" por "não determinados" aqui,
+% na Tabela do funil e na Seção de seleção.
 
 \begin{table}[t]
 \centering
@@ -778,14 +785,14 @@ repositórios.
 
 As 55.059 unidades módulo $\times$ janela vêm dos 1.000 repositórios, e 59,5\%
 delas tiveram alguma alteração de arestas entre módulos, dentro da faixa exigida
-pela guarda de viabilidade. No modelo principal (Tabela~\ref{tab:rq34}), a razão
+pela guarda de viabilidade. No modelo principal (Apêndice~\ref{ap:robustez}), a razão
 de chances por desvio-padrão de SAR residual é 1,02 (IC 95\% [0,99; 1,05]): não
 se rejeita $H_0$, mesmo com a correção de Holm. Como o intervalo inteiro
 está dentro da região de equivalência [0,83; 1,20] (Figura~\ref{fig:equivalencia}),
 o rótulo é \textbf{nulo informativo}: não há associação acima do limiar de
 relevância entre revisar um módulo mais do que o habitual e a probabilidade de ele
 alterar suas dependências. Nenhuma das cinco verificações de robustez rejeita
-$H_0$ (Tabela~\ref{tab:rq34}). A Figura~\ref{fig:equivalencia} reúne as
+$H_0$ (Apêndice~\ref{ap:robustez}). A Figura~\ref{fig:equivalencia} reúne as
 estimativas principais da RQ3 e da RQ4 com seus intervalos de 95\%: a faixa cinza
 é a região de equivalência ($\pm$\sesoi), a linha tracejada marca o efeito nulo, e
 os dois intervalos ficam inteiramente dentro da faixa.
@@ -800,35 +807,6 @@ opostos em desfechos diferentes não sustentam uma conclusão, e o resultado
 principal permanece nulo. \textbf{Resposta à RQ3:} não; dentro do repositório,
 módulos com mais revisão do que o habitual não têm probabilidade menor (nem maior)
 de alterar suas dependências, em magnitude relevante.
-
-\begin{table}[t]
-\centering
-\caption{RQ3 e RQ4: modelos principais e verificações de robustez}
-\label{tab:rq34}
-\footnotesize
-\begin{tabular}{@{}lcc@{}}
-\toprule
- & \textbf{RQ3 (logística)} & \textbf{RQ4 (modelo misto)} \\
-\midrule
-Repositórios / unidades & 1.000 / 55.059 & 1.000 / 7.933 \\
-Efeito por $+1$ desvio-padrão da exposição & OR $=1{,}02$ & $\beta=-0{,}011$ \\
-IC 95\% & [0,99; 1,05] & [$-0{,}031$; 0,010] \\
-$p$ (bicaudal) / $p$ com Holm & 0,199 / 0,397 & 0,308 / 0,397 \\
-\sesoi & OR fora de [0,83; 1,20] & $|\beta|\geq 0{,}10$ \\
-Rótulo & Nulo informativo & Nulo informativo \\
-\midrule
-\multicolumn{3}{@{}l}{\emph{Verificações de robustez (valor $p$ do efeito)}} \\
-SAR encolhido / exposição defasada & 0,79 / 0,61 & -- \\
-Sem o par final de 41 dias & 0,25 & -- \\
-Sem Python / sem TypeScript & 0,99 / 0,11 & 0,78 / 0,45 \\
-Mínimos quadrados, erro padrão agrupado / truncamento p5--p95 & -- & 0,72 / 0,71 \\
-Desfecho $\log(E_{k+1}/E_k)$ / controle de $g_k$ & -- & 0,37 / 0,80 \\
-\emph{Bootstrap} de repositórios & 0,240 & 0,734 \\
-\midrule
-Exposição contemporânea ($x_{k+1}$; não planejada) & -- & 0,004 \\
-\bottomrule
-\end{tabular}
-\end{table}
 
 \begin{figure}[t]
 \centering
@@ -887,7 +865,7 @@ e o rótulo é, de novo, \textbf{nulo informativo} (Figura~\ref{fig:equivalencia
 O resultado é informativo, e não apenas ``não significativo'', porque o menor
 efeito detectável com 80\% de poder é $|\rho|\approx 0{,}094$, abaixo do \sesoi:
 um efeito relevante teria sido detectado. As seis verificações de robustez também
-não rejeitam $H_0$ (Tabela~\ref{tab:rq34}).
+não rejeitam $H_0$ (Apêndice~\ref{ap:robustez}).
 
 A única exceção é uma análise com a exposição contemporânea, isto é, a revisão e o
 crescimento na mesma janela ($x_{k+1}$ sobre $g_{k+1}$): o coeficiente é negativo
@@ -1034,6 +1012,8 @@ trabalho\footnote{\url{https://github.com/ICEI-PUC-Minas-PPLES-TI/plf-es-2026-2-
 \bibliography{refs}
 
 \appendix
+\raggedbottom
+\setlength{\intextsep}{6pt}
 
 \section{Dados da coleta}\label{ap:dados}
 
@@ -1091,9 +1071,14 @@ Total & 1.000 & -- \\
 candidatos avaliados ultrapassa os 84.256 da Tabela~\ref{tab:funil}.
 \end{table}
 
+\clearpage
 \section{Hipóteses e desenho experimental}\label{ap:desenho}
 
-\begin{table}[t]
+A Tabela~\ref{tab:hipoteses} traz as hipóteses de cada questão de pesquisa, e a
+Tabela~\ref{tab:setup}, o desenho experimental correspondente.
+
+
+\begin{table}[H]
 \centering
 \caption{Hipóteses de pesquisa e estatísticas (bicaudais, $\alpha=0{,}05$)}
 \label{tab:hipoteses}
@@ -1122,7 +1107,7 @@ igual a 0 & $\beta\neq 0$ (esperado: $\beta<0$) \\
 \end{tabularx}
 \end{table}
 
-\begin{table}[t]
+\begin{table}[H]
 \centering
 \caption{Desenho experimental: unidade de análise, variáveis e método}
 \label{tab:setup}
@@ -1149,6 +1134,40 @@ controles: $\log E_k$, log dos PRs da janela, linguagem & Modelo misto (REML),
 intercepto por repositório \\
 \bottomrule
 \end{tabularx}
+\end{table}
+
+\clearpage
+\section{Modelos principais e verificações de robustez}\label{ap:robustez}
+
+A Tabela~\ref{tab:rq34} reúne as estimativas dos dois modelos confirmatórios, os valores de $p$ com e sem a correção de Holm e as verificações de robustez.
+
+\begin{table}[H]
+\centering
+\caption{RQ3 e RQ4: modelos principais e verificações de robustez}
+\label{tab:rq34}
+\footnotesize
+\begin{tabular}{@{}lcc@{}}
+\toprule
+ & \textbf{RQ3 (logística)} & \textbf{RQ4 (modelo misto)} \\
+\midrule
+Repositórios / unidades & 1.000 / 55.059 & 1.000 / 7.933 \\
+Efeito por $+1$ desvio-padrão da exposição & OR $=1{,}02$ & $\beta=-0{,}011$ \\
+IC 95\% & [0,99; 1,05] & [$-0{,}031$; 0,010] \\
+$p$ (bicaudal) / $p$ com Holm & 0,199 / 0,397 & 0,308 / 0,397 \\
+\sesoi & OR fora de [0,83; 1,20] & $|\beta|\geq 0{,}10$ \\
+Rótulo & Nulo informativo & Nulo informativo \\
+\midrule
+\multicolumn{3}{@{}l}{\emph{Verificações de robustez (valor $p$ do efeito)}} \\
+SAR encolhido / exposição defasada & 0,79 / 0,61 & -- \\
+Sem o par final de 41 dias & 0,25 & -- \\
+Sem Python / sem TypeScript & 0,99 / 0,11 & 0,78 / 0,45 \\
+Mínimos quadrados, erro padrão agrupado / truncamento p5--p95 & -- & 0,72 / 0,71 \\
+Desfecho $\log(E_{k+1}/E_k)$ / controle de $g_k$ & -- & 0,37 / 0,80 \\
+\emph{Bootstrap} de repositórios & 0,240 & 0,734 \\
+\midrule
+Exposição contemporânea ($x_{k+1}$; não planejada) & -- & 0,004 \\
+\bottomrule
+\end{tabular}
 \end{table}
 
 \section{Normalidade e validade dos testes}\label{sec:normalidade}
