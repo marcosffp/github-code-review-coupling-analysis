@@ -28,6 +28,13 @@ Os PDFs e arquivos auxiliares são ignorados pelo git.
 - Não repetir no texto números que a tabela ou a figura já mostram. Tabelas extensas vão para apêndice.
 - Falha técnica persistente da API resulta em candidato INDETERMINADO, nunca reprovado.
 
+## Autoria, fonte e créditos
+
+- Todo artefato gerado durante a realização do trabalho (figuras, tabelas, textos, scripts, dados derivados) tem como donos os autores do artigo, listados no bloco `\author` de `Artefatos/artigo/main.tex`.
+- Crédito de figuras e tabelas com `\fonte`: o padrão é "elaborada pelos autores"; para dados coletados na pesquisa, `\fonte[dados da pesquisa]`.
+- Material de terceiros (dados, imagens, trechos) cita a origem e a data de acesso, e a referência entra em `refs.bib`.
+- O uso de assistentes de IA na produção não transfere a autoria: os autores respondem pelo conteúdo. Se o professor ou o evento pedir declaração do uso, ela vai nos agradecimentos ou na seção indicada por eles.
+
 ## Commits e PRs
 
 - Mensagens no formato `tipo(escopo): descrição` em português (ex.: `fix(artigo): ...`, `feat(refs): ...`).
