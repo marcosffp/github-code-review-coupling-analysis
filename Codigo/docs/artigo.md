@@ -28,7 +28,6 @@ O comando `paper` é um lançador fino (`src/revarq/cli/paper.py`) que executa [
 |---|---|
 | `main.tex` | Texto do artigo (Introdução, Trabalhos Relacionados, Metodologia, Resultados, Discussão e Conclusão). As três figuras (metodologia, desenho temporal e estimativas da RQ3/RQ4) são desenhadas em TikZ no próprio arquivo. O `TODO` restante é o nome completo e a matrícula do Guilherme Vieira no bloco de autores |
 | `refs.bib` | Referências (BibTeX, estilo `sbc`); as citadas foram conferidas no Crossref |
-| `figures/metodologia.png` | Figura antiga da metodologia, substituída pela Figura 1 em TikZ e não mais usada no texto |
 | `sbc-template.sty`, `sbc.bst`, `caption2.sty` | Arquivos do template SBC, copiados de `__template__/` |
 | `__template__/` | Template original, intocado, como referência |
 
