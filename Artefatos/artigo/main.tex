@@ -32,16 +32,14 @@
 
 \title{A revisão de código contém o acoplamento entre módulos? Um estudo longitudinal com 1.000 repositórios TypeScript e Python}
 
-% TODO(grupo): completar o nome do Guilherme Vieira (os demais estão com o nome completo) e
-% acrescentar a matrícula dele no fim da lista de e-mails. Incluir o(a) orientador(a), se for o caso.
 \author{Carlos José Gomes Batista Figueiredo\inst{1}, Bernardo Souza Alvim\inst{1},\\
   Mateus Araujo Santos\inst{1}, Gabriela Alvarenga Cardoso\inst{1},\\
   Marcos Alberto Ferreira Pinto\inst{1}, Rafael Ganascini de Moura\inst{1},\\
-  Guilherme Vieira\inst{1}}
+  Guilherme de Almeida Rocha Vieira\inst{1}}
 
 \address{Pontifícia Universidade Católica de Minas Gerais (PUC Minas)\\
   Belo Horizonte -- MG -- Brasil
-  \email{\{1507022,1528669,1487920,1026227,1523749,1456345\}@pucminas.edu.br}
+  \email{\{1507022,1528669,1487920,1026227,1523749,1456345,628585\}@pucminas.edu.br}
 }
 
 \begin{document}
@@ -377,7 +375,8 @@ as estrelas só delimitam a população. Os candidatos foram ordenados pelo SHA-
 de uma semente fixa (42) concatenada ao identificador do repositório, o que
 equivale a um sorteio reprodutível, e avaliados nessa ordem por um funil de
 critérios de custo crescente: ao menos dois anos de existência no corte; ao menos
-30 PRs integrados de autores humanos no período; ao menos 95\% dos PRs com dados
+20 PRs integrados na janela do estudo; ao menos 30 desses de autores humanos para
+a análise estrutural; ao menos 95\% dos PRs com dados
 legíveis; no \emph{snapshot} final, ao menos 90\% dos arquivos de produção
 analisados pelo extrator e no máximo 50\% de dependências não resolvidas; ao
 menos 3 módulos e 10 arestas entre módulos (8 módulos na RQ2); e, para a RQ4, ao
