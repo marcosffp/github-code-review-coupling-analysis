@@ -26,7 +26,7 @@ Os PDFs e arquivos auxiliares são ignorados pelo git.
 - Expandir cada acrônimo na primeira ocorrência (exceto os de uso geral, como IA e SHA-256).
 - Figuras são desenhadas em TikZ no próprio `main.tex`. Legendas curtas, explicação no texto antes da figura, crédito com `\fonte`.
 - Não repetir no texto números que a tabela ou a figura já mostram. Tabelas extensas vão para apêndice.
-- Falha técnica persistente da API resulta em candidato INDETERMINADO, nunca reprovado.
+- Falha técnica (API do GitHub ou erro da coleta) nunca reprova: o candidato fica NAO_DETERMINADO ("não determinado" no texto). INDETERMINADO é outro estado (critério ainda não medido, ex.: A2) e não se aplica aos 68 do funil.
 
 ## Autoria, fonte e créditos
 
