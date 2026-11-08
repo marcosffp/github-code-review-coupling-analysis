@@ -15,6 +15,7 @@
 \usepackage[hyphens]{url}
 \usepackage{amsmath}
 \usepackage{booktabs}
+\usepackage{float}
 \usepackage{tabularx}
 \usepackage{microtype}
 \usepackage{tikz}
@@ -30,7 +31,7 @@
 \newcolumntype{L}{>{\raggedright\arraybackslash}X}
 \newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
 
-\title{A revisão de código contém o acoplamento entre módulos? Um estudo longitudinal com 1.000 repositórios TypeScript e Python}
+\title{A atividade de revisão de código acompanha a evolução do acoplamento entre módulos? Um estudo com 1.000 repositórios}
 
 \author{Carlos José Gomes Batista Figueiredo\inst{1}, Bernardo Souza Alvim\inst{1},\\
   Mateus Araujo Santos\inst{1}, Gabriela Alvarenga Cardoso\inst{1},\\
@@ -39,7 +40,7 @@
 
 \address{Pontifícia Universidade Católica de Minas Gerais (PUC Minas)\\
   Belo Horizonte -- MG -- Brasil
-  \email{\{1507022,1528669,1487920,1026227,1523749,1456345,628585\}@pucminas.edu.br}
+  \email{\footnotesize\{1507022,1528669,1487920,1026227,1523749,1456345,628585\}@pucminas.edu.br}
 }
 
 \begin{document}
@@ -55,9 +56,9 @@
   Dependencies between modules grew in 89\% of the repositories, and 77\% of the
   human PRs were reviewed. Within repositories, review activity above the usual
   level was not associated with the probability that a module changed its
-  dependencies (odds ratio per standard deviation, 1.02; 95\% confidence interval,
-  CI, 0.99--1.05) nor with dependency growth in the next window (standardized
-  $\beta = -0.011$; 95\% CI $-0.031$ to $0.010$). Both intervals exclude effects
+  dependencies (odds ratio per standard deviation, 1.02; 95\% confidence
+  interval, 0.99--1.05) nor with dependency growth in the next window (standardized
+  $\beta = -0.011$; 95\% confidence interval, $-0.031$ to $0.010$). Both intervals exclude effects
   larger than the smallest effect size of interest, so the results are informative
   nulls: the volume of review does not explain the evolution of coupling.
 \end{abstract}
@@ -382,7 +383,7 @@ analisados pelo extrator e no máximo 50\% de dependências não resolvidas; ao
 menos 3 módulos e 10 arestas entre módulos (8 módulos na RQ2); e, para a RQ4, ao
 menos quatro pares de janelas válidos, cada janela com ao menos 10 PRs revisados.
 Falhas técnicas nunca reprovaram candidatos: foram repetidas até um passe final, e o candidato em que a falha persistiu ficou
-indeterminado, e não reprovado.
+não determinado, e não reprovado.
 Um repositório foi aprovado quando elegível à RQ4, a análise mais exigente, de
 modo que os mesmos repositórios servem às RQ1, RQ3 e RQ4. A coleta parou no menor
 prefixo da ordem sorteada com 1.000 aprovados (Seção~\ref{sec:caracterizacao}).
@@ -424,11 +425,11 @@ da janela $k$ precede o crescimento da janela $k+1$.
 
 \begin{figure}[t]
 \centering
-\begin{tikzpicture}[x=1cm, y=1cm, font=\sffamily\fontsize{7}{8.4}\selectfont,
+\begin{tikzpicture}[x=1cm, y=1cm, font=\sffamily\fontsize{8}{9.6}\selectfont,
   seta/.style={-{Stealth[length=1.8mm,width=1.5mm]}, line width=0.7pt, draw=black!70},
   tag/.style={fill=black!78, text=white, rounded corners=1.5pt, inner sep=2.5pt,
-    font=\sffamily\fontsize{7}{8}\selectfont\bfseries},
-  mini/.style={font=\sffamily\fontsize{6}{7}\selectfont, inner sep=1.5pt}]
+    font=\sffamily\fontsize{8}{9}\selectfont\bfseries},
+  mini/.style={font=\sffamily\fontsize{7}{8.4}\selectfont, inner sep=1.5pt}]
   % calendário em escala: 1.211 dias em 14,2 cm (90 dias = 1,0553 cm)
   \fill[black!12] ({0.4+5*1.0553},-0.2) rectangle ({0.4+7*1.0553},0.2);
   \draw[line width=0.6pt] (0.4,0) -- (14.6,0);
@@ -470,7 +471,7 @@ da janela $k$ precede o crescimento da janela $k+1$.
     {$g_{k+1}=(E_{k+1}-E_k)/E_k$\\crescimento na janela $k+1$};
   \draw[seta] (xk.east) -- node[below, inner sep=2pt] {precede} (gk.west);
 \end{tikzpicture}
-\caption{Desenho temporal: calendário comum e alinhamento entre exposição e desfecho}
+\caption{Desenho temporal e alinhamento entre exposição e desfecho}
 \label{fig:janelas}
 \fonte
 \end{figure}
@@ -606,12 +607,18 @@ Apêndice~\ref{sec:normalidade}.
 
 A Tabela~\ref{tab:funil} resume o funil de seleção. A lista congelada tinha
 161.531 candidatos (110.492 em Python e 51.039 em TypeScript), e foi preciso
-avaliar 84.256 deles, 52,2\% da lista, para fechar 1.000 aprovados: cerca de um
-aprovado a cada 84 avaliados. Dos avaliados, 72.213 foram reprovados nos
-critérios gerais, 68 ficaram indeterminados por falha técnica persistente da API
-e 11.975 os atenderam. Entre estes, 1.000 também atenderam aos
-critérios da RQ4, a meta mais exigente, 2.305 ficaram indeterminados e 216 não
-determinados.
+avaliar pouco mais da metade deles (52,2\%) para fechar 1.000 aprovados: cerca de
+um aprovado a cada 84 avaliados. A maior parte dos avaliados foi reprovada nos
+critérios gerais; uma parcela mínima (68) não foi reprovada nem aprovada e ficou não determinada:
+47 por erros HTTP 502 ou 504 da API do GitHub que persistiram, 20 por erros
+permanentes da coleta e 1 por requisição inválida. Os demais
+atenderam aos critérios gerais e seguiram para a RQ1. Entre estes, 1.000 também
+atenderam aos critérios da RQ4, a meta mais exigente; 2.305 ficaram
+indeterminados, 216 não determinados e os 8.454 restantes não atenderam aos
+critérios de elegibilidade da RQ4. O primeiro critério a barrar foi a
+insuficiência de pares de janelas válidos (3.620), de módulos e arestas (2.547),
+de PRs de autores humanos para a análise estrutural (2.199) ou de cobertura do
+extrator de dependências (88).
 
 \begin{table}[t]
 \centering
@@ -625,7 +632,7 @@ determinados.
 Candidatos listados (TypeScript e Python) & 161.531 \\
 Avaliados até fechar 1.000 aprovados & 84.256 \\
 Reprovados nos critérios gerais & 72.213 \\
-Indeterminados (falha técnica persistente da API) & 68 \\
+Não determinados (falha técnica na coleta) & 68 \\
 Aprovados nos critérios gerais (elegíveis à RQ1) & 11.975 \\
 Elegíveis à RQ4 (repositórios do estudo) & 1.000 \\
 Elegíveis à RQ2, dentro dos 1.000 & 979 \\
@@ -659,13 +666,11 @@ chegam a 3\%.
 \fonte[dados da pesquisa]
 \end{figure}
 
-Os 1.000 repositórios aprovados somam 1.336.052 PRs integrados, dos quais 733.876
-de autor humano têm o índice de revisão calculado, além de 12,3 milhões de
-arquivos alterados, 5,7 milhões de \emph{commits}, 3,3 milhões de \emph{reviews} e
-5,2 milhões de comentários (2,7 milhões em linha e 2,4 milhões de conversa).
-O grafo reúne 17.906 módulos e 23,2 milhões de arestas entre arquivos nos 15
-\emph{snapshots}. O Apêndice~\ref{ap:dados} traz os totais completos e o esforço de coleta
-por integrante. As distribuições são muito assimétricas, e nenhuma das variáveis
+Os 1.000 repositórios aprovados somam 1.336.052 PRs integrados (733.876 de autor
+humano, com o índice de revisão calculado), 3,3 milhões de \emph{reviews} e 5,2
+milhões de comentários. O grafo reúne 17.906 módulos e 23,2 milhões de arestas
+entre arquivos nos 15 \emph{snapshots}. O Apêndice~\ref{ap:dados} traz os totais
+completos e o esforço de coleta por integrante. As distribuições são muito assimétricas, e nenhuma das variáveis
 analisadas é normal (Apêndice~\ref{sec:normalidade}).
 
 \subsection{RQ1: atividade de revisão e características dos repositórios}\label{sec:rq1}
@@ -675,12 +680,11 @@ repositório ($n=1.000$) e, à direita, as associações de Spearman mais fortes
 as características dos repositórios, todas com $q_{BH}<0{,}001$. A revisão é a
 regra, mas não é universal. Na
 mediana por repositório, 10,0\% dos PRs humanos são integrados sem nenhum
-\emph{review} válido. Agregando todos os PRs, essa fração sobe para 22,8\% (77\%
-dos PRs são revisados) e supera a média por repositório (19,4\%), o que indica
-que repositórios com mais PRs integram, proporcionalmente, mais PRs sem revisão.
-A primeira revisão leva 7,1~h na mediana, com cauda longa, e os PRs revisados
-recebem, na mediana por repositório, 1,88 \emph{review} cada. Um repositório
-típico tem 16 revisores distintos no período, ou 2,9 por 100 PRs.
+\emph{review} válido. Agregando todos os PRs, essa fração sobe para 22,8\% e
+supera a média por repositório, o que indica que repositórios com mais PRs
+integram, proporcionalmente, mais PRs sem revisão. A primeira revisão chega em
+poucas horas, com cauda longa, e os PRs revisados recebem pouco menos de dois
+\emph{reviews} cada; os demais valores estão na tabela.
 
 \begin{table}[t]
 \centering
@@ -739,7 +743,7 @@ pequenas a fortes, mas não com a presença de CI.
 \subsection{RQ2: evolução das dependências entre módulos}\label{sec:rq2}
 
 Dos 1.000 repositórios, 980 têm ao menos 8 \emph{snapshots} válidos, e 979 têm a
-estatística $\tau$ calculada. Destes, 876 (89\%) têm tendência crescente de
+estatística $\tau$ calculada. Destes, 876 têm tendência crescente de
 $E_k$, 8 têm tendência decrescente e 95 não têm tendência significativa
 (Figura~\ref{fig:rq2}). O $\tau$ de Kendall mediano é 0,92: na maioria dos
 repositórios, o número de arestas entre módulos cresce de forma quase monotônica,
@@ -780,14 +784,14 @@ repositórios.
 
 As 55.059 unidades módulo $\times$ janela vêm dos 1.000 repositórios, e 59,5\%
 delas tiveram alguma alteração de arestas entre módulos, dentro da faixa exigida
-pela guarda de viabilidade. No modelo principal (Tabela~\ref{tab:rq34}), a razão
-de chances por desvio-padrão de SAR residual é 1,02 (IC 95\% [0,99; 1,05];
-$p=0{,}199$; $p=0{,}397$ com Holm): não se rejeita $H_0$. Como o intervalo inteiro
+pela guarda de viabilidade. No modelo principal (Apêndice~\ref{ap:robustez}), a razão
+de chances por desvio-padrão de SAR residual é 1,02 (IC 95\% [0,99; 1,05]): não
+se rejeita $H_0$, mesmo com a correção de Holm. Como o intervalo inteiro
 está dentro da região de equivalência [0,83; 1,20] (Figura~\ref{fig:equivalencia}),
 o rótulo é \textbf{nulo informativo}: não há associação acima do limiar de
 relevância entre revisar um módulo mais do que o habitual e a probabilidade de ele
 alterar suas dependências. Nenhuma das cinco verificações de robustez rejeita
-$H_0$ (Tabela~\ref{tab:rq34}). A Figura~\ref{fig:equivalencia} reúne as
+$H_0$ (Apêndice~\ref{ap:robustez}). A Figura~\ref{fig:equivalencia} reúne as
 estimativas principais da RQ3 e da RQ4 com seus intervalos de 95\%: a faixa cinza
 é a região de equivalência ($\pm$\sesoi), a linha tracejada marca o efeito nulo, e
 os dois intervalos ficam inteiramente dentro da faixa.
@@ -802,35 +806,6 @@ opostos em desfechos diferentes não sustentam uma conclusão, e o resultado
 principal permanece nulo. \textbf{Resposta à RQ3:} não; dentro do repositório,
 módulos com mais revisão do que o habitual não têm probabilidade menor (nem maior)
 de alterar suas dependências, em magnitude relevante.
-
-\begin{table}[t]
-\centering
-\caption{RQ3 e RQ4: modelos principais e verificações de robustez}
-\label{tab:rq34}
-\footnotesize
-\begin{tabular}{@{}lcc@{}}
-\toprule
- & \textbf{RQ3 (logística)} & \textbf{RQ4 (modelo misto)} \\
-\midrule
-Repositórios / unidades & 1.000 / 55.059 & 1.000 / 7.933 \\
-Efeito por $+1$ desvio-padrão da exposição & OR $=1{,}02$ & $\beta=-0{,}011$ \\
-IC 95\% & [0,99; 1,05] & [$-0{,}031$; 0,010] \\
-$p$ (bicaudal) / $p$ com Holm & 0,199 / 0,397 & 0,308 / 0,397 \\
-\sesoi & OR fora de [0,83; 1,20] & $|\beta|\geq 0{,}10$ \\
-Rótulo & Nulo informativo & Nulo informativo \\
-\midrule
-\multicolumn{3}{@{}l}{\emph{Verificações de robustez (valor $p$ do efeito)}} \\
-SAR encolhido / exposição defasada & 0,79 / 0,61 & -- \\
-Sem o par final de 41 dias & 0,25 & -- \\
-Sem Python / sem TypeScript & 0,99 / 0,11 & 0,78 / 0,45 \\
-Mínimos quadrados, erro padrão agrupado / truncamento p5--p95 & -- & 0,72 / 0,71 \\
-Desfecho $\log(E_{k+1}/E_k)$ / controle de $g_k$ & -- & 0,37 / 0,80 \\
-\emph{Bootstrap} de repositórios & 0,240 & 0,734 \\
-\midrule
-Exposição contemporânea ($x_{k+1}$; não planejada) & -- & 0,004 \\
-\bottomrule
-\end{tabular}
-\end{table}
 
 \begin{figure}[t]
 \centering
@@ -883,13 +858,13 @@ Exposição contemporânea ($x_{k+1}$; não planejada) & -- & 0,004 \\
 
 As 7.933 unidades repositório $\times$ janela também cobrem os 1.000
 repositórios. O coeficiente padronizado de $x_k$ sobre $g_{k+1}$ é $-0{,}011$
-(IC 95\% [$-0{,}031$; $0{,}010$]; $p=0{,}308$; $p=0{,}397$ com Holm), na direção
-esperada, mas pequeno e não significativo. O intervalo fica inteiro dentro de $\pm 0{,}10$,
+(IC 95\% [$-0{,}031$; $0{,}010$]), na direção esperada, mas pequeno e não
+significativo, mesmo antes da correção de Holm. O intervalo fica inteiro dentro de $\pm 0{,}10$,
 e o rótulo é, de novo, \textbf{nulo informativo} (Figura~\ref{fig:equivalencia}).
 O resultado é informativo, e não apenas ``não significativo'', porque o menor
 efeito detectável com 80\% de poder é $|\rho|\approx 0{,}094$, abaixo do \sesoi:
 um efeito relevante teria sido detectado. As seis verificações de robustez também
-não rejeitam $H_0$ (Tabela~\ref{tab:rq34}).
+não rejeitam $H_0$ (Apêndice~\ref{ap:robustez}).
 
 A única exceção é uma análise com a exposição contemporânea, isto é, a revisão e o
 crescimento na mesma janela ($x_{k+1}$ sobre $g_{k+1}$): o coeficiente é negativo
@@ -1036,6 +1011,8 @@ trabalho\footnote{\url{https://github.com/ICEI-PUC-Minas-PPLES-TI/plf-es-2026-2-
 \bibliography{refs}
 
 \appendix
+\raggedbottom
+\setlength{\intextsep}{6pt}
 
 \section{Dados da coleta}\label{ap:dados}
 
@@ -1093,9 +1070,14 @@ Total & 1.000 & -- \\
 candidatos avaliados ultrapassa os 84.256 da Tabela~\ref{tab:funil}.
 \end{table}
 
+\clearpage
 \section{Hipóteses e desenho experimental}\label{ap:desenho}
 
-\begin{table}[t]
+A Tabela~\ref{tab:hipoteses} traz as hipóteses de cada questão de pesquisa, e a
+Tabela~\ref{tab:setup}, o desenho experimental correspondente.
+
+
+\begin{table}[H]
 \centering
 \caption{Hipóteses de pesquisa e estatísticas (bicaudais, $\alpha=0{,}05$)}
 \label{tab:hipoteses}
@@ -1124,7 +1106,7 @@ igual a 0 & $\beta\neq 0$ (esperado: $\beta<0$) \\
 \end{tabularx}
 \end{table}
 
-\begin{table}[t]
+\begin{table}[H]
 \centering
 \caption{Desenho experimental: unidade de análise, variáveis e método}
 \label{tab:setup}
@@ -1151,6 +1133,40 @@ controles: $\log E_k$, log dos PRs da janela, linguagem & Modelo misto (REML),
 intercepto por repositório \\
 \bottomrule
 \end{tabularx}
+\end{table}
+
+\clearpage
+\section{Modelos principais e verificações de robustez}\label{ap:robustez}
+
+A Tabela~\ref{tab:rq34} reúne as estimativas dos dois modelos confirmatórios, os valores de $p$ com e sem a correção de Holm e as verificações de robustez.
+
+\begin{table}[H]
+\centering
+\caption{RQ3 e RQ4: modelos principais e verificações de robustez}
+\label{tab:rq34}
+\footnotesize
+\begin{tabular}{@{}lcc@{}}
+\toprule
+ & \textbf{RQ3 (logística)} & \textbf{RQ4 (modelo misto)} \\
+\midrule
+Repositórios / unidades & 1.000 / 55.059 & 1.000 / 7.933 \\
+Efeito por $+1$ desvio-padrão da exposição & OR $=1{,}02$ & $\beta=-0{,}011$ \\
+IC 95\% & [0,99; 1,05] & [$-0{,}031$; 0,010] \\
+$p$ (bicaudal) / $p$ com Holm & 0,199 / 0,397 & 0,308 / 0,397 \\
+\sesoi & OR fora de [0,83; 1,20] & $|\beta|\geq 0{,}10$ \\
+Rótulo & Nulo informativo & Nulo informativo \\
+\midrule
+\multicolumn{3}{@{}l}{\emph{Verificações de robustez (valor $p$ do efeito)}} \\
+SAR encolhido / exposição defasada & 0,79 / 0,61 & -- \\
+Sem o par final de 41 dias & 0,25 & -- \\
+Sem Python / sem TypeScript & 0,99 / 0,11 & 0,78 / 0,45 \\
+Mínimos quadrados, erro padrão agrupado / truncamento p5--p95 & -- & 0,72 / 0,71 \\
+Desfecho $\log(E_{k+1}/E_k)$ / controle de $g_k$ & -- & 0,37 / 0,80 \\
+\emph{Bootstrap} de repositórios & 0,240 & 0,734 \\
+\midrule
+Exposição contemporânea ($x_{k+1}$; não planejada) & -- & 0,004 \\
+\bottomrule
+\end{tabular}
 \end{table}
 
 \section{Normalidade e validade dos testes}\label{sec:normalidade}
