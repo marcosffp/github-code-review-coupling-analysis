@@ -10,12 +10,24 @@ authors:
     given-names: Gabriela
   - family-names: Vieira
     given-names: Guilherme
-  - family-names: Alberto
+  - family-names: Ferreira
     given-names: Marcos
   - family-names: Araujo
     given-names: Mateus
   - family-names: Moura
     given-names: Rafael
+  - name-suffix: Professor
+    affiliation: PUC Minas
+    family-names: Souza
+    given-names: Joana
+  - name-suffix: Professor
+    affiliation: PUC Minas
+    family-names: Neto
+    given-names: Cristiano
+  - name-suffix: Professor
+    affiliation: PUC Minas
+    family-names: Silva
+    given-names: Luiz
 keywords:
   - revisão de código
   - acoplamento entre módulos
