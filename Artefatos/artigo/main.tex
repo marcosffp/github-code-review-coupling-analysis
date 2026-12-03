@@ -83,18 +83,6 @@
 %% =====================================================================
 \section{Introdução}\label{sec:introducao}
 
-Este trabalho investiga se a atividade de revisão de código está associada à
-evolução do acoplamento entre módulos em repositórios de código aberto. O estudo é
-observacional e longitudinal: analisa 1.000 repositórios TypeScript e Python do
-GitHub, com 1,34 milhão de \emph{pull requests} (PRs) integrados, e acompanha o
-grafo de dependências entre módulos em 15 \emph{snapshots} do código, ao longo de
-13 janelas de 90 dias. A atividade de revisão de cada PR é resumida por um índice
-ajustado pelo tamanho da mudança, e a associação com o acoplamento é testada
-dentro de cada repositório, por módulo e por janela de tempo. Os resultados
-mostram que o acoplamento cresce na grande maioria dos repositórios, mas que mais
-revisão do que o habitual não se associa a menos mudança nem a menor crescimento
-das dependências.
-
 Sistemas de software evoluem continuamente e, a cada mudança, sua estrutura tende
 a ficar mais complexa, a menos que haja trabalho explícito para contê-la
 \cite{lehman:80,herraiz:13}. No nível da arquitetura, esse processo é conhecido como erosão:
@@ -112,11 +100,11 @@ manutenção e relatam falta de apoio ferramental à prática da arquitetura
 
 Entre as práticas usadas para conter a degradação, a revisão de código moderna é
 provavelmente a mais difundida: no desenvolvimento baseado em \emph{pull
-requests}, como no GitHub, cada mudança é examinada por outros desenvolvedores
+requests} (PRs), como no GitHub, cada mudança é examinada por outros desenvolvedores
 antes de ser integrada \cite{bacchelli:13,badampudi:23}, e a revisão figura entre as práticas
 de garantia de qualidade estudadas em projetos de código aberto
-\cite{khatami:24}. Costuma-se supor que revisões mais robustas, com mais
-revisores, mais discussão e mais rodadas de ajuste, mantêm o sistema mais
+\cite{khatami:24}. Costuma-se supor que mais atividade de revisão, isto é,
+mais revisores, mais discussão e mais rodadas de ajuste, mantém o sistema mais
 organizado. A evidência, porém, é indireta. Estudos associaram a cobertura e a
 participação na revisão a menos defeitos \cite{mcintosh:14,mcintosh:16},
 relacionaram práticas de revisão à degradação de design no código
@@ -155,8 +143,9 @@ revisão do que o habitual está associada a menos mudança e a menor cresciment
 dessas dependências. Eles se traduzem em quatro questões de pesquisa (\emph{research questions}, RQs):
 
 \begin{itemize}
-  \item \textbf{RQ1.} Como a atividade de revisão de código está relacionada às
-    características dos repositórios e de suas comunidades?
+  \item \textbf{RQ1.} Nos 1.000 repositórios analisados, como a atividade de
+    revisão de código está relacionada às características dos repositórios e de
+    suas comunidades?
   \item \textbf{RQ2.} Como evolui, ao longo do tempo, o número de dependências
     entre módulos?
   \item \textbf{RQ3.} Dentro do repositório, módulos com mais revisão do que o
@@ -166,11 +155,23 @@ dessas dependências. Eles se traduzem em quatro questões de pesquisa (\emph{re
 \end{itemize}
 
 A RQ1 e a RQ2 estabelecem a linha de base da revisão e do acoplamento; a RQ3 e a
-RQ4 são os testes confirmatórios da relação entre eles. Para respondê-las,
-foram reunidos os dados descritos na Seção~\ref{sec:caracterizacao}. As contribuições são:
-(a) evidência em larga escala, com protocolo e plano estatístico congelados antes
-da coleta; (b) um desenho intra-repositório, com um índice de atividade de
-revisão ajustado pelo tamanho do PR e exposição defasada no tempo; (c) resultados
+RQ4 são os testes confirmatórios da relação entre eles. Na RQ3, alterar significa
+adicionar ou remover arestas entre módulos, sem distinguir a direção; o
+crescimento é o desfecho da RQ4 e, na RQ3, um desfecho secundário.
+
+Para respondê-las, o estudo, observacional e longitudinal, analisa 1.000
+repositórios TypeScript e Python do GitHub, com 1,34 milhão de PRs integrados, e
+acompanha o grafo de dependências entre módulos em 15 \emph{snapshots} do código,
+ao longo de 13 janelas de 90 dias. A atividade de revisão de cada PR é resumida
+pelo \emph{Score} de Atividade de Revisão (SAR), um índice proposto neste trabalho
+e ajustado pelo tamanho da mudança, e a associação com o acoplamento é testada
+dentro de cada repositório, por módulo e por janela de tempo. Os resultados
+mostram que o acoplamento cresce na grande maioria dos repositórios, mas que mais
+revisão do que o habitual não se associa a menos mudança nem a menor crescimento
+das dependências. As contribuições são:
+(a) evidência em larga escala, com protocolo e plano estatístico registrados
+antes da coleta; (b) o SAR e um desenho intra-repositório que o utiliza, com
+exposição defasada no tempo; (c) resultados
 nulos informativos para a relação entre revisão e acoplamento; e (d) um
 \emph{pipeline} aberto e reprodutível (\texttt{revarq}). A
 Seção~\ref{sec:relacionados} discute os trabalhos relacionados; a
@@ -312,7 +313,7 @@ Li et al. (2022) & 2 projetos; 21.274 comentários & conteúdo dos comentários 
 sintomas de erosão (comentário) \\
 \midrule
 \textbf{Este trabalho} & 1.000 repositórios; 1,34 milhão de PRs & volume de revisão
-(repositório) e índice de atividade de revisão (SAR) residual (PR) & arestas entre módulos (módulo e janela) \\
+(repositório) e SAR residual (PR) & arestas entre módulos (módulo e janela) \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -330,15 +331,16 @@ repositório.
 
 \subsection{Visão geral}
 
-O estudo é observacional e segue um protocolo escrito e congelado antes da coleta
-(21/10/2026), que fixa as RQs, as hipóteses, as métricas, os critérios de
+O estudo é observacional e segue um protocolo escrito, registrado antes do início
+da coleta (21/10/2026) e mantido sem alterações durante ela, que fixa as RQs, as hipóteses, as métricas, os critérios de
 seleção, as janelas de tempo e o plano estatístico; nenhuma estimativa de efeito
 foi calculada antes do fim da coleta. A Figura~\ref{fig:metodologia} resume as
 etapas. A seleção (etapa~1) define os repositórios. A partir dela, dois ramos
-rodam em paralelo: a coleta dos PRs e das revisões pela interface de programação (API) do GitHub (etapa~2),
-que alimenta as métricas de revisão (etapa~3), e a extração do grafo de
-dependências em \emph{snapshots} do código (etapa~4), que alimenta as métricas de
-acoplamento (etapa~5). A análise estatística (etapa~6) combina os dois ramos para
+independentes rodam em paralelo, e por isso suas etapas recebem o mesmo número:
+no ramo~a, a coleta dos PRs e das revisões pela interface de programação (API) do GitHub (etapa~2a)
+alimenta as métricas de revisão (etapa~3a); no ramo~b, a extração do grafo de
+dependências em \emph{snapshots} do código (etapa~2b) alimenta as métricas de
+acoplamento (etapa~3b). A análise estatística (etapa~4) combina os dois ramos para
 responder às RQs. Tudo é implementado no \emph{pipeline} \texttt{revarq} (Python
 3.12, com statsmodels 0.15 e SciPy 1.18 nas análises).
 
@@ -349,13 +351,15 @@ responder às RQs. Tudo é implementado no \emph{pipeline} \texttt{revarq} (Pyth
     align=center, inner sep=4pt, text width=5.2cm},
   seta/.style={-{Stealth[length=1.8mm,width=1.5mm]}, line width=0.7pt, draw=black!70}]
   \node[caixa, text width=6cm] (s) at (7.3,0) {\textbf{1. Seleção} dos repositórios};
-  \node[caixa] (c) at (3.4,-1.25) {\textbf{2. Coleta} de PRs e revisões\\(API do GitHub)};
-  \node[caixa] (g) at (11.2,-1.25) {\textbf{4. Grafo} de dependências\\(clones \texttt{git})};
-  \node[caixa] (mr) at (3.4,-2.5) {\textbf{3.} Métricas de \textbf{revisão}};
-  \node[caixa] (ma) at (11.2,-2.5) {\textbf{5.} Métricas de \textbf{acoplamento}};
-  \node[caixa, text width=6cm] (a) at (7.3,-3.75) {\textbf{6. Análise estatística}\\(RQ1 a RQ4)};
-  \draw[seta] (s.south) -- ++(0,-0.35) -| (c.north);
-  \draw[seta] (s.south) -- ++(0,-0.35) -| (g.north);
+  \node[caixa] (c) at (3.4,-1.6) {\textbf{2a. Coleta} de PRs e revisões\\(API do GitHub)};
+  \node[caixa] (g) at (11.2,-1.6) {\textbf{2b. Grafo} de dependências\\(clones \texttt{git})};
+  \node[caixa] (mr) at (3.4,-3.1) {\textbf{3a.} Métricas de \textbf{revisão}};
+  \node[caixa] (ma) at (11.2,-3.1) {\textbf{3b.} Métricas de \textbf{acoplamento}};
+  \node[caixa, text width=6cm] (a) at (7.3,-4.6) {\textbf{4. Análise estatística}\\(RQ1 a RQ4)};
+  \node[font=\sffamily\fontsize{7}{8}\selectfont\itshape, text=black!60, anchor=west] at (3.5,-0.95) {ramo a: revisão};
+  \node[font=\sffamily\fontsize{7}{8}\selectfont\itshape, text=black!60, anchor=east] at (11.1,-0.95) {ramo b: acoplamento};
+  \draw[seta] (s.south) -- ++(0,-0.4) -| (c.north);
+  \draw[seta] (s.south) -- ++(0,-0.4) -| (g.north);
   \draw[seta] (c) -- (mr);
   \draw[seta] (g) -- (ma);
   \draw[seta] (mr.south) |- (a.west);
@@ -369,24 +373,39 @@ responder às RQs. Tudo é implementado no \emph{pipeline} \texttt{revarq} (Pyth
 \subsection{Seleção dos repositórios e coleta dos dados}\label{sec:selecao}
 
 A população são repositórios públicos do GitHub com linguagem principal
-TypeScript ou Python. Uma busca única, feita em 17/10/2026 e congelada em
-arquivo, listou os candidatos (Tabela~\ref{tab:funil}) com ao
-menos 50 estrelas, que não fossem \emph{forks} e com atividade desde 01/07/2023;
-as estrelas só delimitam a população. Os candidatos foram ordenados pelo SHA-256
-de uma semente fixa (42) concatenada ao identificador do repositório, o que
-equivale a um sorteio reprodutível, e avaliados nessa ordem por um funil de
-critérios de custo crescente: ao menos dois anos de existência no corte; ao menos
-20 PRs integrados na janela do estudo; ao menos 30 desses de autores humanos para
-a análise estrutural; ao menos 95\% dos PRs com dados
-legíveis; no \emph{snapshot} final, ao menos 90\% dos arquivos de produção
-analisados pelo extrator e no máximo 50\% de dependências não resolvidas; ao
-menos 3 módulos e 10 arestas entre módulos (8 módulos na RQ2); e, para a RQ4, ao
-menos quatro pares de janelas válidos, cada janela com ao menos 10 PRs revisados.
-Falhas técnicas nunca reprovaram candidatos: foram repetidas até um passe final, e o candidato em que a falha persistiu ficou
-não determinado, e não reprovado.
-Um repositório foi aprovado quando elegível à RQ4, a análise mais exigente, de
-modo que os mesmos repositórios servem às RQ1, RQ3 e RQ4. A coleta parou no menor
-prefixo da ordem sorteada com 1.000 aprovados (Seção~\ref{sec:caracterizacao}).
+TypeScript ou Python. A seleção seguiu as etapas abaixo, nesta ordem, com
+critérios de custo crescente:
+
+\begin{enumerate}
+  \setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}
+  \item \emph{Busca}: uma busca única, feita em 17/10/2026 e salva em arquivo sem
+    alterações posteriores, listou os candidatos (Tabela~\ref{tab:funil}) com ao
+    menos 50 estrelas, que não fossem \emph{forks} e com atividade desde
+    01/07/2023; as estrelas só delimitam a população.
+  \item \emph{Sorteio}: os candidatos foram ordenados pelo SHA-256 de uma semente
+    fixa (42) concatenada ao identificador do repositório, o que equivale a um
+    sorteio reprodutível, e avaliados nessa ordem.
+  \item \emph{Critérios gerais (RQ1)}: ao menos dois anos de existência no corte;
+    ao menos 20 PRs integrados na janela do estudo; ao menos 95\% dos PRs com
+    dados legíveis.
+  \item \emph{Critérios estruturais (RQ2 a RQ4)}: ao menos 30 PRs de autores
+    humanos; no \emph{snapshot} final, ao menos 90\% dos arquivos de produção
+    analisados pelo extrator e no máximo 50\% de dependências não resolvidas; ao
+    menos 3 módulos e 10 arestas entre módulos (8 módulos na RQ2); para a RQ4, ao
+    menos quatro pares de janelas válidos, cada janela com ao menos 10 PRs
+    revisados.
+  \item \emph{Parada}: um repositório foi aprovado quando elegível à RQ4, a
+    análise mais exigente, de modo que os mesmos repositórios servem às RQ1, RQ3
+    e RQ4; a avaliação parou no menor prefixo da ordem sorteada com 1.000
+    aprovados (Seção~\ref{sec:caracterizacao}).
+\end{enumerate}
+
+\noindent Além de aprovado ou reprovado, um candidato pode terminar em dois
+estados distintos. É \emph{não determinado} quando uma falha técnica (da API do
+GitHub ou da coleta) persistiu após as repetições até o passe final: falhas
+técnicas nunca reprovam. Fica \emph{pendente} quando algum critério não pôde ser
+medido com os dados disponíveis (por exemplo, sem arquivos de produção
+identificados). Nenhum dos dois estados aprova ou reprova.
 
 Para cada repositório aprovado, foram coletados, pela API GraphQL do GitHub, todos os PRs
 integrados no período, com \emph{reviews}, comentários (em linha, de
@@ -490,7 +509,7 @@ primeiro \emph{review} válido; o número de \emph{reviews} por PR revisado (AR)
 contado entre os \emph{reviews} válidos; e o número de revisores (NR), humanos
 distintos, também reportado por 100 PRs, porque cresce com o volume de PRs.
 
-\emph{No PR (RQ3 e RQ4)}, o índice de atividade de revisão (SAR), de 0 a 1, é a média ponderada dos postos
+\emph{No PR (RQ3 e RQ4)}, propõe-se o SAR, um índice de 0 a 1 que é a média ponderada dos postos
 percentis de quatro fatores: comentários humanos por arquivo de produção alterado
 (peso 0,30); abrangência, a fração dos arquivos de produção alterados que
 receberam comentário (0,30); revisores humanos distintos (0,25); e iterações, os
@@ -605,16 +624,17 @@ Apêndice~\ref{sec:normalidade}.
 
 \subsection{Caracterização dos dados}\label{sec:caracterizacao}
 
-A Tabela~\ref{tab:funil} resume o funil de seleção. A lista congelada tinha
-161.531 candidatos (110.492 em Python e 51.039 em TypeScript), e foi preciso
-avaliar pouco mais da metade deles (52,2\%) para fechar 1.000 aprovados: cerca de
-um aprovado a cada 84 avaliados. A maior parte dos avaliados foi reprovada nos
-critérios gerais; uma parcela mínima (68) não foi reprovada nem aprovada e ficou não determinada:
-47 por erros HTTP 502 ou 504 da API do GitHub que persistiram, 20 por erros
-permanentes da coleta e 1 por requisição inválida. Os demais
+A Tabela~\ref{tab:funil} resume o funil de seleção. A lista de candidatos, fixada
+em 17/10/2026, continha 161.531 repositórios (110.492 em Python e 51.039 em
+TypeScript). A meta de 1.000 aprovados foi atingida após a avaliação de 52,2\% da
+lista, o que corresponde a uma taxa de aprovação de cerca de um repositório a cada
+84 avaliados. A maior parte dos avaliados foi reprovada nos critérios gerais, e
+68 ficaram não determinados (Seção~\ref{sec:selecao}): 47 por erros HTTP 502 ou
+504 da API do GitHub que persistiram, 20 por erros permanentes da coleta e 1 por
+requisição inválida. Os demais
 atenderam aos critérios gerais e seguiram para a RQ1. Entre estes, 1.000 também
 atenderam aos critérios da RQ4, a meta mais exigente; 2.305 ficaram
-indeterminados, 216 não determinados e os 8.454 restantes não atenderam aos
+pendentes, 216 não determinados e os 8.454 restantes não atenderam aos
 critérios de elegibilidade da RQ4. O primeiro critério a barrar foi a
 insuficiência de pares de janelas válidos (3.620), de módulos e arestas (2.547),
 de PRs de autores humanos para a análise estrutural (2.199) ou de cobertura do
@@ -630,7 +650,7 @@ extrator de dependências (88).
 \textbf{Etapa} & \textbf{Repositórios} \\
 \midrule
 Candidatos listados (TypeScript e Python) & 161.531 \\
-Avaliados até fechar 1.000 aprovados & 84.256 \\
+Avaliados até atingir 1.000 aprovados & 84.256 \\
 Reprovados nos critérios gerais & 72.213 \\
 Não determinados (falha técnica na coleta) & 68 \\
 Aprovados nos critérios gerais (elegíveis à RQ1) & 11.975 \\
@@ -667,7 +687,7 @@ chegam a 3\%.
 \end{figure}
 
 Os 1.000 repositórios aprovados somam 1.336.052 PRs integrados (733.876 de autor
-humano, com o índice de revisão calculado), 3,3 milhões de \emph{reviews} e 5,2
+humano, com o SAR calculado), 3,3 milhões de \emph{reviews} e 5,2
 milhões de comentários. O grafo reúne 17.906 módulos e 23,2 milhões de arestas
 entre arquivos nos 15 \emph{snapshots}. O Apêndice~\ref{ap:dados} traz os totais
 completos e o esforço de coleta por integrante. As distribuições são muito assimétricas, e nenhuma das variáveis
@@ -783,8 +803,9 @@ repositórios.
 \subsection{RQ3: revisão e alteração das dependências do módulo}\label{sec:rq3}
 
 As 55.059 unidades módulo $\times$ janela vêm dos 1.000 repositórios, e 59,5\%
-delas tiveram alguma alteração de arestas entre módulos, dentro da faixa exigida
-pela guarda de viabilidade. No modelo principal (Apêndice~\ref{ap:robustez}), a razão
+delas tiveram alguma alteração de arestas entre módulos, o que atende à guarda de
+viabilidade do protocolo: a regressão logística só é interpretada com essa
+proporção entre 10\% e 90\% e ao menos 10 eventos por parâmetro. No modelo principal (Apêndice~\ref{ap:robustez}), a razão
 de chances por desvio-padrão de SAR residual é 1,02 (IC 95\% [0,99; 1,05]): não
 se rejeita $H_0$, mesmo com a correção de Holm. Como o intervalo inteiro
 está dentro da região de equivalência [0,83; 1,20] (Figura~\ref{fig:equivalencia}),
@@ -917,8 +938,9 @@ Gnoyke et al. (2024) & \emph{Smells} arquiteturais tendem a crescer ao longo das
 
 \subsection{Interpretação e implicações}
 
-Os resultados indicam que a premissa de que revisões mais robustas mantêm o
-sistema organizado não se sustenta para a estrutura de dependências entre
+Os resultados indicam que a premissa de que mais atividade de revisão (mais
+revisores, comentários e rodadas de ajuste, medidos pelo SAR) mantém o sistema
+organizado não se sustenta para a estrutura de dependências entre
 módulos, ao menos na forma como foi medida. O acoplamento cresce em quase todos os
 repositórios (RQ2), mas, dentro de cada um, os módulos e as janelas com mais
 revisão do que o habitual mudam e crescem tanto quanto os demais (RQ3 e RQ4).
@@ -986,16 +1008,14 @@ medida empírica de relevância prática.
 %% =====================================================================
 \section{Conclusão}\label{sec:conclusao}
 
-Neste trabalho, investigamos se a atividade de revisão de código está associada à
-evolução do acoplamento entre módulos em repositórios de código aberto
-TypeScript e Python. Concluímos que a atividade de revisão varia com as
+Concluímos que a atividade de revisão varia com as
 características dos repositórios (RQ1) e que as dependências entre módulos crescem
 na grande maioria deles (RQ2), mas que, dentro de cada repositório, mais revisão
 do que o habitual não se associa a menor probabilidade de alterar dependências
 (RQ3) nem a menor crescimento na janela seguinte (RQ4). Os dois resultados
 confirmatórios são nulos informativos, robustos às análises de sensibilidade e à
-ausência de normalidade. A premissa de que revisões mais robustas mantêm o sistema
-organizado não encontra respaldo nestes dados, nesta forma de medir e neste tipo
+ausência de normalidade. A premissa de que mais atividade de revisão mantém o
+sistema organizado não encontra respaldo nestes dados, nesta forma de medir e neste tipo
 de estudo; isso não prova que a revisão não tenha efeito, apenas que um efeito
 relevante do volume de revisão não é detectável aqui.
 
