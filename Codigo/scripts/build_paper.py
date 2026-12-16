@@ -79,7 +79,10 @@ def _download_tinytex_linux_xz(target: Path) -> None:
         tag = resp.url.rstrip("/").split("/")[-1]
     with urlopen(f"{base}/expanded_assets/{tag}") as resp:
         html = resp.read().decode("utf-8")
-    pattern = rf"/rstudio/tinytex-releases/releases/download/[^\"]*/TinyTeX-1-linux-{arch}-[^\"]*\.tar\.xz"
+    pattern = (
+        rf"/rstudio/tinytex-releases/releases/download/[^\"]*"
+        rf"/TinyTeX-1-linux-{arch}-[^\"]*\.tar\.xz"
+    )
     found = re.search(pattern, html)
     if not found:
         sys.exit(f"Nenhum TinyTeX .tar.xz para linux-{arch} em {tag}.")
